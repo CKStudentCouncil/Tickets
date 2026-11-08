@@ -48,7 +48,7 @@
         <div v-else-if="phase === 'none'" class="overlay danger" role="alert">
           <p class="overlay-label">✕ 找不到訂單</p>
           <p class="big-id">{{ result.studentId }}</p>
-          <p class="overlay-note">{{ result.email }} 沒有任何訂單。請核對學生證上的學號，或請對方出示票券 QR Code。</p>
+          <p class="overlay-note">建中和友校帳號都沒有這個學號的訂單；請核對學生證上的學號，或請對方出示票券 QR Code</p>
           <p v-if="otherReads.length" class="overlay-note">
             是不是讀錯了？
             <button v-for="text in otherReads" :key="text" type="button" class="chip" @click="lookup(text)">{{ text }}</button>
@@ -114,7 +114,7 @@
       </div>
       <p v-if="formError" class="manual-error" role="alert">{{ formError }}</p>
       <p v-if="!compact" class="manual-help">
-        {{ lookupEnabled ? '會查 Email 為 ck{學號}@gl.ck.tp.edu.tw 的訂單。' : '學號要和訂單 Email ck{學號}@gl.ck.tp.edu.tw 相符。' }}學生證可以影印或翻拍，領票前務必核對證件照片與本人。
+        {{ lookupEnabled ? '會查建中和友校帳號有這個學號的訂單；' : '學號要和訂單的學校帳號相符；' }}學生證可以影印或翻拍，領票前務必核對證件照片與本人。
       </p>
     </form>
   </div>

@@ -2,8 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CARD_ID_PATTERN, repairCardId } from '../src/data/schools.js'
 
-test('a 學號 read right stays as read', () => {
+test('a 學號 read right stays as read, at 建中 or a 友校', () => {
   assert.equal(repairCardId('11400527'), '11400527')
+  assert.equal(repairCardId('11312345'), '11312345')
 })
 
 test('a misread leading 11 is put back', () => {
@@ -14,7 +15,8 @@ test('a misread leading 11 is put back', () => {
 })
 
 test('numbers that cannot be a 學號 are left out', () => {
-  assert.equal(repairCardId('11401527'), '')
+  assert.equal(repairCardId('12401527'), '')
+  assert.equal(repairCardId('41312345'), '')
   assert.equal(repairCardId('400527'), '')
   assert.equal(repairCardId('1234567890'), '')
   assert.equal(repairCardId('abc'), '')

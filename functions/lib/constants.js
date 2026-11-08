@@ -39,6 +39,19 @@ export const SCHOOL_ACCOUNT_DOMAIN = 'gl.ck.tp.edu.tw'
 export const STUDENT_ACCOUNT_PREFIX = 'ck'
 export const STUDENT_ID_PATTERN = /^[0-9]{6,8}$/
 
+// A student's school account at 建中 and each 友校 is {prefix}{學號}@{domain}:
+// d{學號} at 北一女中, the 學號 alone at the other 友校, so a 學號 typed at
+// the door finds a 友校 student's orders too. Keep in sync with
+// src/data/schools.js
+export const STUDENT_ACCOUNT_PREFIXES = {
+  建國中學: STUDENT_ACCOUNT_PREFIX,
+  北一女中: 'd',
+  中山女高: '',
+  景美女中: '',
+  成功高中: '',
+  師大附中: ''
+}
+
 // 友校: their students' school Google account domains, for tickets sold to
 // 建中及友校 only (friendSchoolsOnly). Keep in sync with src/data/schools.js
 export const FRIEND_SCHOOL_DOMAINS = {

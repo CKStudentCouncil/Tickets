@@ -88,7 +88,7 @@ describe('掃描學生證', () => {
   test('managers find the orders of ck{學號}@gl.ck.tp.edu.tw, nothing more', async () => {
     await db.doc('orders/CKS20261105ABC235').set({ customerEmail: 'ck1130525@gl.ck.tp.edu.tw', delivered: false })
     const found = await findByCard({ studentId: '1130524' }, as('manager1'))
-    assert.equal(found.email, 'ck1130524@gl.ck.tp.edu.tw')
+    assert.ok(found.emails.includes('ck1130524@gl.ck.tp.edu.tw'))
     assert.deepEqual(found.orders.map((order) => order.id), [ORDER_ID])
     assert.equal(found.orders[0].customerName, '王小明')
     assert.equal(found.orders[0].ticketCode, undefined)
@@ -96,6 +96,15 @@ describe('掃描學生證', () => {
     await assert.rejects(findByCard({ studentId: '1130524' }, as('buyer')), { code: 'permission-denied' })
     await assert.rejects(findByCard({ studentId: '1130524' }, {}), { code: 'unauthenticated' })
     await assert.rejects(findByCard({ studentId: 'ck1130524' }, as('manager1')), { code: 'invalid-argument' })
+  })
+
+  test('a 學號 finds the 建中 and 友校 accounts with it, nothing more', async () => {
+    await db.doc('orders/CKS20261105ABC236').set({ customerEmail: 'd1130524@gapps.fg.tp.edu.tw', school: '北一女中', delivered: false })
+    await db.doc('orders/CKS20261105ABC237').set({ customerEmail: '1130524@cmgsh.tp.edu.tw', school: '景美女中', delivered: false })
+    await db.doc('orders/CKS20261105ABC238').set({ customerEmail: '1130524@gmail.com', delivered: false })
+    const found = await findByCard({ studentId: '1130524' }, as('manager1'))
+    assert.deepEqual(found.orders.map((order) => order.id).sort(), [ORDER_ID, 'CKS20261105ABC236', 'CKS20261105ABC237'].sort())
+    assert.equal(found.orders.find((order) => order.id === 'CKS20261105ABC236').school, '北一女中')
   })
 
   test('staff find a buyer\'s orders by their exact name', async () => {
@@ -222,6 +231,20 @@ describe('atomic payment and input authority', () => {
     )
     assert.deepEqual([delivery.codeVerification, delivery.idVerification, delivery.studentId], ['verified', 'student_card', '1130524'])
     assert.equal(delivery.alsoPaid, undefined)
+  })
+
+  test('a 友校 student\'s own card does the same for their order', async () => {
+    await ref().update({ paid: false, customerEmail: 'd11312345@gapps.fg.tp.edu.tw', school: '北一女中' })
+    const card = { studentId: '11312345', studentCardChecked: true, markPaid: true }
+    // another student's card
+    await assert.rejects(deliver(collect({ ...card, studentId: '11312346' }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
+    // 北一女中's accounts are d{學號}: this one is not that student's
+    await ref().update({ customerEmail: '11312345@gapps.fg.tp.edu.tw' })
+    await assert.rejects(deliver(collect(card), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
+    await ref().update({ customerEmail: 'd11312345@gapps.fg.tp.edu.tw' })
+    const result = await deliver(collect(card), as('manager1'))
+    assert.equal(result.paid, true)
+    assert.equal(result.delivered, true)
   })
 
   test('the card matches the order\'s email whatever its case, as on the pickup screen', async () => {

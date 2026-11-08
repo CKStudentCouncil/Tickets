@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, STUDENT_ACCOUNT_PREFIX, STUDENT_ID_PATTERN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, MAX_SIGNUP_TITLE, MAX_SIGNUP_NOTE, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
+import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, STUDENT_ACCOUNT_PREFIX, STUDENT_ACCOUNT_PREFIXES, STUDENT_ID_PATTERN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, MAX_SIGNUP_TITLE, MAX_SIGNUP_NOTE, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
 import { MAX_TICKETS_PER_ORDER } from '../../lib/orderValidation.js'
 import { LINK_ID_PATTERN, newInviteId, sanitizeQuantity } from '../../lib/guests.js'
 import { parseTaipeiDateTime } from '../../lib/time.js'
@@ -70,6 +70,21 @@ test('student card IDs and their school accounts match src/data/schools.js', asy
   assert.ok(STUDENT_ID_PATTERN.test('1'.repeat(max)) && !STUDENT_ID_PATTERN.test('1'.repeat(max + 1)))
   for (const id of ['1130524', ' 113 0524 ', '１１３０５２４', '12345', '123456789', 'B1234567', '', null]) {
     assert.equal(schools.studentAccountEmail(id), typeof id === 'string' ? cards.studentAccountEmail(id) : '', String(id))
+  }
+  assert.deepEqual(schools.STUDENT_ACCOUNT_PREFIXES, STUDENT_ACCOUNT_PREFIXES)
+  assert.deepEqual(cards.STUDENT_ACCOUNT_SCHOOLS, schools.STUDENT_ACCOUNT_SCHOOLS)
+  for (const school of cards.STUDENT_ACCOUNT_SCHOOLS) {
+    const email = cards.studentAccountEmail('11312345', school)
+    assert.equal(schools.studentAccountEmail('11312345', school), email, school)
+    assert.deepEqual(schools.accountStudent(email), { school, studentId: '11312345' }, school)
+  }
+  // a card matches an order on the pickup screen exactly when the server collects it
+  const { cardMatches } = await import(srcFile('utils/pickupChecks.js'))
+  const emails = ['ck1130524@gl.ck.tp.edu.tw', ' D1130524@GAPPS.FG.TP.EDU.TW ', '1130524@cmgsh.tp.edu.tw', '1130524@gl.ck.tp.edu.tw', 'ck1130524@cmgsh.tp.edu.tw', '1130524@gmail.com', '', undefined]
+  for (const customerEmail of emails) {
+    for (const id of ['1130524', '1130525', '', 'ck1130524']) {
+      assert.equal(cardMatches({ customerEmail }, id), cards.cardMatchesEmail(customerEmail, id), `${customerEmail} ${id}`)
+    }
   }
 })
 

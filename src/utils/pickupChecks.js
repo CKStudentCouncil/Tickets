@@ -11,16 +11,18 @@
 // (`auto`): the station collects by itself, and an unpaid order is marked
 // paid in the same step (staff take the cash at the desk).
 import { ID_CHECK_METHODS } from '../data/pickup.js'
-import { accountStudentId, cleanStudentId, studentAccountEmail } from '../data/schools.js'
+import { STUDENT_ACCOUNT_SCHOOLS, accountStudentId, cleanStudentId, studentAccountEmail } from '../data/schools.js'
 import { getIdCheck, requiresStudentCard } from './buyerIdentity.js'
 
 // complimentary tickets (guests) cost nothing and are never marked paid
 export const isUnpaid = (order) => !!order && order.paid !== true && order.complimentary !== true
 
-// the 學號 on a 建中 student card belongs to the order's school account
+// the 學號 on a student card belongs to the order's school account (建中 or
+// a 友校)
 export function cardMatches(order, studentId) {
   const id = cleanStudentId(studentId)
-  return !!id && String(order?.customerEmail || '').trim().toLowerCase() === studentAccountEmail(id)
+  const email = String(order?.customerEmail || '').trim().toLowerCase()
+  return !!id && STUDENT_ACCOUNT_SCHOOLS.some((school) => email === studentAccountEmail(id, school))
 }
 
 const methodShort = (method) => ID_CHECK_METHODS.find((entry) => entry.value === method)?.short || ''
@@ -52,7 +54,7 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
   const rows = []
 
   const codeOk = !!code && code === order.ticketCode
-  // the order belongs to a 建中 school account, so a student card can match it
+  // the order belongs to a 建中 or 友校 student account, so a student card can match it
   const cardPossible = !!accountStudentId(order.customerEmail)
   const unpaid = isUnpaid(order)
   // paid at the desk: the QR code and the card prove it is the buyer
@@ -96,7 +98,7 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
       Object.assign(id, {
         state: 'look',
         text: '看學生證（背面有本學期註冊章）或酷課雲，確認是本人',
-        hint: idCheck.campus ? '建中學生證放進相機，會自動比對學號' : ''
+        hint: idCheck.campus ? '學生證放進相機，會自動比對學號' : ''
       })
     }
     rows.push(id)

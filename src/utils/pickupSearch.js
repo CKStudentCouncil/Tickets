@@ -1,6 +1,6 @@
 // 都掃不到: what staff typed to find a buyer's order. An order number opens
-// it; a 學號, an email or a buyer's exact name are looked up
-// (findStudentOrders, functions/lib/studentCards.js).
+// it; a 學號 (of a 建中 or 友校 account), an email or a buyer's exact name
+// are looked up (findStudentOrders, functions/lib/studentCards.js).
 import { cleanStudentId } from '../data/schools.js'
 import { ORDER_ID_PATTERN } from './ticketQr.js'
 

@@ -4,7 +4,7 @@ import { Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { ORDER_ID_PATTERN } from './orderValidation.js'
-import { cleanStudentId, requiresStudentCard, studentAccountEmail, ticketTypeMap } from './studentCards.js'
+import { cardMatchesEmail, cleanStudentId, requiresStudentCard, ticketTypeMap } from './studentCards.js'
 
 function actionInput(data, field, expectedField) {
   if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
@@ -111,9 +111,7 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
 
   const isAdmin = rank >= ROLE_RANK.admin
   const studentId = cleanStudentId(data.studentId)
-  // compared as the pickup screen does (src/utils/pickupChecks.js cardMatches)
-  const email = String(order.customerEmail || '').trim().toLowerCase()
-  const cardOk = !!studentId && data.studentCardChecked === true && email === studentAccountEmail(studentId)
+  const cardOk = data.studentCardChecked === true && cardMatchesEmail(order.customerEmail, studentId)
   const codeOk = typeof data.ticketCode === 'string' && typeof order.ticketCode === 'string' && !!order.ticketCode && data.ticketCode === order.ticketCode
   const override = isAdmin && typeof data.overrideReason === 'string' && data.overrideReason.trim()
 

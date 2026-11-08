@@ -1,16 +1,18 @@
-// 掃描學生證: door staff read the 學號 off a 建中 student card and find the
-// orders of that student's school account, ck{學號}@gl.ck.tp.edu.tw. Orders
-// with a 限建中在學學生 type (一售票、早鳥票) need the card as well as the
-// ticket QR code when the tickets are collected (orderActions.js).
+// 掃描學生證: door staff read the 學號 off a 建中 or 友校 student card and
+// find the orders of that student's school account, ck{學號}@gl.ck.tp.edu.tw
+// or the 友校 one (STUDENT_ACCOUNT_PREFIXES). Orders with a 限建中在學學生
+// type (一售票、早鳥票) need the card as well as the ticket QR code when the
+// tickets are collected (orderActions.js).
 import * as functions from 'firebase-functions/v1'
 
 import { assertRole, db, HttpsError } from './common.js'
 import {
   ELIGIBLE_IDENTITIES,
+  FRIEND_SCHOOL_DOMAINS,
   HOME_SCHOOL,
   REGION,
   SCHOOL_ACCOUNT_DOMAIN,
-  STUDENT_ACCOUNT_PREFIX,
+  STUDENT_ACCOUNT_PREFIXES,
   STUDENT_ID_PATTERN
 } from './constants.js'
 
@@ -23,9 +25,26 @@ export function cleanStudentId(value) {
   return STUDENT_ID_PATTERN.test(id) ? id : ''
 }
 
-export function studentAccountEmail(studentId) {
+const accountDomainOf = (school) =>
+  school === HOME_SCHOOL ? SCHOOL_ACCOUNT_DOMAIN : Object.hasOwn(FRIEND_SCHOOL_DOMAINS, school) ? FRIEND_SCHOOL_DOMAINS[school] : ''
+
+// the school account of a 學號 at 建中 (the default) or a 友校, or ''
+export function studentAccountEmail(studentId, school = HOME_SCHOOL) {
   const id = cleanStudentId(studentId)
-  return id ? `${STUDENT_ACCOUNT_PREFIX}${id}@${SCHOOL_ACCOUNT_DOMAIN}` : ''
+  const domain = accountDomainOf(school)
+  return id && domain ? `${STUDENT_ACCOUNT_PREFIXES[school]}${id}@${domain}` : ''
+}
+
+// 建中 and the 友校, whose student accounts carry the 學號. Keep in sync with
+// src/data/schools.js
+export const STUDENT_ACCOUNT_SCHOOLS = [HOME_SCHOOL, ...Object.keys(FRIEND_SCHOOL_DOMAINS)]
+
+// whether the 學號 on a student card is that of this school account (建中 or
+// a 友校); compared as the pickup screen does (src/utils/pickupChecks.js
+// cardMatches)
+export function cardMatchesEmail(email, studentId) {
+  const address = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  return !!cleanStudentId(studentId) && STUDENT_ACCOUNT_SCHOOLS.some((school) => address === studentAccountEmail(studentId, school))
 }
 
 // settings/ticketTypes as { id: type }
@@ -90,10 +109,11 @@ function summaries(snapshot) {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
 }
 
-// { studentId }: the orders of that 建中 student's school account (a card
-// read at the desk, or a 學號 typed). { name } / { email }: the orders with
-// exactly that buyer name or email, when the buyer has neither QR code nor
-// card at hand
+// { studentId }: the orders of the 建中 and 友校 accounts with that 學號 (a
+// card read at the desk, or a 學號 typed); a 學號 may be at two schools, and
+// each order shows its school. { name } / { email }: the orders with exactly
+// that buyer name or email, when the buyer has neither QR code nor card at
+// hand
 export async function findOrdersByStudentId(data, context) {
   // managers may open single orders, not search them (firestore.rules); this
   // looks up one account, or one exact name, only
@@ -114,9 +134,9 @@ export async function findOrdersByStudentId(data, context) {
   const studentId = cleanStudentId(data?.studentId)
   if (!studentId) throw new HttpsError('invalid-argument', '學號格式不正確')
 
-  const email = studentAccountEmail(studentId)
-  const snapshot = await db.collection('orders').where('customerEmail', '==', email).limit(ORDER_LIMIT).get()
-  return { studentId, email, orders: summaries(snapshot) }
+  const emails = STUDENT_ACCOUNT_SCHOOLS.map((school) => studentAccountEmail(studentId, school))
+  const snapshot = await db.collection('orders').where('customerEmail', 'in', emails).limit(ORDER_LIMIT).get()
+  return { studentId, emails, orders: summaries(snapshot) }
 }
 
 export const findStudentOrders = functions.region(REGION).https.onCall(findOrdersByStudentId)

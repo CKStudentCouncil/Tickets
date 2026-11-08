@@ -29,3 +29,10 @@ test('建中 students who bought with their school account show their 建中 stu
   assert.equal(getIdCheck({ ...order, customerEmail: 'a@gmail.com' }), null)
   assert.equal(getIdCheck({ ...order, school: '北一女中' }), null)
 })
+
+test('友校 students who bought with their school account show their student ID too', () => {
+  const order = { school: '北一女中', customerEmail: 'd11312345@gapps.fg.tp.edu.tw', buyerType: 'student', items: [{ quantity: 1 }] }
+  assert.deepEqual(getIdCheck(order), { student: true, campus: true })
+  assert.equal(getIdCheck({ ...order, school: '景美女中' }), null)
+  assert.equal(getIdCheck({ ...order, school: '' }), null)
+})

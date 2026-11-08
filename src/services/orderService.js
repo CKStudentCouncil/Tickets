@@ -260,7 +260,8 @@ export function updateOrderDelivery(
 
 const studentOrdersCallable = httpsCallable(functions, 'findStudentOrders')
 
-// The orders of ck{學號}@gl.ck.tp.edu.tw (managers): { studentId, email, orders }
+// The orders of the 建中 and 友校 accounts with this 學號 (managers):
+// { studentId, emails, orders }
 export async function findStudentOrders(studentId) {
   const { data } = await studentOrdersCallable({ studentId })
   return data

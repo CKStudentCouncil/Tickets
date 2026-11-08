@@ -106,7 +106,7 @@
             你怎麼確認是本人、買過這張票？（必填）
             <input v-model.trim="qrReason" maxlength="500" placeholder="例如：手機沒電，核對身分證與訂單 Email" required>
           </label>
-          <p class="dialog-note">建中學生可以先掃學生證，就能直接以學生證代替。</p>
+          <p class="dialog-note">建中和友校學生可以先掃學生證，就能直接以學生證代替。</p>
           <div class="dialog-actions">
             <button type="button" class="dialog-cancel" @click="dialogs.qr = false">取消</button>
             <button type="submit" class="dialog-confirm" :disabled="!qrReason">略過 QR Code</button>

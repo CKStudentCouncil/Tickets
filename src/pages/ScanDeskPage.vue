@@ -16,7 +16,7 @@
             ref="station"
             :camera="cameraOn"
             keyboard
-            idle-hint="用手機掃購票人的 QR Code 或建中學生證，訂單會出現在這裡；先掃哪一個都可以"
+            idle-hint="用手機掃購票人的 QR Code 或學生證，訂單會出現在這裡；先掃哪一個都可以"
             @need="desk.setNeed"
           />
           <label class="camera-toggle">

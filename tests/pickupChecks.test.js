@@ -7,7 +7,7 @@ const types = [
   { id: 'general', name: '一般票', eligibleBuyerIdentity: 'all' }
 ]
 const base = { id: 'CKS20261107TESTAA', paid: true, delivered: false, ticketCode: 'code-1' }
-const campus = { customerEmail: 'ck1130524@gl.ck.tp.edu.tw', school: '建國中學', buyerType: 'student' }
+const campus = { customerEmail: 'ck11300524@gl.ck.tp.edu.tw', school: '建國中學', buyerType: 'student' }
 const early = { ...base, ...campus, items: [{ ticketTypeId: 'early', name: '早鳥票', quantity: 1 }] }
 const general = { ...base, customerEmail: 'guest@example.com', buyerType: 'public', items: [{ ticketTypeId: 'general', name: '一般票', quantity: 1 }] }
 const priorityOther = { ...base, customerEmail: 's@ms.hs.edu.tw', school: '師大附中', buyerType: 'student', items: [{ ticketTypeId: 'general', name: '學生優先票', quantity: 1, checkId: true }] }
@@ -92,6 +92,25 @@ test('student-priority tickets: staff look at the ID; a 建中 card scanned is c
   const campusScanned = check(priorityCampus, { scans: { code: 'code-1', studentId: '1130524' } })
   assert.equal(states(campusScanned).id, 'done')
   assert.equal(campusScanned.label, '領票')
+})
+
+test('a 友校 student is checked as a 建中 one: their card matches their school account', () => {
+  const friend = { ...general, customerEmail: 'd11312345@gapps.fg.tp.edu.tw', school: '北一女中', buyerType: 'student' }
+  const waiting = check(friend, { scans: { code: 'code-1' } })
+  assert.deepEqual(states(waiting), { qr: 'done', id: 'look' })
+  assert.equal(waiting.rows.find((row) => row.key === 'id').hint, '學生證放進相機，會自動比對學號')
+  assert.equal(cardMatches(friend, '11312345'), true)
+  // the same 學號 at another school is not this account
+  assert.equal(cardMatches({ ...friend, customerEmail: '11312345@gapps.fg.tp.edu.tw' }, '11312345'), false)
+  assert.equal(cardMatches({ ...friend, customerEmail: 'ck11312345@gl.ck.tp.edu.tw' }, '11312346'), false)
+
+  const both = check(friend, { scans: { code: 'code-1', studentId: '11312345' } })
+  assert.equal(states(both).id, 'done')
+  assert.equal(both.auto, true)
+  const unpaid = check({ ...friend, paid: false, finalTotal: 700 }, { scans: { code: 'code-1', studentId: '11312345' } })
+  assert.equal(unpaid.autoPay, true)
+  assert.equal(unpaid.request.markPaid, true)
+  assert.equal(check({ ...friend, paid: false }, { scans: { code: 'code-1' } }).need.card, true)
 })
 
 test('unpaid orders are blocked until marked paid; complimentary ones are not', () => {
