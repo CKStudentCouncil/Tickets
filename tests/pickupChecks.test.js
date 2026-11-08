@@ -35,25 +35,25 @@ test('早鳥票 waits for both the QR code and the card, in either order', () =>
   assert.deepEqual(qrFirst.need, { qr: false, card: true, done: 'qr' })
 
   // the card alone never stands in for the QR code, even for an admin
-  const cardFirst = check(early, { scans: { studentId: '1130524' }, isAdmin: true })
+  const cardFirst = check(early, { scans: { studentId: '11300524' }, isAdmin: true })
   assert.deepEqual(states(cardFirst), { qr: 'wait', id: 'done' })
   assert.equal(cardFirst.canCollect, false)
   assert.equal(cardFirst.label, '等待掃描 QR Code')
   assert.deepEqual(cardFirst.need, { qr: true, card: false, done: 'card' })
 
-  const both = check(early, { scans: { code: 'code-1', studentId: '1130524' } })
+  const both = check(early, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(both.canCollect, true)
   assert.equal(both.label, '領票')
-  assert.deepEqual(both.request, { ticketCode: 'code-1', expectedDelivered: false, studentId: '1130524', studentCardChecked: true })
+  assert.deepEqual(both.request, { ticketCode: 'code-1', expectedDelivered: false, studentId: '11300524', studentCardChecked: true })
 })
 
 test('a wrong QR code is red and blocks; another student\'s card does not tick the row', () => {
-  const wrong = check(early, { scans: { code: 'forged', studentId: '1130524' } })
+  const wrong = check(early, { scans: { code: 'forged', studentId: '11300524' } })
   assert.equal(states(wrong).qr, 'bad')
   assert.equal(wrong.label, 'QR Code 不符，不能領票')
   assert.equal(wrong.canCollect, false)
   assert.equal(states(check(early, { scans: { code: 'code-1', studentId: '1139999' } })).id, 'wait')
-  assert.equal(cardMatches(early, '1130524'), true)
+  assert.equal(cardMatches(early, '11300524'), true)
   assert.equal(cardMatches(early, '1139999'), false)
 })
 
@@ -63,7 +63,7 @@ test('exceptions are chosen, shown in yellow, and sent to the server', () => {
   assert.equal(noCard.label, '已用酷課雲查驗，領票')
   assert.deepEqual(noCard.request.idCheck, { method: 'kuclass', note: '' })
 
-  const noQr = check(early, { scans: { studentId: '1130524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
+  const noQr = check(early, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
   assert.equal(states(noQr).qr, 'excepted')
   assert.equal(noQr.canCollect, true)
   assert.equal(noQr.request.skipQr, true)
@@ -89,7 +89,7 @@ test('student-priority tickets: staff look at the ID; a 建中 card scanned is c
   assert.equal(other.label, '已看過學生證，領票')
   assert.equal(other.need.card, false)
 
-  const campusScanned = check(priorityCampus, { scans: { code: 'code-1', studentId: '1130524' } })
+  const campusScanned = check(priorityCampus, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(states(campusScanned).id, 'done')
   assert.equal(campusScanned.label, '領票')
 })
@@ -123,20 +123,20 @@ test('unpaid orders are blocked until marked paid; complimentary ones are not', 
 
 test('the ticket QR code and the buyer\'s own card both scanned: collected by itself', () => {
   assert.equal(check(early, { scans: { code: 'code-1' } }).auto, false)
-  assert.equal(check(early, { scans: { studentId: '1130524' } }).auto, false)
-  assert.equal(check(early, { scans: { code: 'forged', studentId: '1130524' } }).auto, false)
+  assert.equal(check(early, { scans: { studentId: '11300524' } }).auto, false)
+  assert.equal(check(early, { scans: { code: 'forged', studentId: '11300524' } }).auto, false)
   assert.equal(check(early, { scans: { code: 'code-1', studentId: '1139999' } }).auto, false)
   // the card standing in for a forgotten QR code still takes the button
-  assert.equal(check(early, { scans: { studentId: '1130524' }, exceptions: { qr: { byCard: true } }, isAdmin: true }).auto, false)
+  assert.equal(check(early, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true }).auto, false)
   // a general ticket alone has nothing to match a card against
   assert.equal(check(general, { scans: { code: 'code-1' } }).auto, false)
 
-  const both = check(early, { scans: { code: 'code-1', studentId: '1130524' } })
+  const both = check(early, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(both.auto, true)
   assert.equal(both.autoPay, false)
   assert.equal(both.request.markPaid, undefined)
-  assert.equal(check(priorityCampus, { scans: { code: 'code-1', studentId: '1130524' } }).auto, true)
-  assert.equal(check({ ...early, delivered: true }, { scans: { code: 'code-1', studentId: '1130524' } }).auto, false)
+  assert.equal(check(priorityCampus, { scans: { code: 'code-1', studentId: '11300524' } }).auto, true)
+  assert.equal(check({ ...early, delivered: true }, { scans: { code: 'code-1', studentId: '11300524' } }).auto, false)
 })
 
 test('unpaid, with the QR code and the card: paid at the desk and collected, by any staff', () => {
@@ -148,10 +148,10 @@ test('unpaid, with the QR code and the card: paid at the desk and collected, by 
   assert.match(qrOnly.rows[0].text, /自動標記付款並領票/)
   assert.equal(qrOnly.rows[0].action.kind, 'paid')
 
-  const cardOnly = check(unpaid, { scans: { studentId: '1130524' } })
+  const cardOnly = check(unpaid, { scans: { studentId: '11300524' } })
   assert.equal(cardOnly.label, '等待掃描 QR Code')
 
-  const both = check(unpaid, { scans: { code: 'code-1', studentId: '1130524' } })
+  const both = check(unpaid, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(states(both).paid, 'pay')
   assert.equal(both.rows[0].action, undefined)
   assert.match(both.rows[0].text, /NT\$ 700/)
@@ -164,29 +164,29 @@ test('unpaid, with the QR code and the card: paid at the desk and collected, by 
   // a general ticket on a 建中 account works the same way
   const campusGeneral = { ...general, ...campus, paid: false }
   assert.equal(check(campusGeneral, { scans: { code: 'code-1' } }).need.card, true)
-  assert.equal(check(campusGeneral, { scans: { code: 'code-1', studentId: '1130524' } }).request.markPaid, true)
+  assert.equal(check(campusGeneral, { scans: { code: 'code-1', studentId: '11300524' } }).request.markPaid, true)
 
   // no card can match: an admin marks it paid, as before
   const other = check({ ...general, paid: false }, { scans: { code: 'code-1' } })
   assert.equal(other.need.card, false)
   assert.equal(other.label, '等待收款')
   // an admin's exceptions never mark it paid
-  const excepted = check(unpaid, { scans: { studentId: '1130524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
+  const excepted = check(unpaid, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
   assert.equal(excepted.canCollect, false)
   assert.equal(excepted.label, '等待收款')
 })
 
 test('several orders, one card: a card carried over from the last order ticks the row and says so', () => {
-  const carried = check(early, { scans: { code: 'code-1', studentId: '1130524', cardCarried: true } })
+  const carried = check(early, { scans: { code: 'code-1', studentId: '11300524', cardCarried: true } })
   assert.equal(states(carried).id, 'done')
   assert.match(carried.rows.find((row) => row.key === 'id').text, /剛才已掃/)
   assert.equal(carried.auto, true)
   assert.equal(carried.request.studentCardChecked, true)
-  assert.doesNotMatch(check(early, { scans: { code: 'code-1', studentId: '1130524' } }).rows[1].text, /剛才已掃/)
+  assert.doesNotMatch(check(early, { scans: { code: 'code-1', studentId: '11300524' } }).rows[1].text, /剛才已掃/)
 })
 
 test('an admin\'s 強制領票 lists what it skips', () => {
-  const checks = check(early, { scans: { studentId: '1130524' } })
+  const checks = check(early, { scans: { studentId: '11300524' } })
   assert.deepEqual(unfinishedRows(checks).map((row) => row.key), ['qr'])
   assert.deepEqual(unfinishedRows(check(early)).map((row) => row.key), ['qr', 'id'])
 })
