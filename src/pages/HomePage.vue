@@ -25,11 +25,11 @@
         <div class="hero-actions">
           <a href="#collection" class="secondary-link" @click.prevent="scrollToCollection">
             開始購票
-            <q-icon name="south_east" />
+            <ArrowDownRight class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" />
           </a>
           <router-link to="/performer" class="secondary-link">
             演出陣容
-            <q-icon name="south_east" />
+            <ArrowDownRight class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" />
           </router-link>
         </div>
       </div>
@@ -103,7 +103,7 @@
                   <span>NT$</span>
                   <strong>{{ ticketType.price.toLocaleString() }}</strong>
                 </div>
-                <span class="ticket-arrow" aria-hidden="true"><q-icon name="north_east" /></span>
+                <span class="ticket-arrow" aria-hidden="true"><ArrowUpRight class="icon" size="1em" :stroke-width="1.75" /></span>
               </div>
             </router-link>
           </div>
@@ -119,6 +119,7 @@
 </template>
 
 <script setup>
+import { ArrowDownRight, ArrowUpRight } from 'lucide-vue-next'
 import { ref, computed, onMounted } from 'vue'
 import {
   getTicketStatus,

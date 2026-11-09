@@ -5,7 +5,7 @@
       class="back-button"
       aria-label="回到票種列表"
       style="margin-top: 4ch">
-        <q-icon name="arrow_back" size="18px" />
+        <ArrowLeft class="icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
     </router-link><br />
 
     <div v-if="loading" class="ticket-state">
@@ -252,6 +252,7 @@
 </template>
 
 <script setup>
+import { ArrowLeft } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToastStore } from 'src/stores/toast'

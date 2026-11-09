@@ -5,7 +5,9 @@ export default configure(() => ({
 
   css: ['app.scss'],
 
-  extras: ['material-icons'],
+  // no icon font: the site's icons are lucide-vue-next SVGs, so it doesn't
+  // download Material Icons (~130 KB) for them
+  extras: [],
 
   build: {
     target: {
