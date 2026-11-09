@@ -37,6 +37,14 @@ textarea {
   font: inherit;
 }
 
+/* lucide icons standing in for text: sized by the font-size around them
+   (size="1em") and centred on the line like the Material Icons font was */
+svg.icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,

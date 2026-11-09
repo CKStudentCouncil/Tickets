@@ -46,7 +46,7 @@
             :aria-expanded="menuOpen"
             @click.stop="toggleMenu"
           >
-            <q-icon :name="menuOpen ? 'close' : 'menu'" size="1.3rem" />
+            <component :is="menuOpen ? X : Menu" class="icon" :size="21" :stroke-width="1.75" aria-hidden="true" />
           </button>
 
           <!-- phones: dims the page behind the drawer, a tap closes it -->
@@ -214,7 +214,7 @@ import { useAuthStore } from 'src/stores/auth'
 import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
-import { ArrowRight, CircleQuestionMark, LogOut, X } from 'lucide-vue-next'
+import { ArrowRight, CircleQuestionMark, LogOut, Menu, X } from 'lucide-vue-next'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
 import GuideDialog from 'src/components/GuideDialog.vue'
 import { BUY_GUIDE_STEPS } from 'src/data/buyGuide'
