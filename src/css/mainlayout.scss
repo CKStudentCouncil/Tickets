@@ -97,9 +97,20 @@
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
   font-family: 'rufina', 'Times News Roman', 'Manrope', 'Noto Sans TC', sans-serif;
   font-weight: 600;
+}
+
+/* every header control is a 44px touch target; the links' side padding
+   stands in for the gap between them (8px + 8px, as the 16px gap was) */
+.brand { min-height: 44px; }
+.header-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
 }
 .bag-link {
   position: relative;
@@ -131,7 +142,7 @@
 
 .help-toggle {
   flex: none;
-  width: 24px; height: 24px;
+  width: 44px; height: 44px;
   padding: 0;
   border: none;
   background: none;
@@ -145,15 +156,23 @@
 
 /* phones: make room for the ? button; About stays in the menu (關於我們) */
 @media (max-width: 480px) {
-  .header-actions { gap: 12px; }
-  .about-link { display: none; }
+  .header-actions > a { padding-inline: 6px; }
+  /* as specific as the 44px-target rule above, which would show it again */
+  .header-actions > .about-link { display: none; }
+}
+
+/* 320px phones: the 44px targets fill the row, so the brand sits closer */
+@media (max-width: 360px) {
+  .site-header { gap: 8px; }
 }
 
 .menu-toggle {
   background: none;
   border: none;
   color: rgba(242, 240, 233, 0.85);
-  width: 34px; height: 34px;
+  width: 44px; height: 44px;
+  /* the icon stays where it was on the 34px button, by the header's edge */
+  margin-right: -5px;
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
   z-index: 60;
@@ -207,7 +226,8 @@
 
   .primary-nav {
     position: absolute;
-    top: calc(100% + 12px); right: 0;
+    /* 7px: the 44px toggle reaches 5px lower than the old 34px one did */
+    top: calc(100% + 7px); right: 0;
     min-width: 220px;
     max-height: calc(100vh - 96px);
     overflow-y: auto;
@@ -353,9 +373,9 @@
   .nav-kicker {
     margin: 0;
     color: rgba(242, 240, 233, 0.86);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.28em;
+    letter-spacing: 0.2em;
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
   }
 
@@ -399,9 +419,9 @@
     gap: 10px;
     margin: 0 0 4px;
     color: var(--ember);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.24em;
+    letter-spacing: 0.18em;
 
     span { color: rgba(242, 240, 233, 0.38); letter-spacing: 0.12em; }
   }
@@ -517,7 +537,9 @@
     &:hover { border-color: var(--ember); color: var(--ember); }
   }
 
-  .nav-signin {
+  /* .primary-nav: the link reset `.app-shell a` (color: inherit) would beat
+     a lone class and leave off-white text on the amber */
+  .primary-nav .nav-signin {
     border-color: var(--ember);
     background: var(--ember);
     color: #16110a;
@@ -628,19 +650,22 @@
   @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
 }
 .footer-heading {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--lunar);
-  margin: 0 0 18px;
+  /* 6px + the first link's 12px padding: 18px to its text, as before */
+  margin: 0 0 6px;
 }
 .footer-links {
   display: flex;
   flex-direction: column;
-  gap: 12px;
 
+  /* 12px above and below each link: touch targets 42px tall, with no gap
+     between them */
   a {
+    padding-block: 12px;
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.1em;

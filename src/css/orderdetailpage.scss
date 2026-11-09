@@ -142,7 +142,7 @@
   background: transparent;
   color: var(--lunar);
 
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .btn-sm:hover:not(:disabled) {
@@ -199,7 +199,7 @@
 .panel-head .panel-tag {
   color: var(--lunar);
   font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .08em;
 }
 
@@ -801,8 +801,8 @@
 
   border-top: 1px solid var(--line-soft);
 
-  color: rgba(242, 240, 233, 0.35);
-  font-size: 10.5px;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 11px;
   letter-spacing: .04em;
 }
 

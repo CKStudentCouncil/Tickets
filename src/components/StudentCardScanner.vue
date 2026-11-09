@@ -810,7 +810,8 @@ defineExpose({
   background: transparent;
   color: var(--off-white);
   font-family: inherit;
-  font-size: 18px;
+  /* !important: larger than app.scss's 16px floor for fields on touch screens */
+  font-size: 18px !important;
   letter-spacing: .08em;
   outline: none;
 }

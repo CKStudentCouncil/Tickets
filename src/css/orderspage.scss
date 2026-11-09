@@ -76,9 +76,9 @@
     gap: 12px;
     margin: 0 0 22px;
     color: var(--ember);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.16em;
 
     span { width: 30px; height: 1px; background: currentColor; }
   }
@@ -150,9 +150,9 @@
   gap: 12px;
   margin: 0 0 20px;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
 
   span { width: 24px; height: 1px; background: currentColor; }
 }
@@ -369,6 +369,8 @@
   padding: 14px 18px;
   overflow: hidden;
   isolation: isolate;
+  /* the empty state's ticket is a drawing (aria-hidden): its lettering is
+     sized to the drawing, not set as text to read */
   font-size: 8px;
   letter-spacing: 0.2em;
   white-space: nowrap;
@@ -535,9 +537,9 @@
   justify-content: space-between;
   gap: 16px;
   color: rgba(242, 238, 229, 0.82);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.2em;
 }
 
 .art-serial {
@@ -679,9 +681,9 @@
     padding: 0 9px;
     border-inline: 1px solid var(--line-strong);
     color: var(--lunar);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.12em;
     line-height: 1.25;
   }
 
@@ -811,9 +813,9 @@
   .total-label {
     margin-right: 6px;
     color: var(--lunar);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.16em;
   }
 
   .currency {
@@ -952,9 +954,9 @@
 
 .stub-label {
   color: var(--ember);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.16em;
 }
 
 .stub-hint {
@@ -994,9 +996,9 @@
   pointer-events: none;
 
   small {
-    font-size: 8px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.32em;
+    letter-spacing: 0.2em;
   }
 }
 
@@ -1114,9 +1116,9 @@
 .qr-eyebrow {
   margin: 0 0 12px;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.18em;
 }
 
 .qr-title {
@@ -1132,9 +1134,9 @@
 .qr-order {
   margin: 8px 0 0;
   color: var(--lunar);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
 
   span {
     margin-left: 6px;
@@ -1314,7 +1316,9 @@
     &::before { background-position: 50% 17%; }
   }
 
-  .art-top { font-size: 8.5px; letter-spacing: 0.22em; }
+  /* tighter, so CK PARTY NIGHT · 2026 stays on one line beside the serial
+     on 320px phones */
+  .art-top { font-size: 11px; letter-spacing: 0.1em; }
   .art-serial { font-size: 14px; }
   .ticket-wordmark { width: min(260px, 86%); }
 

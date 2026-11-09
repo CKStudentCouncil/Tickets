@@ -492,8 +492,8 @@ onBeforeUnmount(() => {
 }
 
 .eyebrow span {
-  color: rgba(242, 240, 233, .4);
-  font-size: 10px;
+  color: rgba(242, 240, 233, .55);
+  font-size: 11px;
   letter-spacing: .12em;
 }
 

@@ -45,16 +45,35 @@ svg.icon {
   vertical-align: middle;
 }
 
+/* the site is dark everywhere: focus shows in the poster's amber (9.5:1 on
+   the background); pages with a focus style of their own keep it */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
-  outline: 3px solid rgba(0, 102, 204, 0.28);
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #e4a468;
   outline-offset: 3px;
 }
 
 ::selection {
-  background: rgba(0, 102, 204, 0.18);
+  background: rgba(228, 164, 104, 0.32);
+}
+
+/* iOS Safari zooms the page into a field whose text is under 16px as soon as
+   it is focused. Zooming isn't blocked any more (index.html), so on touch
+   screens every field is at least 16px. !important because the pages size
+   their fields in scoped styles; a field meant to be larger marks its own
+   size !important too (StudentCardScanner) */
+@media (pointer: coarse) {
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'],
+      [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+    select,
+    textarea
+  ) {
+    font-size: 16px !important;
+  }
 }
 
 /* phones: the page behind the open menu drawer stays put (MainLayout) */

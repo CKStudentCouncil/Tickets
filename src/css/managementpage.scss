@@ -54,7 +54,9 @@
   font-family: 'Manrope', 'Noto Sans TC', sans-serif;
   -webkit-font-smoothing: antialiased;
 
-  a, button { color: inherit; }
+  // :where() keeps the reset weaker than any class, so a button's own color
+  // wins (.btn: dark text on amber, not the inherited off-white)
+  :where(a, button) { color: inherit; }
 }
 
 .page-heading {

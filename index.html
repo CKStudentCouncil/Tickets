@@ -43,9 +43,12 @@
       }(window.location));
     </script>
     <meta charset="UTF-8" />
+    <!-- no user-scalable / maximum-scale: people must be able to pinch in.
+         Fields stay 16px on touch screens (app.scss), so iOS doesn't zoom
+         in on them by itself -->
     <meta
       name="viewport"
-      content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#050608" />
     <meta name="color-scheme" content="dark" />

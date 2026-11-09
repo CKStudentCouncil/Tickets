@@ -17,7 +17,9 @@
   font-family: 'Manrope', 'Noto Sans TC', sans-serif;
   color: var(--off-white);
 
-  a, button { color: inherit; }
+  // :where() keeps the reset weaker than any class, so a button's own color
+  // wins (.primary-button: dark text on amber, not the inherited off-white)
+  :where(a, button) { color: inherit; }
 }
 
 /* Keep the document canvas dark when the page is pulled past the footer. */
