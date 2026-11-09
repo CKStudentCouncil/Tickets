@@ -115,6 +115,11 @@ h1 {
   color: rgba(242, 240, 233, 0.5);
 }
 
+// typed in a textarea in 票種管理: keep the admin's line breaks
+.ticket-notice {
+  white-space: pre-line;
+}
+
 .divider {
   height: 1px;
   margin: 0 0 24px;

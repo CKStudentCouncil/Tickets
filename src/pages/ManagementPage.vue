@@ -170,6 +170,7 @@
               <select
                 v-model="ticketType.eligibleBuyerIdentity"
                 class="select-field"
+                @change="syncDefaultNotice(ticketType)"
               >
                 <option value="campus_students">
                   本校學生（限建國中學）
@@ -196,6 +197,7 @@
                 <input
                   v-model="ticketType.friendSchoolsOnly"
                   type="checkbox"
+                  @change="syncDefaultNotice(ticketType)"
                 >
 
                 <span>僅限建中及友校學生購買</span>
@@ -420,6 +422,31 @@
                 }}
               </p>
             </div>
+
+            <div class="field ticket-notice-field">
+              <label :for="`notice-${ticketType.id}`">八、票種頁說明（選填）</label>
+
+              <textarea
+                :id="`notice-${ticketType.id}`"
+                v-model="ticketType.notice"
+                rows="2"
+                placeholder="例如：領票時須出示學生證"
+                :aria-describedby="`notice-hint-${ticketType.id}`"
+              />
+
+              <div
+                v-if="defaultTicketNotice(ticketType) && ticketType.notice !== defaultTicketNotice(ticketType)"
+                class="time-presets"
+              >
+                <button type="button" class="time-chip" @click="ticketType.notice = defaultTicketNotice(ticketType)">
+                  還原預設說明
+                </button>
+              </div>
+
+              <p :id="`notice-hint-${ticketType.id}`" class="time-summary">
+                顯示於票種頁標題下方，可換行；留空則不顯示
+              </p>
+            </div>
           </div>
         </div>
 
@@ -442,6 +469,7 @@ import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
 import { fetchTicketTypes, saveTicketTypes } from 'src/services/ticketTypeService'
 import { FRIEND_SCHOOLS } from 'src/data/schools'
+import { defaultTicketNotice, isDefaultTicketNotice } from 'src/data/ticketTypes'
 import { saveShopOpenAt } from 'src/services/shopService'
 import {
   addDaysInputValue,
@@ -551,7 +579,7 @@ const loadingTicketTypes = ref(false)
 const savingTicketTypes = ref(false)
 
 function createEmptyTicketType() {
-  return {
+  const ticketType = {
     // randomUUID only exists in secure contexts (https / localhost)
     id:
       crypto.randomUUID?.() ??
@@ -571,6 +599,19 @@ function createEmptyTicketType() {
     studentOnlyUntil: '',
     // 僅限建中及友校學生購買
     friendSchoolsOnly: false
+  }
+
+  // shown on the product page; '' = none
+  ticketType.notice = defaultTicketNotice(ticketType)
+
+  return ticketType
+}
+
+// Keep the notice in step with 可購買資格 / 僅限建中及友校 until the admin
+// writes their own
+function syncDefaultNotice(ticketType) {
+  if (isDefaultTicketNotice(ticketType.notice)) {
+    ticketType.notice = defaultTicketNotice(ticketType)
   }
 }
 
@@ -680,7 +721,11 @@ async function loadTicketTypeSettings() {
           totalTicketQuantity: Number(ticketType.totalTicketQuantity) > 0
             ? Number(ticketType.totalTicketQuantity)
             : null,
-          price: Number(ticketType.price) || 0
+          price: Number(ticketType.price) || 0,
+          // saved before notices were editable: what the product page showed then
+          notice: typeof ticketType.notice === 'string'
+            ? ticketType.notice
+            : defaultTicketNotice(ticketType)
         }))
       : [createEmptyTicketType()]
   } catch (error) {
@@ -836,7 +881,8 @@ async function saveTicketTypeSettings() {
           : null,
         // moot for 本校學生, which is 建中 only already
         friendSchoolsOnly:
-          ticketType.eligibleBuyerIdentity !== 'campus_students' && ticketType.friendSchoolsOnly === true
+          ticketType.eligibleBuyerIdentity !== 'campus_students' && ticketType.friendSchoolsOnly === true,
+        notice: (ticketType.notice || '').trim()
       })),
       // uid, not name/email: this document is publicly readable (PARTY-26)
       auth.user.uid

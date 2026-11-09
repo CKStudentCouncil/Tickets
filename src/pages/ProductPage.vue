@@ -45,13 +45,7 @@
           測試票：只有管理員看得到、也只有管理員能購買，一般使用者不會看到這個票種
         </p>
 
-        <p v-if="isCampusTicket" class="ticket-limit">
-          限建中在學學生以 @{{ SCHOOL_ACCOUNT_DOMAIN }} 帳號登入購買，領票時須出示建中學生證
-        </p>
-
-        <p v-if="isFriendSchoolsTicket" class="ticket-limit">
-          限建中及友校（{{ FRIEND_SCHOOLS.join('、') }}）在學學生以學校帳號登入購買，領票時須出示學生證
-        </p>
+        <p v-if="notice" class="ticket-limit ticket-notice">{{ notice }}</p>
 
         <template v-if="studentOnlyUntil">
           <p v-if="isStudentPhase" class="ticket-limit">
@@ -275,7 +269,8 @@ import {
   isFriendSchoolsOnlyType,
   isTicketTypeListed
 } from 'src/services/ticketTypeService'
-import { CAMPUS_SCHOOLS, FRIEND_SCHOOLS, HOME_SCHOOL, SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from 'src/data/schools'
+import { CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from 'src/data/schools'
+import { defaultTicketNotice } from 'src/data/ticketTypes'
 import { useAuthStore } from 'src/stores/auth'
 import { useNow } from 'src/composables/useNow'
 import { formatCountdown, formatDateTime, parseDate } from 'src/utils/datetime'
@@ -367,6 +362,13 @@ const isCampusTicket = computed(() =>
 const isFriendSchoolsTicket = computed(
   () => !isCampusTicket.value && isFriendSchoolsOnlyType(ticketType.value)
 )
+
+// set per ticket type in 票種管理 ('' = none); types saved before that show
+// the notice they always had
+const notice = computed(() => {
+  const saved = ticketType.value?.notice
+  return typeof saved === 'string' ? saved : defaultTicketNotice(ticketType.value)
+})
 
 // 學生優先購買: until studentOnlyUntil only school accounts (edu.tw) may buy,
 // then everyone (checked again by createOrder)

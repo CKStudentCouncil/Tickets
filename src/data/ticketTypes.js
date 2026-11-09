@@ -1,3 +1,5 @@
+import { FRIEND_SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from './schools.js'
+
 // Who may buy a ticket type (settings/ticketTypes[].eligibleBuyerIdentity).
 // Keep in sync with functions/lib/constants.js
 export const ELIGIBLE_IDENTITIES = {
@@ -17,6 +19,23 @@ export function isAdminOnlyType(ticketType) {
 // ordering as that school. Keep in sync with functions/lib/orderValidation.js
 export function isFriendSchoolsOnlyType(ticketType) {
   return ticketType?.friendSchoolsOnly === true
+}
+
+// The notice (settings/ticketTypes[].notice) a ticket type starts with in
+// 票種管理, and what the product page shows for types saved before notices
+// were editable. Same order as ProductPage: 本校學生 wins over 友校
+const CAMPUS_NOTICE = `限建中在學學生以 @${SCHOOL_ACCOUNT_DOMAIN} 帳號登入購買，領票時須出示建中學生證`
+const FRIEND_SCHOOLS_NOTICE = `限建中及友校（${FRIEND_SCHOOLS.join('、')}）在學學生以學校帳號登入購買，領票時須出示學生證`
+
+export function defaultTicketNotice(ticketType) {
+  if (ticketType?.eligibleBuyerIdentity === ELIGIBLE_IDENTITIES.CAMPUS_STUDENTS) return CAMPUS_NOTICE
+  if (isFriendSchoolsOnlyType(ticketType)) return FRIEND_SCHOOLS_NOTICE
+  return ''
+}
+
+// true when the admin hasn't written their own notice
+export function isDefaultTicketNotice(notice) {
+  return ['', CAMPUS_NOTICE, FRIEND_SCHOOLS_NOTICE].includes((notice || '').trim())
 }
 
 // orders.buyerType (staff only): 學生 = signed in with a school account
