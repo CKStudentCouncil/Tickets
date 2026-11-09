@@ -140,8 +140,8 @@
   font-weight: 600;
   letter-spacing: .08em;
 
-  :deep(.q-icon) { font-size: 17px; transition: transform .25s ease; }
-  &:hover :deep(.q-icon) { transform: translateX(3px); }
+  :deep(.icon) { font-size: 17px; transition: transform .25s ease; }
+  &:hover :deep(.icon) { transform: translateX(3px); }
 }
 
 .storefront .primary-link {
@@ -210,7 +210,7 @@
   font-size: 9px;
   letter-spacing: .15em;
 
-  :deep(.q-icon) { font-size: 18px; color: var(--ember); }
+  :deep(.icon) { font-size: 18px; color: var(--ember); }
 }
 
 .collection {
@@ -373,7 +373,7 @@
   border-radius: 50%;
   color: var(--ember);
 
-  :deep(.q-icon) { font-size: 16px; }
+  :deep(.icon) { font-size: 16px; }
 }
 
 .is-muted .ticket-arrow { color: var(--lunar); }
@@ -489,6 +489,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .loading-dot { animation: none; }
-  .product-card, .primary-link, .secondary-link, :deep(.q-icon) { transition: none; }
-  .product-card:hover, .primary-link:hover :deep(.q-icon), .secondary-link:hover :deep(.q-icon) { transform: none; }
+  .product-card, .primary-link, .secondary-link, :deep(.icon) { transition: none; }
+  .product-card:hover, .primary-link:hover :deep(.icon), .secondary-link:hover :deep(.icon) { transform: none; }
 }
