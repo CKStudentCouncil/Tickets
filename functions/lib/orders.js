@@ -20,6 +20,7 @@ import {
   generateOrderId,
   getAvailable,
   getBuyerKey,
+  getLimitUsage,
   getCurrentCaps,
   getStockLimit,
   isValidRequestId,
@@ -535,7 +536,8 @@ export const createOrder = onCall(
                 studentConfirmed: order.studentConfirmed,
                 studentDeclared: order.studentDeclared,
                 roleRank,
-                alreadyBought: Number(bought[id] || 0)
+                // with the rest of its 限購群組, also in this same order
+                ...getLimitUsage(ticketTypes, id, { bought, quantities })
               })
 
               return {

@@ -21,6 +21,20 @@ export function isFriendSchoolsOnlyType(ticketType) {
   return ticketType?.friendSchoolsOnly === true
 }
 
+// 限購群組 (settings/ticketTypes[].limitGroup): types with the same group name
+// share their per-person limit ('' = not in a group). Keep in sync with
+// functions/lib/orderValidation.js
+export function getLimitGroup(ticketType) {
+  return typeof ticketType?.limitGroup === 'string' ? ticketType.limitGroup.trim() : ''
+}
+
+// The other types counted with `ticketType` against its per-person limit
+export function limitGroupMates(ticketTypes, ticketType) {
+  const group = getLimitGroup(ticketType)
+  if (!group) return []
+  return ticketTypes.filter((type) => type.id !== ticketType.id && getLimitGroup(type) === group)
+}
+
 // The notice (settings/ticketTypes[].notice) a ticket type starts with in
 // 票種管理, and what the product page shows for types saved before notices
 // were editable. Same order as ProductPage: 本校學生 wins over 友校

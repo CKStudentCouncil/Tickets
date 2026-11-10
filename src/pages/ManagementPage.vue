@@ -389,6 +389,21 @@
                 min="1"
                 :disabled="ticketType.unlimited"
               >
+
+              <input
+                v-model="ticketType.limitGroup"
+                type="text"
+                maxlength="30"
+                placeholder="限購群組（選填），例如：入場票"
+              >
+
+              <small v-if="limitGroupMates(ticketTypeForm, ticketType).length" class="time-summary">
+                與{{ limitGroupMates(ticketTypeForm, ticketType).map((type) => type.name || '未命名票種').join('、') }}合併計算：買這個票種時，同組票種已買的張數也算進上面的限購
+              </small>
+
+              <small v-else-if="getLimitGroup(ticketType)" class="time-summary">
+                其他票種填同一個群組名稱，就會跟這個票種合併計算限購
+              </small>
             </label>
 
             <div class="field ticket-time-field">
@@ -469,7 +484,7 @@ import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
 import { fetchTicketTypes, saveTicketTypes } from 'src/services/ticketTypeService'
 import { FRIEND_SCHOOLS } from 'src/data/schools'
-import { defaultTicketNotice, isDefaultTicketNotice } from 'src/data/ticketTypes'
+import { defaultTicketNotice, getLimitGroup, isDefaultTicketNotice, limitGroupMates } from 'src/data/ticketTypes'
 import { saveShopOpenAt } from 'src/services/shopService'
 import {
   addDaysInputValue,
@@ -598,7 +613,9 @@ function createEmptyTicketType() {
     // 學生優先購買至; blank = not used
     studentOnlyUntil: '',
     // 僅限建中及友校學生購買
-    friendSchoolsOnly: false
+    friendSchoolsOnly: false,
+    // 限購群組; '' = counted on its own
+    limitGroup: ''
   }
 
   // shown on the product page; '' = none
@@ -882,7 +899,8 @@ async function saveTicketTypeSettings() {
         // moot for 本校學生, which is 建中 only already
         friendSchoolsOnly:
           ticketType.eligibleBuyerIdentity !== 'campus_students' && ticketType.friendSchoolsOnly === true,
-        notice: (ticketType.notice || '').trim()
+        notice: (ticketType.notice || '').trim(),
+        limitGroup: getLimitGroup(ticketType).slice(0, 30)
       })),
       // uid, not name/email: this document is publicly readable (PARTY-26)
       auth.user.uid
