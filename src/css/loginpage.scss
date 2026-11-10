@@ -253,6 +253,194 @@ h1 {
   border-width: 2px;
 }
 
+/* ---------- 學校信箱驗證碼登入 ---------- */
+
+.code-login {
+  margin: 14px 0 0;
+}
+
+.code-toggle {
+  padding: 0;
+
+  border: none;
+  background: none;
+  color: var(--ember);
+
+  font: 600 12.5px/1.7 'Manrope', 'Noto Sans TC', sans-serif;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.code-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 16px;
+
+  border: 1px solid var(--line);
+  background: rgba(242, 240, 233, 0.03);
+}
+
+.code-help {
+  margin: 0 0 4px;
+
+  font-size: 12px;
+  line-height: 1.75;
+  color: rgba(242, 240, 233, 0.62);
+}
+
+.code-label {
+  margin: 4px 0 0;
+
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lunar);
+}
+
+.code-input {
+  width: 100%;
+  padding: 11px 12px;
+
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--void);
+  color: var(--off-white);
+
+  font: 500 15px 'Manrope', 'Noto Sans TC', sans-serif;
+
+  &:focus {
+    outline: none;
+    border-color: var(--ember);
+  }
+
+  &:disabled { opacity: 0.6; }
+}
+
+.code-digits {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+
+  &::placeholder {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: normal;
+  }
+}
+
+.code-email-split {
+  display: flex;
+  align-items: stretch;
+
+  .code-input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+.code-domain {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 60%;
+  padding: 0 10px;
+
+  border: 1px solid var(--line);
+  border-left: none;
+  color: var(--lunar);
+
+  font: 500 13px 'Manrope', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.code-link {
+  align-self: flex-start;
+  padding: 0;
+
+  border: none;
+  background: none;
+  color: var(--lunar);
+
+  font: 500 11.5px/1.7 'Manrope', 'Noto Sans TC', sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.btn-text .code-badge {
+  color: var(--ember);
+}
+
+.code-status {
+  margin: 2px 0 0;
+
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--off-white);
+
+  strong {
+    font-family: 'Manrope', sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ember);
+  }
+
+  &.soon strong { color: #ef9a9a; }
+  &.expired {
+    color: #ef9a9a;
+    font-weight: 700;
+  }
+}
+
+.code-error,
+.code-sent {
+  font-size: 11.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.code-error { color: #ef9a9a; }
+.code-sent { color: var(--lunar); }
+
+.code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.code-submit,
+.code-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 10px 18px;
+
+  font: 700 13px 'Manrope', 'Noto Sans TC', sans-serif;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.code-submit {
+  border: 1px solid var(--ember);
+  background: var(--ember);
+  color: #111;
+}
+
+.code-secondary {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--off-white);
+}
+
 /* ---------- consent & notes ---------- */
 
 .consent {

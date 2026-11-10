@@ -16,6 +16,7 @@ functions/
 │   ├── mailSender.js            # sender address and mail secrets
 │   ├── mailer.js                # AWS SES transporter (loaded only when sending)
 │   ├── turnstile.js             # Cloudflare Turnstile siteverify check
+│   ├── loginCodes.js            # sendLoginCode, verifyLoginCode (學校信箱驗證碼登入)
 │   ├── orders.js                # checkout, stock release and confirmation enqueue
 │   ├── checkoutLog.js           # one structured log line per createOrder call (monitoring/)
 │   ├── orderActions.js          # atomic collection/payment updates and audit history
@@ -38,6 +39,7 @@ functions/
 │   └── driveAuth.js             # one-time Google Drive grant (yarn drive:auth)
 └── templates/
     ├── shared.js                # escapeHtml, colours, fonts
+    ├── loginCode.js             # 6-digit sign-in code email
     ├── orderConfirmation.js     # purchase confirmation email
     ├── guestInvitation.js       # 公關票 invitation email (sent instead of the confirmation)
     └── notification.js          # payment / pickup / custom notification email
@@ -48,6 +50,8 @@ functions/
 | Function | Trigger | Who | Purpose |
 |---|---|---|---|
 | `createOrder` | callable | signed-in users with a verified email | Checks the Turnstile token when `ENFORCE_TURNSTILE` is on. Refuses orders before the site's opening time (`settings/shop`, staff excepted). Validates the order against `settings/ticketTypes` (price, sale window, eligibility incl. the `@gl.ck.tp.edu.tw` account for 本校學生 tickets, stock, per-person limit) in one transaction, saves it with `userId` and the account email, assigns a random order ID (`CKS20261105K7Q2MX`) and returns `{ id }`. A retried call with the same `requestId` returns the same order |
+| `sendLoginCode` | callable | anyone | 學校信箱驗證碼登入, for 友校 whose Google Workspace blocks Google sign-in (`400 admin_policy_enforced`). Takes a student email of 建中 or a 友校 (`LOGIN_CODE_DOMAINS`: the domains in `constants.js`, nothing else) and the Turnstile token (action `login_code`, while `ENFORCE_TURNSTILE` is on). Staff with such an account may use it too. Mails a 6-digit code straight through SES (not the queue, so it arrives at once), valid 10 minutes, kept as a salted hash in `loginCodes/{sha256(email)}`. One code per address a minute, 5 an hour, and `LOGIN_CODES_PER_HOUR` across every address (`loginCodeCounters/{hour}`). In the emulators the code is logged instead of mailed |
+| `verifyLoginCode` | callable | anyone | Checks the code (5 wrong tries end it), then returns a custom token for the Firebase user with that email: the existing one, which keeps its uid and orders, or a new one created with `emailVerified: true`. The browser signs in with `signInWithCustomToken`, and the ID token carries the email and `email_verified`, so the rules, `createOrder` and the school checks treat it as that school's account |
 | `releaseOrderStock` | `orders/{id}` deleted | — | Returns the order's tickets to stock and to the buyer's allowance (once, via `stockReleases/{id}`) |
 | `planStockShards` | `settings/ticketTypes` written | — | Plans how many tickets each stock shard may sell (`shardCaps`, see below) for every ticket type whose stock changed |
 | `updateOrderDelivery` | callable | manager+ | Atomically collects an uncollected order after checking the scanned QR code and expected state. Admins can override QR verification or reset collection with a recorded reason. Records trusted actor UID/name and appends `orders/{id}/history/{eventId}` |
@@ -119,8 +123,9 @@ Deploying the shards (PARTY-28) or rolling them back: do it when no sale is open
 | `CREATE_ORDER_MIN_INSTANCES` | `0` | Warm `createOrder` instances, each serving up to 250 checkouts at once; set 5-10 around the sale opening, back to 0 afterwards |
 | `ORDER_LIMIT_PER_ACCOUNT` | `0` | Max orders per signed-in account per 10 minutes (0 = off). Per account because the client IP header can be forged by the caller |
 | `SES_RECIPIENTS_PER_SECOND` | `14` | Your SES account's sending rate, shared across every email source; BCC batches count the council To recipient too |
-| `ENFORCE_TURNSTILE` | `false` | Reject `createOrder`, `submitSurvey` and `submitPartySurvey` calls without a Turnstile token that Cloudflare accepts. Turn on only after `TURNSTILE_SITE_KEY` is set and the `TURNSTILE_SECRET` secret exists (see the root README) |
+| `ENFORCE_TURNSTILE` | `false` | Reject `createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` calls without a Turnstile token that Cloudflare accepts. Turn on only after `TURNSTILE_SITE_KEY` is set and the `TURNSTILE_SECRET` secret exists (see the root README) |
 | `TURNSTILE_HOSTNAMES` | `tickets.cksc.tw` | Comma-separated site hostnames whose tokens are accepted. Never add `localhost` |
+| `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 5 an hour regardless |
 | `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash secrets |
 
 Change a value and redeploy the functions.
@@ -137,7 +142,18 @@ firebase functions:secrets:set AWS_REGION
 
 The sender is `no-reply@tickets.cksc.tw`, which must be allowed by the SES IAM policy.
 
-`createOrder`, `submitSurvey` and `submitPartySurvey` also need the Turnstile widget's secret key, even while `ENFORCE_TURNSTILE` is off (a deploy fails while it is missing):
+`verifyLoginCode` signs custom tokens with the functions' own service account, which needs the **Service Account Token Creator** role on itself (`roles/iam.serviceAccountTokenCreator`) and the IAM Service Account Credentials API enabled. Without it the code is accepted but the sign-in fails with `auth/insufficient-permission` in the logs:
+
+```bash
+gcloud iam service-accounts add-iam-policy-binding cksc-ticket@appspot.gserviceaccount.com \
+  --member=serviceAccount:cksc-ticket@appspot.gserviceaccount.com \
+  --role=roles/iam.serviceAccountTokenCreator
+gcloud services enable iamcredentials.googleapis.com --project cksc-ticket
+```
+
+Optionally add a Firestore TTL policy on `expireAt` for the `loginCodes` and `loginCodeCounters` collections, so old entries are cleared.
+
+`createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` also need the Turnstile widget's secret key, even while `ENFORCE_TURNSTILE` is off (a deploy fails while it is missing):
 
 ```bash
 firebase functions:secrets:set TURNSTILE_SECRET

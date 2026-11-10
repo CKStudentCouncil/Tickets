@@ -1,4 +1,4 @@
-// Cloudflare Turnstile check for checkouts and the surveys. The browser
+// Cloudflare Turnstile check for checkouts, the surveys and login codes. The browser
 // solves the widget and sends its token as `turnstileToken` with the call;
 // the token is checked here against Cloudflare's siteverify, never in the
 // browser. Keep the actions in sync with the pages' <TurnstileWidget action>.
@@ -9,6 +9,7 @@ export const TURNSTILE_SECRET = 'TURNSTILE_SECRET'
 export const CHECKOUT_ACTION = 'checkout' // the product page (createOrder)
 export const SURVEY_ACTION = 'survey' // the system survey (submitSurvey)
 export const PARTY_SURVEY_ACTION = 'party_survey' // the party survey (submitPartySurvey)
+export const LOGIN_CODE_ACTION = 'login_code' // the login page's email code (sendLoginCode)
 
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 const SITEVERIFY_TIMEOUT_MS = 10_000
