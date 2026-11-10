@@ -32,6 +32,9 @@ function loadTurnstile() {
   return scriptPromise
 }
 
+// Turnstile's narrowest flexible widget
+const FLEXIBLE_MIN_WIDTH = 300
+
 const container = ref(null)
 let widgetId = null
 let unmounted = false
@@ -44,7 +47,9 @@ onMounted(async () => {
       sitekey: TURNSTILE_SITE_KEY,
       action: props.action,
       language: 'zh-tw',
-      size: 'flexible',
+      // flexible is at least 300px wide and would stick out of a narrower
+      // box on a phone, where the compact one (150px) fits
+      size: container.value.clientWidth < FLEXIBLE_MIN_WIDTH ? 'compact' : 'flexible',
       callback: (value) => (token.value = value),
       'expired-callback': () => (token.value = ''),
       'error-callback': () => (token.value = '')
