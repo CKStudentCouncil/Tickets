@@ -566,9 +566,18 @@ function setException({ key, value }) {
   current.value.exceptions = { ...current.value.exceptions, [key]: value }
 }
 
-function undoException(key) {
-  if (!current.value) return
-  current.value.exceptions = { ...current.value.exceptions, [key]: null }
+// 撤銷 on either exception starts the order's checks over: the QR Code and
+// the student card are both scanned again, and both exceptions are dropped.
+// A card carried from the student's last order does not come back either
+function undoException() {
+  const entry = current.value
+  if (!entry) return
+  entry.scans = blank()
+  entry.exceptions = { qr: null, id: null }
+  cardOnFile = null
+  autoSkip.value = ''
+  panelError.value = ''
+  rescanAll()
 }
 
 // ---------- the one action ----------

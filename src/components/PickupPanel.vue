@@ -46,7 +46,7 @@
         >
           {{ row.action.label }}<span v-if="!row.action.allowed" class="need-admin">需管理員</span>
         </button>
-        <button v-else-if="row.state === 'excepted'" type="button" class="row-undo" :disabled="busy" @click="$emit('undo', row.key)">
+        <button v-else-if="row.state === 'excepted'" type="button" class="row-undo" :disabled="busy" title="撤銷後 QR Code 和學生證都要重掃" @click="$emit('undo', row.key)">
           撤銷
         </button>
       </li>
