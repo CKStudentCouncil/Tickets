@@ -124,10 +124,25 @@ export const CODE_LOGIN_SCHOOLS = ['師大附中']
 // them). Keep in sync with functions/lib/loginCodes.js
 export const LOGIN_CODE_DOMAINS = [SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)]
 
-export function isLoginCodeEmail(email) {
+// the part before the @: no `+` aliases, which the school's mail would
+// deliver to the same mailbox as another account. Keep in sync with
+// LOCAL_PART in functions/lib/loginCodes.js
+const LOGIN_CODE_LOCAL_PART = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/
+
+// whether the address ends in one of LOGIN_CODE_DOMAINS
+export function isLoginCodeDomain(email) {
   const address = String(email || '').trim().toLowerCase()
   const at = address.lastIndexOf('@')
   return at > 0 && LOGIN_CODE_DOMAINS.includes(address.slice(at + 1))
+}
+
+// Whether sendLoginCode takes the address. Keep in sync with cleanLoginEmail
+// in functions/lib/loginCodes.js
+export function isLoginCodeEmail(email) {
+  const address = String(email || '').trim().toLowerCase()
+  if (address.length > 254 || !isLoginCodeDomain(address)) return false
+  const local = address.slice(0, address.lastIndexOf('@'))
+  return LOGIN_CODE_LOCAL_PART.test(local) && !local.includes('..')
 }
 
 // 建中 and the 友校: their students' accounts carry the 學號, so a student

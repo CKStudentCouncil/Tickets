@@ -213,7 +213,7 @@ Run the checks relevant to your change from the repository root:
 | --- | --- | --- |
 | `yarn test` | Browser checkout/campaign recovery and backend units, including validation, mailer, notifications and shared-value consistency | Root and functions dependencies; no emulator |
 | `yarn test:rules` | Firestore permissions, ownership, role boundaries, and survey validation | Root dependencies, Firebase CLI, Java |
-| `yarn --cwd functions test:emulator` | Checkout/recovery, concurrent stock limits, the Redis stock gate, atomic staff actions and shared mail queue | Functions dependencies, Firebase CLI, Java, redis-server |
+| `yarn --cwd functions test:emulator` | Checkout/recovery, concurrent stock limits, the Redis stock gate, atomic staff actions, shared mail queue and 學校信箱驗證碼登入 (Firestore and Auth emulators) | Functions dependencies, Firebase CLI, Java, redis-server |
 | `yarn --cwd functions test:load` | Concurrent checkout load scenarios; each gets a fresh emulator | Functions dependencies, Firebase CLI, Java; run when changing stock/concurrency behavior |
 | `yarn build` | Production frontend compilation into `dist/spa` | Root dependencies |
 

@@ -243,9 +243,18 @@ test('the login page takes the emails that sendLoginCode takes', async () => {
   const schools = await import(srcFile('data/schools.js'))
   const { LOGIN_CODE_DOMAINS, cleanLoginEmail } = await import('../../lib/loginCodes.js')
   assert.deepEqual([...schools.LOGIN_CODE_DOMAINS].sort(), [...LOGIN_CODE_DOMAINS].sort())
-  for (const email of ['11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', 's1@mail.other.edu.tw', 'a@gmail.com']) {
-    assert.equal(schools.isLoginCodeEmail(email), cleanLoginEmail(email) !== '', email)
+  const emails = [
+    '11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', ' teacher.wang@gl.ck.tp.edu.tw ', 'a@gs.hs.ntnu.edu.tw',
+    's1@mail.other.edu.tw', 'a@gmail.com', 'a@x.gs.hs.ntnu.edu.tw', '@gs.hs.ntnu.edu.tw',
+    // the part before the @ is checked the same way
+    'ck11300123+a@gl.ck.tp.edu.tw', '_s123@gs.hs.ntnu.edu.tw', 's123_@gs.hs.ntnu.edu.tw', 'a b@gs.hs.ntnu.edu.tw',
+    'a..b@gs.hs.ntnu.edu.tw', '.a@gs.hs.ntnu.edu.tw', 'a@b@gs.hs.ntnu.edu.tw', '學號@gs.hs.ntnu.edu.tw',
+    `${'a'.repeat(64)}@gs.hs.ntnu.edu.tw`, `${'a'.repeat(65)}@gs.hs.ntnu.edu.tw`, '', null, undefined, {}
+  ]
+  for (const email of emails) {
+    assert.equal(schools.isLoginCodeEmail(email), cleanLoginEmail(email) !== '', String(email))
   }
+  assert.equal(emails.filter((email) => schools.isLoginCodeEmail(email)).length, 5)
   // the schools sent straight to the code sign-in are 友校
   for (const school of schools.CODE_LOGIN_SCHOOLS) assert.ok(schools.FRIEND_SCHOOLS.includes(school), school)
 })

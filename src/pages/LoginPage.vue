@@ -165,9 +165,7 @@
               :disabled="!!codeSentTo || !!codeBusy"
             >
           </template>
-          <small v-if="codeAddressTyped && !codeEmailOk" class="code-error">
-            只限 {{ LOGIN_CODE_DOMAINS.map((domain) => `@${domain}`).join('、') }} 的學校信箱
-          </small>
+          <small v-if="codeAddressTyped && !codeEmailOk" class="code-error">{{ codeEmailHint }}</small>
 
           <TurnstileWidget
             v-if="TURNSTILE_SITE_KEY && !codeSentTo"
@@ -267,6 +265,7 @@ import {
   SCHOOL_ACCOUNT_DOMAIN,
   accountSchoolOf,
   isEduAccount,
+  isLoginCodeDomain,
   isLoginCodeEmail,
   isSchoolAccount
 } from 'src/data/schools'
@@ -407,9 +406,10 @@ async function signIn(mode, school = '') {
 
     if (error.code === 'auth/popup-closed-by-user' && mode === 'friend') {
       // a school that blocks Google sign-in shows its error in the popup,
-      // which the student then closes
-      openCodeLogin('', FRIEND_SCHOOL_DOMAINS[school])
-      toast.show('如果 Google 顯示存取遭到封鎖，請改用學校信箱收驗證碼登入')
+      // which the student then closes: that looks the same as cancelling,
+      // so the code sign-in is pointed to, not opened
+      pointCodeLoginAt(FRIEND_SCHOOL_DOMAINS[school])
+      toast.show('Google 登入已取消；如果 Google 顯示「存取遭到封鎖」，可以改用下方的學校信箱驗證碼登入', 6000)
     } else if (error.code === 'auth/popup-closed-by-user') {
       toast.show('Google 登入已取消')
     } else if (error.code === 'auth/popup-blocked') {
@@ -471,6 +471,12 @@ const codeAddress = computed(() =>
 )
 const codeAddressTyped = computed(() => (codeSchool.value ? codeLocal.value : codeEmail.value).trim() !== '')
 const codeEmailOk = computed(() => codeAddressTyped.value && isLoginCodeEmail(codeAddress.value))
+// why the address typed cannot get a code: its domain, or the part before it
+const codeEmailHint = computed(() =>
+  isLoginCodeDomain(codeAddress.value)
+    ? '信箱格式不正確；@ 前面只能有英文字母、數字和 . _ -'
+    : `只限 ${LOGIN_CODE_DOMAINS.map((domain) => `@${domain}`).join('、')} 的學校信箱`
+)
 const canSubmitCode = computed(() =>
   codeSentTo.value
     ? /^[0-9]{6}$/.test(codeDigits.value.replace(/\s/g, ''))
@@ -480,12 +486,19 @@ const canSubmitCode = computed(() =>
 // the school picked for a Google sign-in, shown in the email placeholder
 const codeDomain = ref('')
 
-// `school`: a 友校 of CODE_LOGIN_SCHOOLS, whose students sign in only here;
-// `domain`: the school of a Google sign-in that may have been blocked
-async function openCodeLogin(school = '', domain = '') {
+// The school of a Google sign-in that may have been blocked: its domain goes
+// in the email placeholder, and a 友校 picked before no longer fills in its
+// own domain
+function pointCodeLoginAt(domain) {
+  codeDomain.value = domain
+  if (!codeSentTo.value && FRIEND_SCHOOL_DOMAINS[codeSchool.value] !== domain) codeSchool.value = ''
+}
+
+// `school`: a 友校 of CODE_LOGIN_SCHOOLS, whose students sign in only here
+// and type just their 學號; without one the whole address is typed
+async function openCodeLogin(school = '') {
   codePanelOpen.value = true
-  if (school && !codeSentTo.value) codeSchool.value = school
-  if (domain) codeDomain.value = domain
+  if (!codeSentTo.value) codeSchool.value = school
   await nextTick()
   codeLoginBox.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   if (!codeSentTo.value) codeEmailInput.value?.focus({ preventScroll: true })
@@ -561,8 +574,8 @@ async function verifyCode() {
   } catch (error) {
     console.error('Login code verify error:', error)
     const message = codeErrorMessage(error, '登入失敗，請重試')
-    // a code that can no longer be used ends at once, as if it expired
-    if (/重新寄送/.test(error?.message || '')) {
+    // a code that can no longer be tried ends at once, as if it expired
+    if (error?.details?.codeEnded) {
       codeExpiresAt.value = 0
       codeEndMessage.value = message
       codeDigits.value = ''
