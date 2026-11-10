@@ -19,6 +19,8 @@ import {
   isEduAccount,
   accountSchoolOf,
   getBuyerType,
+  getLimitUsage,
+  limitGroupIds,
   MAX_TICKETS_PER_ORDER
 } from '../../lib/orderValidation.js'
 import { parseTaipeiDateTime, getTaiwanDateKey } from '../../lib/time.js'
@@ -314,6 +316,59 @@ describe('checkTicketType', () => {
     expectHttpsError(() => checkTicketType(ticketType, 1, { ...ok, alreadyBought: 4 }), 'failed-precondition')
     expectHttpsError(() => checkTicketType(ticketType, 5, ok), 'failed-precondition')
     assert.doesNotThrow(() => checkTicketType({ ...ticketType, unlimited: true }, 20, { ...ok, alreadyBought: 50 }))
+  })
+})
+
+describe('限購群組', () => {
+  const now = new Date('2026-11-05T05:00:00Z')
+  const base = {
+    eligibleBuyerIdentity: 'all_users',
+    salesStartTime: '2026-11-05T12:00:00+08:00',
+    salesEndTime: '2026-11-30T23:59:00+08:00',
+    totalTicketQuantity: 100,
+    purchaseLimitPerPerson: 1
+  }
+  const types = new Map([
+    ['friend', { ...base, id: 'friend', name: '友校票', friendSchoolsOnly: true, limitGroup: '入場票' }],
+    ['general', { ...base, id: 'general', name: '一般票', limitGroup: ' 入場票 ' }],
+    ['vip', { ...base, id: 'vip', name: '加購票', purchaseLimitPerPerson: 2, limitGroup: '' }],
+    ['old', { ...base, id: 'old', name: '舊票' }]
+  ])
+  const check = (id, quantity, bought, quantities = new Map([[id, quantity]])) =>
+    checkTicketType(types.get(id), quantity, {
+      now,
+      school: '其他學校或社會人士',
+      email: 'a@gmail.com',
+      ...getLimitUsage(types, id, { bought, quantities })
+    })
+
+  test('groups by the trimmed name; no group or a blank one counts alone', () => {
+    assert.deepEqual(limitGroupIds(types, 'general').sort(), ['friend', 'general'])
+    assert.deepEqual(limitGroupIds(types, 'vip'), ['vip'])
+    assert.deepEqual(limitGroupIds(types, 'old'), ['old'])
+  })
+
+  test('a 友校票 bought before blocks the 一般票 of its group', () => {
+    assert.throws(() => check('general', 1, { friend: 1 }), (error) => {
+      assert.equal(error.code, 'failed-precondition')
+      assert.match(error.message, /一般票與友校票合併計算，每人合計限購 1 張/)
+      return true
+    })
+    assert.doesNotThrow(() => check('general', 1, {}))
+  })
+
+  test('types outside the group are not counted', () => {
+    assert.doesNotThrow(() => check('general', 1, { vip: 2, old: 1 }))
+    assert.doesNotThrow(() => check('vip', 2, { friend: 1, general: 1 }))
+  })
+
+  test('the group counts the other types in this same order too', () => {
+    const quantities = new Map([['friend', 1], ['general', 1]])
+    expectHttpsError(() => check('general', 1, {}, quantities), 'failed-precondition')
+  })
+
+  test('types missing from settings are ignored', () => {
+    assert.equal(getLimitUsage(types, 'general', { bought: { gone: 3 }, quantities: new Map() }).alreadyBought, 0)
   })
 })
 
