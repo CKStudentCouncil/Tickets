@@ -239,11 +239,13 @@ test('the order page and updateOrderDelivery agree on which orders need the stud
   })
 })
 
-test('the login code domains match src/data/schools.js', async () => {
+test('the login page takes the emails that sendLoginCode takes', async () => {
   const schools = await import(srcFile('data/schools.js'))
   const { LOGIN_CODE_DOMAINS, cleanLoginEmail } = await import('../../lib/loginCodes.js')
   assert.deepEqual([...schools.LOGIN_CODE_DOMAINS].sort(), [...LOGIN_CODE_DOMAINS].sort())
-  for (const email of ['11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', 'a@gmail.com', 'a@other.edu.tw']) {
+  for (const email of ['11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', 's1@mail.other.edu.tw', 'a@gmail.com']) {
     assert.equal(schools.isLoginCodeEmail(email), cleanLoginEmail(email) !== '', email)
   }
+  // the schools sent straight to the code sign-in are 友校
+  for (const school of schools.CODE_LOGIN_SCHOOLS) assert.ok(schools.FRIEND_SCHOOLS.includes(school), school)
 })

@@ -7,25 +7,21 @@
 // createOrder, accountSchoolOf / isEduAccount) only reads the token's email
 // and email_verified, so the account counts as that school's.
 //
-// Only student accounts of 建中 and the 友校 may use it: staff accounts and
-// pending staff invites keep signing in with Google (and its 2-step
-// verification), and the domain list keeps the sender from being used to
-// mail anyone else.
+// Only accounts of 建中 and the 友校 may use it (staff among them): the list
+// keeps the sender from being used to mail just anyone.
 import * as functions from 'firebase-functions/v1'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { getAuth } from 'firebase-admin/auth'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
-import { FRIEND_SCHOOL_DOMAINS, REGION, ROLE_RANK, SCHOOL_ACCOUNT_DOMAIN } from './constants.js'
+import { FRIEND_SCHOOL_DOMAINS, REGION, SCHOOL_ACCOUNT_DOMAIN } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
 import { LOGIN_CODES_PER_HOUR } from './params.js'
 import { LOGIN_CODE_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnstile.js'
 import { generateLoginCodeHTML, generateLoginCodeText } from '../templates/loginCode.js'
 import { heroAttachment } from '../templates/shared.js'
 
-// Keep in sync with src/services/loginCodeService.js
-export const LOGIN_CODE_DOMAINS = new Set([SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)])
 export const CODE_LENGTH = 6
 export const CODE_TTL_MINUTES = 10
 export const RESEND_COOLDOWN_MS = 60_000
@@ -33,9 +29,13 @@ export const SENDS_PER_EMAIL_PER_HOUR = 5
 export const MAX_ATTEMPTS = 5
 const HOUR_MS = 3_600_000
 
+// Keep in sync with LOGIN_CODE_DOMAINS in src/data/schools.js
+export const LOGIN_CODE_DOMAINS = new Set([SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)])
+
 const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/
 
-// The address in lower case when it is one of LOGIN_CODE_DOMAINS, else ''
+// The address in lower case when it is one of LOGIN_CODE_DOMAINS, else ''.
+// Keep in sync with isLoginCodeEmail in src/data/schools.js
 export function cleanLoginEmail(value) {
   const email = String(value || '').trim().toLowerCase()
   if (email.length > 254) return ''
@@ -87,19 +87,6 @@ export function checkEntry(entry, code, now) {
 }
 
 const millis = (value) => value?.toMillis?.() ?? (Number.isFinite(value) ? value : 0)
-
-const staffError = () =>
-  new HttpsError('failed-precondition', '幹部帳號請使用 Google 登入')
-
-// Staff, and anyone invited to be staff, keep signing in with Google
-async function assertNotStaff(email, uid) {
-  const [userSnap, inviteSnap] = await Promise.all([
-    uid ? db.doc(`users/${uid}`).get() : Promise.resolve(null),
-    db.doc(`pendingUsers/${email}`).get()
-  ])
-  const isStaff = (role) => Object.hasOwn(ROLE_RANK, role) && ROLE_RANK[role] > 0
-  if (isStaff(userSnap?.data()?.role) || isStaff(inviteSnap.data()?.role)) throw staffError()
-}
 
 async function findUser(email) {
   try {
@@ -169,7 +156,6 @@ export const sendLoginCode = functions
 
     const existing = await findUser(email)
     if (existing?.disabled) throw new HttpsError('permission-denied', '此帳號已停用')
-    await assertNotStaff(email, existing?.uid)
 
     const now = Date.now()
     const ref = db.doc(`loginCodes/${loginCodeId(email)}`)
@@ -233,7 +219,6 @@ export const verifyLoginCode = functions
 
     const user = await userForEmail(email)
     if (user.disabled) throw new HttpsError('permission-denied', '此帳號已停用')
-    await assertNotStaff(email, user.uid)
 
     return { token: await getAuth().createCustomToken(user.uid) }
   })

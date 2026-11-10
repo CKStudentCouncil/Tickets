@@ -18,11 +18,17 @@ import {
 import { FRIEND_SCHOOL_DOMAINS, SCHOOL_ACCOUNT_DOMAIN } from '../../lib/constants.js'
 import { generateLoginCodeHTML, generateLoginCodeText } from '../../templates/loginCode.js'
 
-test('only 建中 and 友校 student domains may get a code', () => {
+test('only 建中 and 友校 accounts may get a code, staff among them', () => {
   assert.deepEqual([...LOGIN_CODE_DOMAINS].sort(), [SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)].sort())
   assert.equal(cleanLoginEmail(' 11412345@GS.HS.NTNU.EDU.TW '), '11412345@gs.hs.ntnu.edu.tw')
-  assert.equal(cleanLoginEmail('d11312345@gapps.fg.tp.edu.tw'), 'd11312345@gapps.fg.tp.edu.tw')
-  assert.equal(cleanLoginEmail('ck11300123@gl.ck.tp.edu.tw'), 'ck11300123@gl.ck.tp.edu.tw')
+  for (const email of [
+    'd11312345@gapps.fg.tp.edu.tw',
+    'ck11300123@gl.ck.tp.edu.tw',
+    `teacher.wang@${SCHOOL_ACCOUNT_DOMAIN}`,
+    ...Object.values(FRIEND_SCHOOL_DOMAINS).map((domain) => `a@${domain}`)
+  ]) {
+    assert.equal(cleanLoginEmail(email), email, email)
+  }
   for (const email of [
     'someone@gmail.com',
     'a@other.edu.tw',

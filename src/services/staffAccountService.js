@@ -63,14 +63,15 @@ export function activateStaffInvite(user, invite) {
   return activation
 }
 
-// Staff keep their Google name and photo current on each sign-in
+// Staff keep their Google name and photo current on each sign-in; a sign-in
+// with an emailed code (loginCodeService.js) has neither and keeps both
 export function updateStaffProfile(user) {
   return setDoc(
     doc(db, 'users', user.uid),
     {
       email: user.email,
       ...(user.displayName ? { displayName: user.displayName } : {}),
-      photoURL: user.photoURL || '',
+      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
       updatedAt: new Date().toISOString()
     },
     { merge: true }

@@ -85,19 +85,20 @@
               type="button"
               class="friend-school-btn"
               :disabled="!!loadingMode"
-              @click="signIn('friend', school)"
+              @click="CODE_LOGIN_SCHOOLS.includes(school) ? openCodeLogin(school) : signIn('friend', school)"
             >
               <span v-if="loadingSchool === school" class="google-spinner small" />
               <span class="btn-text">
                 <strong>{{ school }}</strong>
                 <small>@{{ FRIEND_SCHOOL_DOMAINS[school] }}</small>
+                <small v-if="CODE_LOGIN_SCHOOLS.includes(school)" class="code-badge">用學校信箱驗證碼登入</small>
               </span>
             </button>
           </div>
         </template>
       </div>
 
-      <div class="code-login">
+      <div ref="codeLoginBox" class="code-login">
         <button
           type="button"
           class="code-toggle"
@@ -105,7 +106,7 @@
           aria-controls="code-login-panel"
           @click="codePanelOpen = !codePanelOpen"
         >
-          學校不允許用 Google 登入？改用學校信箱收驗證碼
+          學校帳號無法用 Google 登入？改用學校信箱收驗證碼
         </button>
 
         <form
@@ -116,23 +117,55 @@
           @submit.prevent="codeSentTo ? verifyCode() : sendCode()"
         >
           <p class="code-help">
-            Google 顯示「存取遭到封鎖」或「admin_policy_enforced」時，輸入你的建中或友校學校信箱，我們會寄一組 6 位數驗證碼到學校信箱。登入後和用 Google 登入學校帳號一樣，可以購買限學校帳號的票種。
+            <template v-if="codeSchool">{{ codeSchool }}不允許用學校帳號登入外部網站，請輸入學號，我們會寄一組 6 位數驗證碼到你的學校信箱。</template>
+            <template v-else>Google 顯示「存取遭到封鎖」或「admin_policy_enforced」時，輸入你的建中或友校學校信箱，我們會寄一組 6 位數驗證碼過去。</template>
+            登入後和用 Google 登入學校帳號一樣，可以購買限學校帳號的票種。
           </p>
 
-          <label class="code-label" for="code-email">學校信箱</label>
-          <input
-            id="code-email"
-            v-model.trim="codeEmail"
-            class="code-input"
-            type="email"
-            inputmode="email"
-            autocomplete="email"
-            autocapitalize="off"
-            spellcheck="false"
-            :placeholder="`學號@${codeDomain || '學校網域'}`"
-            :disabled="!!codeSentTo || !!codeBusy"
-          >
-          <small v-if="codeEmail && !codeEmailOk" class="code-error">
+          <template v-if="codeSchool">
+            <label class="code-label" for="code-email">{{ codeSchool }}學校信箱</label>
+            <div class="code-email-split">
+              <input
+                id="code-email"
+                ref="codeEmailInput"
+                v-model.trim="codeLocal"
+                class="code-input"
+                type="text"
+                autocomplete="username"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="學號"
+                :disabled="!!codeSentTo || !!codeBusy"
+              >
+              <span class="code-domain">@{{ FRIEND_SCHOOL_DOMAINS[codeSchool] }}</span>
+            </div>
+            <button
+              v-if="!codeSentTo"
+              type="button"
+              class="code-link"
+              :disabled="!!codeBusy"
+              @click="useOtherEmail"
+            >
+              改填完整 Email
+            </button>
+          </template>
+          <template v-else>
+            <label class="code-label" for="code-email">學校信箱</label>
+            <input
+              id="code-email"
+              ref="codeEmailInput"
+              v-model.trim="codeEmail"
+              class="code-input"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              autocapitalize="off"
+              spellcheck="false"
+              :placeholder="`學號@${codeDomain || '學校網域'}`"
+              :disabled="!!codeSentTo || !!codeBusy"
+            >
+          </template>
+          <small v-if="codeAddressTyped && !codeEmailOk" class="code-error">
             只限 {{ LOGIN_CODE_DOMAINS.map((domain) => `@${domain}`).join('、') }} 的學校信箱
           </small>
 
@@ -149,32 +182,47 @@
               id="code-digits"
               ref="codeDigitsInput"
               v-model="codeDigits"
+              @input="codeError = ''"
               class="code-input code-digits"
               type="text"
               inputmode="numeric"
               autocomplete="one-time-code"
               maxlength="6"
               placeholder="6 位數驗證碼"
-              :disabled="!!codeBusy"
+              :disabled="!!codeBusy || codeExpired"
             >
-            <small class="code-sent">
-              已寄到 {{ codeSentTo }}，{{ codeMinutes }} 分鐘內有效。沒收到的話請看垃圾郵件，或稍候再重新寄送。
+            <p class="code-status" :class="{ soon: !codeExpired && expiresIn <= 60, expired: codeExpired }" aria-live="polite">
+              <template v-if="codeExpired">{{ codeEndMessage || '驗證碼已過期，請重新寄送' }}</template>
+              <template v-else>驗證碼剩 <strong>{{ clock(expiresIn) }}</strong> 有效</template>
+            </p>
+            <small v-if="codeError" class="code-error" role="alert">{{ codeError }}</small>
+            <small v-if="!codeExpired" class="code-sent">
+              已寄到 {{ codeSentTo }}。沒收到的話請看垃圾郵件，{{ resendIn > 0 ? `${resendIn} 秒後可以重新寄送` : '或重新寄送' }}。
             </small>
           </template>
 
           <div class="code-actions">
-            <button type="submit" class="code-submit" :disabled="!!codeBusy || !!loadingMode || !canSubmitCode">
+            <button
+              v-if="codeExpired"
+              type="button"
+              class="code-submit"
+              :disabled="!!codeBusy || resendIn > 0"
+              @click="resetCode"
+            >
+              {{ resendIn > 0 ? `${resendIn} 秒後可重新寄送` : '重新寄送驗證碼' }}
+            </button>
+            <button v-else type="submit" class="code-submit" :disabled="!!codeBusy || !!loadingMode || !canSubmitCode">
               <span v-if="codeBusy" class="google-spinner small" />
               {{ codeSentTo ? '登入' : '寄送驗證碼' }}
             </button>
             <button
-              v-if="codeSentTo"
+              v-if="codeSentTo && !codeExpired"
               type="button"
               class="code-secondary"
               :disabled="!!codeBusy || resendIn > 0"
               @click="resetCode"
             >
-              {{ resendIn > 0 ? `${resendIn} 秒後可重新寄送` : '重新寄送或換信箱' }}
+              {{ resendIn > 0 ? `重新寄送（${resendIn}）` : '重新寄送或換信箱' }}
             </button>
           </div>
         </form>
@@ -195,10 +243,10 @@
         </li>
         <li>{{ FRIEND_SCHOOLS.join('、') }}同學可選「使用友校帳號登入」，以學校帳號登入；標示「限建中及友校在學學生購買」的票種須以建中或友校學校帳號購買。</li>
         <li>部分票種開賣初期為學生優先購買，期間須以學校帳號（Email 結尾為 edu.tw）登入。</li>
-        <li>學校不允許用學校帳號登入外部網站的建中及友校同學，可以選「改用學校信箱收驗證碼」，用寄到學校信箱的驗證碼登入。</li>
+        <li>學校不允許用學校帳號登入外部網站的同學（例如{{ CODE_LOGIN_SCHOOLS.join('、') }}），可以用寄到學校信箱的驗證碼登入（限建中及友校）。</li>
         <li>沒有學校帳號，或學校帳號無法完成驗證（例如學校不允許用學校帳號登入外部網站）的學生，可以用一般帳號登入，在票券頁填寫學生切結後購買。</li>
         <li>訂單確認信會寄到你登入的 Google 帳號信箱，之後用同一個帳號登入即可查看訂單。</li>
-        <li>建班及友校幹部請使用已開通權限的 Google 帳號登入，登入後即可進入後台。</li>
+        <li>建班及友校幹部請使用已開通權限的帳號登入（Google，或建中及友校信箱的驗證碼），登入後即可進入後台。</li>
       </ul>
     </section>
   </div>
@@ -213,6 +261,7 @@ import TurnstileWidget from 'src/components/TurnstileWidget.vue'
 import { TURNSTILE_SITE_KEY } from 'src/config/app'
 import {
   FRIEND_SCHOOLS,
+  CODE_LOGIN_SCHOOLS,
   FRIEND_SCHOOL_DOMAINS,
   LOGIN_CODE_DOMAINS,
   SCHOOL_ACCOUNT_DOMAIN,
@@ -359,7 +408,7 @@ async function signIn(mode, school = '') {
     if (error.code === 'auth/popup-closed-by-user' && mode === 'friend') {
       // a school that blocks Google sign-in shows its error in the popup,
       // which the student then closes
-      openCodeLogin(FRIEND_SCHOOL_DOMAINS[school])
+      openCodeLogin('', FRIEND_SCHOOL_DOMAINS[school])
       toast.show('如果 Google 顯示存取遭到封鎖，請改用學校信箱收驗證碼登入')
     } else if (error.code === 'auth/popup-closed-by-user') {
       toast.show('Google 登入已取消')
@@ -383,18 +432,45 @@ const RESEND_SECONDS = 60
 
 const codePanelOpen = ref(false)
 const codeEmail = ref('')
+// the 友校 of CODE_LOGIN_SCHOOLS picked on the list: the student types only
+// the part before the school's domain
+const codeSchool = ref('')
+const codeLocal = ref('')
+const codeLoginBox = ref(null)
+const codeEmailInput = ref(null)
 const codeDigits = ref('')
 // the address the code was mailed to, '' before sending
 const codeSentTo = ref('')
-const codeMinutes = ref(10)
 const codeBusy = ref('')
-const resendIn = ref(0)
+// the inline message of the last failed sign-in with the code
+const codeError = ref('')
+// why the code ended before its time (too many wrong tries), '' if it expired
+const codeEndMessage = ref('')
+// when the code was sent and stops working (ms, by this browser's clock),
+// and a clock ticking each second while one is out
+const codeSentAt = ref(0)
+const codeExpiresAt = ref(0)
+const nowMs = ref(Date.now())
 const turnstile = ref(null)
 const turnstileToken = ref('')
 const codeDigitsInput = ref(null)
-let resendTimer = null
+let clockTimer = null
 
-const codeEmailOk = computed(() => isLoginCodeEmail(codeEmail.value))
+const expiresIn = computed(() => Math.max(0, Math.ceil((codeExpiresAt.value - nowMs.value) / 1000)))
+const codeExpired = computed(() => !!codeSentTo.value && expiresIn.value <= 0)
+const resendIn = computed(() =>
+  Math.max(0, Math.ceil((codeSentAt.value + RESEND_SECONDS * 1000 - nowMs.value) / 1000))
+)
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+const codeAddress = computed(() =>
+  (codeSchool.value
+    ? `${codeLocal.value.replace(/@.*$/, '')}@${FRIEND_SCHOOL_DOMAINS[codeSchool.value]}`
+    : codeEmail.value
+  ).trim().toLowerCase()
+)
+const codeAddressTyped = computed(() => (codeSchool.value ? codeLocal.value : codeEmail.value).trim() !== '')
+const codeEmailOk = computed(() => codeAddressTyped.value && isLoginCodeEmail(codeAddress.value))
 const canSubmitCode = computed(() =>
   codeSentTo.value
     ? /^[0-9]{6}$/.test(codeDigits.value.replace(/\s/g, ''))
@@ -404,21 +480,32 @@ const canSubmitCode = computed(() =>
 // the school picked for a Google sign-in, shown in the email placeholder
 const codeDomain = ref('')
 
-function openCodeLogin(domain = '') {
+// `school`: a 友校 of CODE_LOGIN_SCHOOLS, whose students sign in only here;
+// `domain`: the school of a Google sign-in that may have been blocked
+async function openCodeLogin(school = '', domain = '') {
   codePanelOpen.value = true
+  if (school && !codeSentTo.value) codeSchool.value = school
   if (domain) codeDomain.value = domain
+  await nextTick()
+  codeLoginBox.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  if (!codeSentTo.value) codeEmailInput.value?.focus({ preventScroll: true })
 }
 
-function startResendTimer() {
-  clearInterval(resendTimer)
-  resendIn.value = RESEND_SECONDS
-  resendTimer = setInterval(() => {
-    resendIn.value -= 1
-    if (resendIn.value <= 0) clearInterval(resendTimer)
+function useOtherEmail() {
+  if (codeLocal.value && !codeEmail.value) codeEmail.value = codeAddress.value
+  codeSchool.value = ''
+}
+
+function startClock() {
+  clearInterval(clockTimer)
+  nowMs.value = Date.now()
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now()
+    if (codeExpired.value && resendIn.value <= 0) clearInterval(clockTimer)
   }, 1000)
 }
 
-onBeforeUnmount(() => clearInterval(resendTimer))
+onBeforeUnmount(() => clearInterval(clockTimer))
 
 function codeErrorMessage(error, fallback) {
   // the functions' messages are written for the student
@@ -435,13 +522,16 @@ async function sendCode() {
   }
 
   codeBusy.value = 'send'
-  const email = codeEmail.value.trim().toLowerCase()
+  const email = codeAddress.value
   try {
     const { expiresInMinutes } = await sendLoginCode(email, turnstileToken.value)
-    codeMinutes.value = expiresInMinutes || 10
+    codeSentAt.value = Date.now()
+    codeExpiresAt.value = codeSentAt.value + (expiresInMinutes || 10) * 60_000
     codeSentTo.value = email
     codeDigits.value = ''
-    startResendTimer()
+    codeError.value = ''
+    codeEndMessage.value = ''
+    startClock()
     toast.show('驗證碼已寄出，請到學校信箱查看')
     await nextTick()
     codeDigitsInput.value?.focus()
@@ -463,23 +553,32 @@ async function verifyCode() {
   }
 
   codeBusy.value = 'verify'
+  codeError.value = ''
   try {
     const user = await signInWithLoginCode(codeSentTo.value, codeDigits.value.replace(/\s/g, ''))
-    clearInterval(resendTimer)
+    clearInterval(clockTimer)
     await afterLogin(user, 'code', '')
   } catch (error) {
     console.error('Login code verify error:', error)
-    toast.show(codeErrorMessage(error, '登入失敗，請重試'))
-    // a code that can no longer be used: send a new one
-    if (/重新寄送/.test(error?.message || '')) resetCode()
+    const message = codeErrorMessage(error, '登入失敗，請重試')
+    // a code that can no longer be used ends at once, as if it expired
+    if (/重新寄送/.test(error?.message || '')) {
+      codeExpiresAt.value = 0
+      codeEndMessage.value = message
+      codeDigits.value = ''
+    } else codeError.value = message
+    nowMs.value = Date.now()
+    toast.show(message)
   } finally {
     codeBusy.value = ''
   }
 }
 
+// back to sending: the address stays, a new Turnstile check is needed
 function resetCode() {
   codeSentTo.value = ''
   codeDigits.value = ''
+  codeError.value = ''
 }
 </script>
 

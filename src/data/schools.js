@@ -115,9 +115,13 @@ export const FRIEND_SCHOOL_DOMAINS = {
 
 export const FRIEND_SCHOOLS = Object.keys(FRIEND_SCHOOL_DOMAINS)
 
-// 學校信箱驗證碼登入: the student domains that may sign in with a code mailed
-// to the school mailbox, for schools that block Google sign-in. Keep in sync
-// with functions/lib/loginCodes.js
+// 學校信箱驗證碼登入: 友校 whose Google Workspace blocks Google sign-in for
+// outside sites (400 admin_policy_enforced); picking one on the login page
+// goes straight to a code mailed to the school mailbox
+export const CODE_LOGIN_SCHOOLS = ['師大附中']
+
+// The domains that may sign in with a code: 建中 and the 友校 (staff among
+// them). Keep in sync with functions/lib/loginCodes.js
 export const LOGIN_CODE_DOMAINS = [SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)]
 
 export function isLoginCodeEmail(email) {
@@ -169,3 +173,4 @@ const EDU_ACCOUNT_PATTERN = /@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*edu\.tw$/
 export function isEduAccount(email) {
   return EDU_ACCOUNT_PATTERN.test(String(email || '').trim().toLowerCase())
 }
+
