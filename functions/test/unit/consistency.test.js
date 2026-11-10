@@ -238,3 +238,12 @@ test('the order page and updateOrderDelivery agree on which orders need the stud
     assert.equal(requiresStudentCard(order, ticketTypeMap({ types })), expected[index], `server ${index}`)
   })
 })
+
+test('the login code domains match src/data/schools.js', async () => {
+  const schools = await import(srcFile('data/schools.js'))
+  const { LOGIN_CODE_DOMAINS, cleanLoginEmail } = await import('../../lib/loginCodes.js')
+  assert.deepEqual([...schools.LOGIN_CODE_DOMAINS].sort(), [...LOGIN_CODE_DOMAINS].sort())
+  for (const email of ['11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', 'a@gmail.com', 'a@other.edu.tw']) {
+    assert.equal(schools.isLoginCodeEmail(email), cleanLoginEmail(email) !== '', email)
+  }
+})

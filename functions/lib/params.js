@@ -31,3 +31,7 @@ export const STOCK_GATE = defineBoolean('STOCK_GATE', { default: false })
 // accepts. Never add localhost here: the production functions would then take
 // tokens solved on any developer's machine.
 export const TURNSTILE_HOSTNAMES = defineString('TURNSTILE_HOSTNAMES', { default: 'tickets.cksc.tw' })
+
+// Login codes (學校信箱驗證碼登入, lib/loginCodes.js) mailed per hour across
+// every address, 0 = no limit. Each address also gets at most 5 an hour.
+export const LOGIN_CODES_PER_HOUR = defineInt('LOGIN_CODES_PER_HOUR', { default: 500 })

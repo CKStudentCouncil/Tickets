@@ -7,7 +7,7 @@
 
       <div v-if="inAppBrowser" class="notice" role="alert">
         <p class="notice-title">{{ inAppBrowser }} 內建瀏覽器無法使用 Google 登入</p>
-        <p>請改用 Safari 或 Chrome 開啟本頁：點右上角「⋯」選擇「在瀏覽器中開啟」，或複製連結後貼到瀏覽器。</p>
+        <p>請改用 Safari 或 Chrome 開啟本頁：點右上角「⋯」選擇「在瀏覽器中開啟」，或複製連結後貼到瀏覽器。建中及友校同學也可以直接用下方的「學校信箱驗證碼」登入。</p>
         <div class="notice-actions">
           <a v-if="externalUrl" :href="externalUrl" class="notice-btn">用瀏覽器開啟</a>
           <button type="button" class="notice-btn" @click="copyLink">複製連結</button>
@@ -97,6 +97,89 @@
         </template>
       </div>
 
+      <div class="code-login">
+        <button
+          type="button"
+          class="code-toggle"
+          :aria-expanded="codePanelOpen"
+          aria-controls="code-login-panel"
+          @click="codePanelOpen = !codePanelOpen"
+        >
+          學校不允許用 Google 登入？改用學校信箱收驗證碼
+        </button>
+
+        <form
+          v-if="codePanelOpen"
+          id="code-login-panel"
+          class="code-panel"
+          novalidate
+          @submit.prevent="codeSentTo ? verifyCode() : sendCode()"
+        >
+          <p class="code-help">
+            Google 顯示「存取遭到封鎖」或「admin_policy_enforced」時，輸入你的建中或友校學校信箱，我們會寄一組 6 位數驗證碼到學校信箱。登入後和用 Google 登入學校帳號一樣，可以購買限學校帳號的票種。
+          </p>
+
+          <label class="code-label" for="code-email">學校信箱</label>
+          <input
+            id="code-email"
+            v-model.trim="codeEmail"
+            class="code-input"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            autocapitalize="off"
+            spellcheck="false"
+            :placeholder="`學號@${codeDomain || '學校網域'}`"
+            :disabled="!!codeSentTo || !!codeBusy"
+          >
+          <small v-if="codeEmail && !codeEmailOk" class="code-error">
+            只限 {{ LOGIN_CODE_DOMAINS.map((domain) => `@${domain}`).join('、') }} 的學校信箱
+          </small>
+
+          <TurnstileWidget
+            v-if="TURNSTILE_SITE_KEY && !codeSentTo"
+            ref="turnstile"
+            v-model="turnstileToken"
+            action="login_code"
+          />
+
+          <template v-if="codeSentTo">
+            <label class="code-label" for="code-digits">驗證碼</label>
+            <input
+              id="code-digits"
+              ref="codeDigitsInput"
+              v-model="codeDigits"
+              class="code-input code-digits"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="6"
+              placeholder="6 位數驗證碼"
+              :disabled="!!codeBusy"
+            >
+            <small class="code-sent">
+              已寄到 {{ codeSentTo }}，{{ codeMinutes }} 分鐘內有效。沒收到的話請看垃圾郵件，或稍候再重新寄送。
+            </small>
+          </template>
+
+          <div class="code-actions">
+            <button type="submit" class="code-submit" :disabled="!!codeBusy || !!loadingMode || !canSubmitCode">
+              <span v-if="codeBusy" class="google-spinner small" />
+              {{ codeSentTo ? '登入' : '寄送驗證碼' }}
+            </button>
+            <button
+              v-if="codeSentTo"
+              type="button"
+              class="code-secondary"
+              :disabled="!!codeBusy || resendIn > 0"
+              @click="resetCode"
+            >
+              {{ resendIn > 0 ? `${resendIn} 秒後可重新寄送` : '重新寄送或換信箱' }}
+            </button>
+          </div>
+        </form>
+      </div>
+
       <label class="consent">
         <input v-model="agree" type="checkbox">
         <span>
@@ -112,6 +195,7 @@
         </li>
         <li>{{ FRIEND_SCHOOLS.join('、') }}同學可選「使用友校帳號登入」，以學校帳號登入；標示「限建中及友校在學學生購買」的票種須以建中或友校學校帳號購買。</li>
         <li>部分票種開賣初期為學生優先購買，期間須以學校帳號（Email 結尾為 edu.tw）登入。</li>
+        <li>學校不允許用學校帳號登入外部網站的建中及友校同學，可以選「改用學校信箱收驗證碼」，用寄到學校信箱的驗證碼登入。</li>
         <li>沒有學校帳號，或學校帳號無法完成驗證（例如學校不允許用學校帳號登入外部網站）的學生，可以用一般帳號登入，在票券頁填寫學生切結後購買。</li>
         <li>訂單確認信會寄到你登入的 Google 帳號信箱，之後用同一個帳號登入即可查看訂單。</li>
         <li>建班及友校幹部請使用已開通權限的 Google 帳號登入，登入後即可進入後台。</li>
@@ -121,18 +205,23 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth'
 import { auth } from 'src/boot/firebase'
+import TurnstileWidget from 'src/components/TurnstileWidget.vue'
+import { TURNSTILE_SITE_KEY } from 'src/config/app'
 import {
   FRIEND_SCHOOLS,
   FRIEND_SCHOOL_DOMAINS,
+  LOGIN_CODE_DOMAINS,
   SCHOOL_ACCOUNT_DOMAIN,
   accountSchoolOf,
   isEduAccount,
+  isLoginCodeEmail,
   isSchoolAccount
 } from 'src/data/schools'
+import { sendLoginCode, signInWithLoginCode } from 'src/services/loginCodeService'
 import { updateStaffProfile } from 'src/services/staffAccountService'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -267,12 +356,18 @@ async function signIn(mode, school = '') {
   } catch (error) {
     console.error('Google Auth error:', error)
 
-    if (error.code === 'auth/popup-closed-by-user') {
+    if (error.code === 'auth/popup-closed-by-user' && mode === 'friend') {
+      // a school that blocks Google sign-in shows its error in the popup,
+      // which the student then closes
+      openCodeLogin(FRIEND_SCHOOL_DOMAINS[school])
+      toast.show('如果 Google 顯示存取遭到封鎖，請改用學校信箱收驗證碼登入')
+    } else if (error.code === 'auth/popup-closed-by-user') {
       toast.show('Google 登入已取消')
     } else if (error.code === 'auth/popup-blocked') {
       toast.show('彈出視窗被阻擋，請允許彈出視窗後重試')
     } else if (error.code === 'auth/account-exists-with-different-credential') {
-      toast.show('此帳號已使用其他方式註冊')
+      toast.show('此帳號已使用學校信箱驗證碼登入過，請改用驗證碼登入')
+      openCodeLogin()
     } else if (error.code !== 'auth/cancelled-popup-request') {
       toast.show('Google 登入失敗，請重試')
     }
@@ -280,6 +375,111 @@ async function signIn(mode, school = '') {
     loadingMode.value = ''
     loadingSchool.value = ''
   }
+}
+
+// ---------- 學校信箱驗證碼登入 (src/services/loginCodeService.js) ----------
+
+const RESEND_SECONDS = 60
+
+const codePanelOpen = ref(false)
+const codeEmail = ref('')
+const codeDigits = ref('')
+// the address the code was mailed to, '' before sending
+const codeSentTo = ref('')
+const codeMinutes = ref(10)
+const codeBusy = ref('')
+const resendIn = ref(0)
+const turnstile = ref(null)
+const turnstileToken = ref('')
+const codeDigitsInput = ref(null)
+let resendTimer = null
+
+const codeEmailOk = computed(() => isLoginCodeEmail(codeEmail.value))
+const canSubmitCode = computed(() =>
+  codeSentTo.value
+    ? /^[0-9]{6}$/.test(codeDigits.value.replace(/\s/g, ''))
+    : codeEmailOk.value && (!TURNSTILE_SITE_KEY || !!turnstileToken.value)
+)
+
+// the school picked for a Google sign-in, shown in the email placeholder
+const codeDomain = ref('')
+
+function openCodeLogin(domain = '') {
+  codePanelOpen.value = true
+  if (domain) codeDomain.value = domain
+}
+
+function startResendTimer() {
+  clearInterval(resendTimer)
+  resendIn.value = RESEND_SECONDS
+  resendTimer = setInterval(() => {
+    resendIn.value -= 1
+    if (resendIn.value <= 0) clearInterval(resendTimer)
+  }, 1000)
+}
+
+onBeforeUnmount(() => clearInterval(resendTimer))
+
+function codeErrorMessage(error, fallback) {
+  // the functions' messages are written for the student
+  return error?.code?.startsWith('functions/') && error.message && error.code !== 'functions/internal'
+    ? error.message
+    : fallback
+}
+
+async function sendCode() {
+  if (codeBusy.value || !canSubmitCode.value) return
+  if (!agree.value) {
+    toast.show('請先閱讀並同意使用者條款')
+    return
+  }
+
+  codeBusy.value = 'send'
+  const email = codeEmail.value.trim().toLowerCase()
+  try {
+    const { expiresInMinutes } = await sendLoginCode(email, turnstileToken.value)
+    codeMinutes.value = expiresInMinutes || 10
+    codeSentTo.value = email
+    codeDigits.value = ''
+    startResendTimer()
+    toast.show('驗證碼已寄出，請到學校信箱查看')
+    await nextTick()
+    codeDigitsInput.value?.focus()
+  } catch (error) {
+    console.error('Login code send error:', error)
+    toast.show(codeErrorMessage(error, '驗證碼寄送失敗，請稍後再試'))
+  } finally {
+    codeBusy.value = ''
+    // Turnstile tokens are single-use
+    turnstile.value?.reset()
+  }
+}
+
+async function verifyCode() {
+  if (codeBusy.value || !canSubmitCode.value) return
+  if (!agree.value) {
+    toast.show('請先閱讀並同意使用者條款')
+    return
+  }
+
+  codeBusy.value = 'verify'
+  try {
+    const user = await signInWithLoginCode(codeSentTo.value, codeDigits.value.replace(/\s/g, ''))
+    clearInterval(resendTimer)
+    await afterLogin(user, 'code', '')
+  } catch (error) {
+    console.error('Login code verify error:', error)
+    toast.show(codeErrorMessage(error, '登入失敗，請重試'))
+    // a code that can no longer be used: send a new one
+    if (/重新寄送/.test(error?.message || '')) resetCode()
+  } finally {
+    codeBusy.value = ''
+  }
+}
+
+function resetCode() {
+  codeSentTo.value = ''
+  codeDigits.value = ''
 }
 </script>
 
