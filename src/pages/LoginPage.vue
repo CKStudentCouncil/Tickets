@@ -165,6 +165,15 @@
               :disabled="!!codeSentTo || !!codeBusy"
             >
           </template>
+          <button
+            v-if="codeSentTo"
+            type="button"
+            class="code-link"
+            :disabled="!!codeBusy"
+            @click="changeEmail"
+          >
+            信箱打錯了？修改信箱
+          </button>
           <small v-if="codeAddressTyped && !codeEmailOk" class="code-error">{{ codeEmailHint }}</small>
 
           <TurnstileWidget
@@ -220,7 +229,7 @@
               :disabled="!!codeBusy || resendIn > 0"
               @click="resetCode"
             >
-              {{ resendIn > 0 ? `重新寄送（${resendIn}）` : '重新寄送或換信箱' }}
+              {{ resendIn > 0 ? `重新寄送（${resendIn}）` : '重新寄送' }}
             </button>
           </div>
         </form>
@@ -592,6 +601,16 @@ function resetCode() {
   codeSentTo.value = ''
   codeDigits.value = ''
   codeError.value = ''
+}
+
+// A mistyped address: back to sending with the address ready to fix, at
+// once (the wait between codes is per address, so another one may be sent
+// right away; the code sent before simply goes unused)
+async function changeEmail() {
+  resetCode()
+  await nextTick()
+  codeEmailInput.value?.focus()
+  codeEmailInput.value?.select()
 }
 </script>
 
