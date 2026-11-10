@@ -117,8 +117,8 @@
           @submit.prevent="codeSentTo ? verifyCode() : sendCode()"
         >
           <p class="code-help">
-            <template v-if="codeSchool">{{ codeSchool }}不允許用學校帳號登入外部網站，請輸入學號，我們會寄一組 6 位數驗證碼到你的學校信箱。</template>
-            <template v-else>Google 顯示「存取遭到封鎖」或「admin_policy_enforced」時，輸入你的建中或友校學校信箱，我們會寄一組 6 位數驗證碼過去。</template>
+            <template v-if="codeSchool">{{ codeSchool }}不允許用學校帳號登入外部網站，請輸入學號，我們會寄一組 8 碼驗證碼到你的學校信箱。</template>
+            <template v-else>Google 顯示「存取遭到封鎖」或「admin_policy_enforced」時，輸入你的建中或友校學校信箱，我們會寄一組 8 碼驗證碼過去。</template>
             登入後和用 Google 登入學校帳號一樣，可以購買限學校帳號的票種。
           </p>
 
@@ -165,6 +165,15 @@
               :disabled="!!codeSentTo || !!codeBusy"
             >
           </template>
+          <button
+            v-if="codeSentTo"
+            type="button"
+            class="code-link"
+            :disabled="!!codeBusy"
+            @click="changeEmail"
+          >
+            信箱打錯了？修改信箱
+          </button>
           <small v-if="codeAddressTyped && !codeEmailOk" class="code-error">{{ codeEmailHint }}</small>
 
           <TurnstileWidget
@@ -183,10 +192,12 @@
               @input="codeError = ''"
               class="code-input code-digits"
               type="text"
-              inputmode="numeric"
               autocomplete="one-time-code"
-              maxlength="6"
-              placeholder="6 位數驗證碼"
+              autocapitalize="characters"
+              autocorrect="off"
+              spellcheck="false"
+              maxlength="12"
+              placeholder="8 碼英數驗證碼"
               :disabled="!!codeBusy || codeExpired"
             >
             <p class="code-status" :class="{ soon: !codeExpired && expiresIn <= 60, expired: codeExpired }" aria-live="polite">
@@ -220,7 +231,7 @@
               :disabled="!!codeBusy || resendIn > 0"
               @click="resetCode"
             >
-              {{ resendIn > 0 ? `重新寄送（${resendIn}）` : '重新寄送或換信箱' }}
+              {{ resendIn > 0 ? `重新寄送（${resendIn}）` : '重新寄送' }}
             </button>
           </div>
         </form>
@@ -269,6 +280,7 @@ import {
   isLoginCodeEmail,
   isSchoolAccount
 } from 'src/data/schools'
+import { cleanLoginCode } from 'src/data/loginCode'
 import { sendLoginCode, signInWithLoginCode } from 'src/services/loginCodeService'
 import { updateStaffProfile } from 'src/services/staffAccountService'
 import { useAuthStore } from 'src/stores/auth'
@@ -428,7 +440,7 @@ async function signIn(mode, school = '') {
 
 // ---------- 學校信箱驗證碼登入 (src/services/loginCodeService.js) ----------
 
-const RESEND_SECONDS = 60
+const RESEND_SECONDS = 30
 
 const codePanelOpen = ref(false)
 const codeEmail = ref('')
@@ -479,7 +491,7 @@ const codeEmailHint = computed(() =>
 )
 const canSubmitCode = computed(() =>
   codeSentTo.value
-    ? /^[0-9]{6}$/.test(codeDigits.value.replace(/\s/g, ''))
+    ? !!cleanLoginCode(codeDigits.value)
     : codeEmailOk.value && (!TURNSTILE_SITE_KEY || !!turnstileToken.value)
 )
 
@@ -568,7 +580,7 @@ async function verifyCode() {
   codeBusy.value = 'verify'
   codeError.value = ''
   try {
-    const user = await signInWithLoginCode(codeSentTo.value, codeDigits.value.replace(/\s/g, ''))
+    const user = await signInWithLoginCode(codeSentTo.value, cleanLoginCode(codeDigits.value))
     clearInterval(clockTimer)
     await afterLogin(user, 'code', '')
   } catch (error) {
@@ -592,6 +604,16 @@ function resetCode() {
   codeSentTo.value = ''
   codeDigits.value = ''
   codeError.value = ''
+}
+
+// A mistyped address: back to sending with the address ready to fix, at
+// once (the wait between codes is per address, so another one may be sent
+// right away; the code sent before simply goes unused)
+async function changeEmail() {
+  resetCode()
+  await nextTick()
+  codeEmailInput.value?.focus()
+  codeEmailInput.value?.select()
 }
 </script>
 

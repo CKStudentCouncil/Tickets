@@ -258,3 +258,13 @@ test('the login page takes the emails that sendLoginCode takes', async () => {
   // the schools sent straight to the code sign-in are 友校
   for (const school of schools.CODE_LOGIN_SCHOOLS) assert.ok(schools.FRIEND_SCHOOLS.includes(school), school)
 })
+
+test('the login page reads codes as sendLoginCode makes them', async () => {
+  const page = await import(srcFile('data/loginCode.js'))
+  const { CODE_ALPHABET, CODE_LENGTH, cleanCode, newCode } = await import('../../lib/loginCodes.js')
+  assert.equal(page.LOGIN_CODE_ALPHABET, CODE_ALPHABET)
+  assert.equal(page.LOGIN_CODE_LENGTH, CODE_LENGTH)
+  for (const code of [newCode(), 'ab23-cd45', ' AB23 CD45', 'AB23CD4O', 'AB23CD4', '']) {
+    assert.equal(page.cleanLoginCode(code), cleanCode(code), code)
+  }
+})

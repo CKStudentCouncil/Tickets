@@ -322,7 +322,8 @@ h1 {
 .code-digits {
   font-size: 20px;
   font-weight: 700;
-  letter-spacing: 0.3em;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
 
   &::placeholder {
     font-size: 15px;

@@ -2,16 +2,16 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  CODE_ALPHABET,
   CODE_LENGTH,
   LOGIN_CODE_DOMAINS,
   MAX_ATTEMPTS,
-  MAX_FAILURES_PER_DAY,
   RESEND_COOLDOWN_MS,
   SENDS_PER_EMAIL_PER_HOUR,
   checkEntry,
+  cleanCode,
   cleanLoginEmail,
   codeMatches,
-  failureLock,
   hashCode,
   isThrottled,
   loginCodeId,
@@ -56,21 +56,40 @@ test('only 建中 and 友校 accounts may get a code, staff among them', () => {
   }
 })
 
-test('codes are 6 digits and stored only as a salted hash', () => {
-  for (let i = 0; i < 200; i++) assert.match(newCode(), new RegExp(`^[0-9]{${CODE_LENGTH}}$`))
-  const hash = hashCode('012345', 'salt')
-  assert.notEqual(hash, hashCode('012345', 'other'))
-  assert.equal(codeMatches('012345', 'salt', hash), true)
-  assert.equal(codeMatches('012346', 'salt', hash), false)
-  assert.equal(codeMatches('012345', 'salt', ''), false)
-  assert.equal(codeMatches('012345', 'salt', undefined), false)
+test('codes are 8 characters without look-alikes, stored only as a salted hash', () => {
+  assert.equal(CODE_LENGTH, 8)
+  assert.equal(CODE_ALPHABET.length, 31)
+  for (const char of '01OIL') assert.ok(!CODE_ALPHABET.includes(char), char)
+  const seen = new Set()
+  for (let i = 0; i < 500; i++) {
+    const code = newCode()
+    assert.match(code, /^[2-9A-HJKMNP-Z]{8}$/)
+    for (const char of code) seen.add(char)
+  }
+  assert.equal(seen.size, CODE_ALPHABET.length, 'every character turns up')
+
+  const hash = hashCode('AB23CD45', 'salt')
+  assert.notEqual(hash, hashCode('AB23CD45', 'other'))
+  assert.equal(codeMatches('AB23CD45', 'salt', hash), true)
+  assert.equal(codeMatches('AB23CD46', 'salt', hash), false)
+  assert.equal(codeMatches('AB23CD45', 'salt', ''), false)
+  assert.equal(codeMatches('AB23CD45', 'salt', undefined), false)
   assert.match(loginCodeId('a@gs.hs.ntnu.edu.tw'), /^[0-9a-f]{64}$/)
 })
 
-test('one code a minute and five an hour per address', () => {
+test('a typed code is read in any case, with spaces or dashes', () => {
+  assert.equal(cleanCode('ab23cd45'), 'AB23CD45')
+  assert.equal(cleanCode(' AB23 CD45 '), 'AB23CD45')
+  assert.equal(cleanCode('ab23-cd45'), 'AB23CD45')
+  for (const code of ['AB23CD4', 'AB23CD456', 'AB23CD4O', 'AB23CD41', 'AB23CD4!', '12345678'.replace(/1/g, '2') + 'X', '', null, undefined, 12345678]) {
+    assert.equal(cleanCode(code), '', String(code))
+  }
+})
+
+test('one code every 30 seconds and ten an hour per address', () => {
   const now = 10 * 3_600_000
   assert.equal(sendAllowance(undefined, now).refusal, '')
-  assert.match(sendAllowance([now - 10_000], now).refusal, /請等 50 秒/)
+  assert.match(sendAllowance([now - 10_000], now).refusal, /請等 20 秒/)
   assert.equal(sendAllowance([now - RESEND_COOLDOWN_MS], now).refusal, '')
 
   const fullHour = Array.from({ length: SENDS_PER_EMAIL_PER_HOUR }, (_, i) => now - 3_000_000 + i * 120_000)
@@ -82,63 +101,30 @@ test('one code a minute and five an hour per address', () => {
   assert.deepEqual(sendAllowance(['x', null, now - 120_000], now).recent, [now - 120_000])
 })
 
-test('a code is accepted once, before it expires and within five tries', () => {
+test('a code is accepted once, before it expires and within three tries', () => {
   const now = 1_000_000
-  const entry = { codeHash: hashCode('123456', 's'), salt: 's', attempts: 0, expiresAt: now + 60_000 }
+  const entry = { codeHash: hashCode('AB23CD45', 's'), salt: 's', attempts: 0, expiresAt: now + 60_000 }
 
-  assert.deepEqual(checkEntry(entry, '123456', now), { ok: true, drop: true, ended: true, error: '' })
-  // a wrong code may be tried again, and is kept among the address's wrong codes
-  assert.deepEqual(checkEntry(entry, '654321', now), {
-    ok: false, drop: false, ended: false, failedAt: [now], error: `驗證碼錯誤，還可以再試 ${MAX_ATTEMPTS - 1} 次`
+  assert.equal(MAX_ATTEMPTS, 3)
+  assert.deepEqual(checkEntry(entry, 'AB23CD45', now), { ok: true, drop: true, ended: true, error: '' })
+  // a wrong code may be tried again, and counts against the code
+  assert.deepEqual(checkEntry(entry, 'AB23CD46', now), {
+    ok: false, drop: false, ended: false, wrong: true, error: `驗證碼錯誤，還可以再試 ${MAX_ATTEMPTS - 1} 次`
   })
   // the last wrong try ends the code
-  assert.deepEqual(checkEntry({ ...entry, attempts: MAX_ATTEMPTS - 1 }, '654321', now), {
-    ok: false, drop: true, ended: true, failedAt: [now], error: '錯誤次數過多，請重新寄送驗證碼'
+  assert.deepEqual(checkEntry({ ...entry, attempts: MAX_ATTEMPTS - 1 }, 'AB23CD46', now), {
+    ok: false, drop: true, ended: true, wrong: true, error: '錯誤次數過多，請重新寄送驗證碼'
   })
   // even the right code is refused after too many tries, or once expired
   for (const spent of [{ ...entry, attempts: MAX_ATTEMPTS }, { ...entry, expiresAt: now }]) {
-    const checked = checkEntry(spent, '123456', now)
-    assert.deepEqual([checked.ok, checked.drop, checked.ended, checked.failedAt], [false, true, true, undefined])
+    const checked = checkEntry(spent, 'AB23CD45', now)
+    assert.deepEqual([checked.ok, checked.drop, checked.ended, checked.wrong], [false, true, true, undefined])
   }
   // a used (or never delivered) code has no hash left
-  assert.deepEqual(checkEntry({ ...entry, codeHash: undefined }, '123456', now), { ok: false, drop: false, ended: true, error: '驗證碼已失效，請重新寄送' })
-  assert.deepEqual(checkEntry(undefined, '123456', now), { ok: false, drop: false, ended: true, error: '請先寄送驗證碼' })
+  assert.deepEqual(checkEntry({ ...entry, codeHash: undefined }, 'AB23CD45', now), { ok: false, drop: false, ended: true, error: '驗證碼已失效，請重新寄送' })
+  assert.deepEqual(checkEntry(undefined, 'AB23CD45', now), { ok: false, drop: false, ended: true, error: '請先寄送驗證碼' })
   // Firestore Timestamps work as well as numbers
-  assert.equal(checkEntry({ ...entry, expiresAt: { toMillis: () => now + 1 } }, '123456', now).ok, true)
-})
-
-test('ten wrong codes in a day lock the address, whatever codes they were tried on', () => {
-  const now = 100 * 3_600_000
-  const DAY = 24 * 3_600_000
-  const entry = { codeHash: hashCode('123456', 's'), salt: 's', attempts: 0, expiresAt: now + 60_000 }
-  const earlier = (count) => Array.from({ length: count }, (_, i) => now - 20 * 3_600_000 + i * 60_000)
-
-  assert.deepEqual(failureLock(undefined, now), { recent: [], lockedUntil: 0 })
-  assert.equal(failureLock(earlier(MAX_FAILURES_PER_DAY - 1), now).lockedUntil, 0)
-  // locked until the oldest of the ten is a day old
-  assert.equal(failureLock(earlier(MAX_FAILURES_PER_DAY), now).lockedUntil, earlier(1)[0] + DAY)
-  // wrong codes older than a day no longer count
-  assert.deepEqual(failureLock([now - DAY, 'x', ...earlier(MAX_FAILURES_PER_DAY - 1)], now), {
-    recent: earlier(MAX_FAILURES_PER_DAY - 1), lockedUntil: 0
-  })
-
-  // a fresh code (attempts: 0) does not reset the count: the tenth wrong
-  // code of the day ends it and locks the address
-  const tenth = checkEntry({ ...entry, failedAt: earlier(MAX_FAILURES_PER_DAY - 1) }, '654321', now)
-  assert.deepEqual([tenth.ok, tenth.drop, tenth.ended], [false, true, true])
-  assert.equal(tenth.failedAt.length, MAX_FAILURES_PER_DAY)
-  assert.match(tenth.error, /錯誤次數過多，請 4 小時後再試/)
-
-  // while locked even the right code is refused, and dropped
-  const locked = checkEntry({ ...entry, failedAt: earlier(MAX_FAILURES_PER_DAY) }, '123456', now)
-  assert.deepEqual([locked.ok, locked.drop, locked.ended, locked.failedAt], [false, true, true, undefined])
-  assert.match(locked.error, /請 4 小時後再試/)
-  assert.match(
-    checkEntry({ ...entry, failedAt: earlier(MAX_FAILURES_PER_DAY) }, '123456', earlier(1)[0] + DAY - 90_000).error,
-    /請 2 分鐘後再試/
-  )
-  // and accepted again once the lock is over
-  assert.equal(checkEntry({ ...entry, failedAt: earlier(MAX_FAILURES_PER_DAY), expiresAt: now + DAY }, '123456', earlier(1)[0] + DAY).ok, true)
+  assert.equal(checkEntry({ ...entry, expiresAt: { toMillis: () => now + 1 } }, 'AB23CD45', now).ok, true)
 })
 
 test('a send that SES throttles is tried again, other failures are not', async () => {
@@ -179,9 +165,9 @@ test('a send that SES throttles is tried again, other failures are not', async (
 })
 
 test('the email shows the code and how long it lasts', () => {
-  const html = generateLoginCodeHTML('042917', 10)
-  assert.match(html, /042917/)
+  const html = generateLoginCodeHTML('AB23CD45', 10)
+  assert.match(html, /AB23CD45/)
   assert.match(html, /10 分鐘內有效/)
   assert.match(html, /cid:hero/)
-  assert.match(generateLoginCodeText('042917', 10), /042917/)
+  assert.match(generateLoginCodeText('AB23CD45', 10), /AB23CD45/)
 })

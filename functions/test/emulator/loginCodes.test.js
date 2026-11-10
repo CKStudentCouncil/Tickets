@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { getAuth } from 'firebase-admin/auth'
 
 import { db, fft, functions } from './setup.js'
-import { MAX_ATTEMPTS, MAX_FAILURES_PER_DAY, loginCodeId } from '../../lib/loginCodes.js'
+import { CODE_ALPHABET, MAX_ATTEMPTS, SENDS_PER_EMAIL_PER_HOUR, loginCodeId } from '../../lib/loginCodes.js'
 
 process.env.FUNCTIONS_EMULATOR = 'true'
 
@@ -21,7 +21,7 @@ async function sendCode(email, { deliver = true } = {}) {
   let code = ''
   console.log = (line) => {
     if (!deliver) throw new Error('SES is down')
-    code = String(line).match(/code for .*: (\d{6})$/)?.[1] || code
+    code = String(line).match(/code for .*: ([0-9A-Z]{8})$/)?.[1] || code
   }
   try {
     await send({ email }, {})
@@ -31,7 +31,9 @@ async function sendCode(email, { deliver = true } = {}) {
   return code
 }
 
-const wrongCode = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
+// the same code with its last character changed
+const wrongCode = (code) =>
+  code.slice(0, -1) + CODE_ALPHABET[(CODE_ALPHABET.indexOf(code.at(-1)) + 1) % CODE_ALPHABET.length]
 
 let email
 beforeEach(async () => {
@@ -42,7 +44,7 @@ beforeEach(async () => {
 
 test('a code signs in to the account of its address, once', async () => {
   const code = await sendCode(email)
-  assert.match(code, /^\d{6}$/)
+  assert.match(code, /^[0-9A-Z]{8}$/)
 
   await assert.rejects(verify({ email, code: wrongCode(code) }, {}), (error) => {
     assert.equal(error.code, 'permission-denied')
@@ -51,9 +53,9 @@ test('a code signs in to the account of its address, once', async () => {
     return true
   })
   assert.equal((await entryOf(email)).attempts, 1)
-  assert.equal((await entryOf(email)).failedAt.length, 1)
 
-  const { token } = await verify({ email, code }, {})
+  // typed in small letters, with a space: still the code
+  const { token } = await verify({ email, code: `${code.slice(0, 4)} ${code.slice(4)}`.toLowerCase() }, {})
   assert.ok(token)
   const user = await getAuth().getUserByEmail(email)
   assert.equal(user.emailVerified, true)
@@ -72,34 +74,36 @@ test('a code signs in to the account of its address, once', async () => {
 
 test('a + alias of a school address gets no code', async () => {
   await assert.rejects(send({ email: email.replace('@', '+a@') }, {}), { code: 'invalid-argument' })
-  await assert.rejects(verify({ email: email.replace('@', '+a@'), code: '123456' }, {}), { code: 'invalid-argument' })
+  await assert.rejects(verify({ email: email.replace('@', '+a@'), code: 'AB23CD45' }, {}), { code: 'invalid-argument' })
 })
 
-test('wrong codes add up over the codes of a day and lock the address', async () => {
-  const now = Date.now()
-  const earlier = Array.from({ length: MAX_FAILURES_PER_DAY - 1 }, (_, i) => now - 5 * HOUR + i * 1000)
-  await db.doc(`loginCodes/${loginCodeId(email)}`).set({ email, failedAt: earlier, sentAt: [now - 5 * HOUR] })
-
-  // a new code keeps the count
+test('three wrong tries end a code, and a sign-in starts the hourly sends over', async () => {
   const code = await sendCode(email)
-  const fresh = await entryOf(email)
-  assert.deepEqual(fresh.failedAt, earlier)
-  assert.equal(fresh.attempts, 0)
-  assert.ok(fresh.expireAt.toMillis() > now + 18 * HOUR, 'kept while the wrong codes count')
-
+  for (let i = 1; i < MAX_ATTEMPTS; i++) {
+    await assert.rejects(verify({ email, code: wrongCode(code) }, {}), { message: /還可以再試/ })
+  }
   await assert.rejects(verify({ email, code: wrongCode(code) }, {}), (error) => {
-    assert.match(error.message, /錯誤次數過多，請 19 小時後再試/)
+    assert.match(error.message, /錯誤次數過多，請重新寄送驗證碼/)
     assert.deepEqual(error.details, { codeEnded: true })
     return true
   })
-  const locked = await entryOf(email)
-  assert.equal(locked.failedAt.length, MAX_FAILURES_PER_DAY)
-  assert.equal(locked.codeHash, undefined)
+  // the right code no longer works
+  await assert.rejects(verify({ email, code }, {}), { details: { codeEnded: true } })
 
-  // neither the right code nor a new one gets through
-  await assert.rejects(verify({ email, code }, {}), { code: 'permission-denied', message: /請 19 小時後再試/ })
-  await assert.rejects(send({ email }, {}), { code: 'resource-exhausted', message: /請 19 小時後再試/ })
-  await assert.rejects(getAuth().getUserByEmail(email), { code: 'auth/user-not-found' })
+  // ten codes an hour, then no more...
+  const now = Date.now()
+  const full = Array.from({ length: SENDS_PER_EMAIL_PER_HOUR }, (_, i) => now - 50 * 60_000 + i * 60_000)
+  const ref = db.doc(`loginCodes/${loginCodeId(email)}`)
+  await ref.set({ email, sentAt: full.slice(0, -1) })
+  const last = await sendCode(email)
+  // the tenth, sent over half a minute ago
+  await ref.update({ sentAt: full })
+  await assert.rejects(send({ email }, {}), { code: 'resource-exhausted', message: /一小時後/ })
+
+  // ...until the address signs in: the next code may go out at once
+  assert.ok((await verify({ email, code: last }, {})).token)
+  assert.deepEqual((await entryOf(email)).sentAt, [])
+  assert.match(await sendCode(email), /^[0-9A-Z]{8}$/)
 })
 
 test('over the hourly total no code is stored and the address keeps its allowance', async () => {
@@ -111,7 +115,7 @@ test('over the hourly total no code is stored and the address keeps its allowanc
 
   // with room under the limit it goes out at once: no cooldown was started
   process.env.LOGIN_CODES_PER_HOUR = '3'
-  assert.match(await sendCode(email), /^\d{6}$/)
+  assert.match(await sendCode(email), /^[0-9A-Z]{8}$/)
 })
 
 test('a send that fails leaves no code and does not count as a send', async () => {
@@ -120,7 +124,7 @@ test('a send that fails leaves no code and does not count as a send', async () =
   assert.equal(failed.codeHash, undefined)
   assert.deepEqual(failed.sentAt, [])
 
-  // sent again at once, then the minute between codes applies
+  // sent again at once, then the 30 seconds between codes apply
   const code = await sendCode(email)
   assert.equal((await entryOf(email)).sentAt.length, 1)
   await assert.rejects(send({ email }, {}), { code: 'resource-exhausted', message: /秒後再重新寄送/ })
