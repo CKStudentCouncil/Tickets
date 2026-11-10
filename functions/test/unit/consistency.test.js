@@ -268,3 +268,16 @@ test('the login page reads codes as sendLoginCode makes them', async () => {
     assert.equal(page.cleanLoginCode(code), cleanCode(code), code)
   }
 })
+
+test('排斥票種 are read alike by the storefront and createOrder', async () => {
+  const front = await import(srcFile('data/ticketTypes.js'))
+  const { getExcludedTypeIds } = await import('../../lib/orderValidation.js')
+  for (const type of [
+    { id: 'a', excludedTicketTypeIds: ['b', 'a', 'b', 'c'] },
+    { id: 'a', excludedTicketTypeIds: 'b' },
+    { id: 'a' },
+    null
+  ]) {
+    assert.deepEqual(front.getExcludedTypeIds(type), getExcludedTypeIds(type))
+  }
+})

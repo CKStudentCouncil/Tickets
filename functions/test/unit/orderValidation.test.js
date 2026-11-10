@@ -19,8 +19,8 @@ import {
   isEduAccount,
   accountSchoolOf,
   getBuyerType,
-  getLimitUsage,
-  limitGroupIds,
+  checkExcludedTypes,
+  getExcludedTypeIds,
   MAX_TICKETS_PER_ORDER
 } from '../../lib/orderValidation.js'
 import { parseTaipeiDateTime, getTaiwanDateKey } from '../../lib/time.js'
@@ -319,56 +319,56 @@ describe('checkTicketType', () => {
   })
 })
 
-describe('限購群組', () => {
-  const now = new Date('2026-11-05T05:00:00Z')
-  const base = {
-    eligibleBuyerIdentity: 'all_users',
-    salesStartTime: '2026-11-05T12:00:00+08:00',
-    salesEndTime: '2026-11-30T23:59:00+08:00',
-    totalTicketQuantity: 100,
-    purchaseLimitPerPerson: 1
-  }
+describe('排斥票種', () => {
   const types = new Map([
-    ['friend', { ...base, id: 'friend', name: '友校票', friendSchoolsOnly: true, limitGroup: '入場票' }],
-    ['general', { ...base, id: 'general', name: '一般票', limitGroup: ' 入場票 ' }],
-    ['vip', { ...base, id: 'vip', name: '加購票', purchaseLimitPerPerson: 2, limitGroup: '' }],
-    ['old', { ...base, id: 'old', name: '舊票' }]
+    ['friend', { id: 'friend', name: '友校二售票', excludedTicketTypeIds: ['general'] }],
+    ['general', { id: 'general', name: '一般二售票', excludedTicketTypeIds: ['friend', 'general', 'friend'] }],
+    ['early', { id: 'early', name: '早鳥票' }],
+    ['oneWay', { id: 'oneWay', name: '加購票', excludedTicketTypeIds: ['early'] }]
   ])
-  const check = (id, quantity, bought, quantities = new Map([[id, quantity]])) =>
-    checkTicketType(types.get(id), quantity, {
-      now,
-      school: '其他學校或社會人士',
-      email: 'a@gmail.com',
-      ...getLimitUsage(types, id, { bought, quantities })
-    })
+  const check = (id, bought, quantities = new Map([[id, 1]])) =>
+    checkExcludedTypes(types.get(id), { ticketTypes: types, bought, quantities })
 
-  test('groups by the trimmed name; no group or a blank one counts alone', () => {
-    assert.deepEqual(limitGroupIds(types, 'general').sort(), ['friend', 'general'])
-    assert.deepEqual(limitGroupIds(types, 'vip'), ['vip'])
-    assert.deepEqual(limitGroupIds(types, 'old'), ['old'])
+  test('drops itself and repeats; a missing list excludes nothing', () => {
+    assert.deepEqual(getExcludedTypeIds(types.get('general')), ['friend'])
+    assert.deepEqual(getExcludedTypeIds(types.get('early')), [])
+    assert.deepEqual(getExcludedTypeIds({ id: 'x', excludedTicketTypeIds: 'friend' }), [])
   })
 
-  test('a 友校票 bought before blocks the 一般票 of its group', () => {
-    assert.throws(() => check('general', 1, { friend: 1 }), (error) => {
+  test('a 友校二售票 bought before blocks the 一般二售票, and the other way round', () => {
+    assert.throws(() => check('general', { friend: 1 }), (error) => {
       assert.equal(error.code, 'failed-precondition')
-      assert.match(error.message, /一般票與友校票合併計算，每人合計限購 1 張/)
+      assert.equal(error.message, '已購買友校二售票者不得購買一般二售票')
       return true
     })
-    assert.doesNotThrow(() => check('general', 1, {}))
+    expectHttpsError(() => check('friend', { general: 2 }), 'failed-precondition')
   })
 
-  test('types outside the group are not counted', () => {
-    assert.doesNotThrow(() => check('general', 1, { vip: 2, old: 1 }))
-    assert.doesNotThrow(() => check('vip', 2, { friend: 1, general: 1 }))
+  test('buying more of the same type, or types not excluded, is not blocked here', () => {
+    assert.doesNotThrow(() => check('general', { general: 1, early: 3 }))
+    assert.doesNotThrow(() => check('early', { friend: 1, general: 1 }))
   })
 
-  test('the group counts the other types in this same order too', () => {
+  test('counts only types that list the other: one way when only one does', () => {
+    expectHttpsError(() => check('oneWay', { early: 1 }), 'failed-precondition')
+    assert.doesNotThrow(() => check('early', { oneWay: 1 }))
+  })
+
+  test('a cancelled order (counter back to 0) no longer blocks', () => {
+    assert.doesNotThrow(() => check('general', { friend: 0 }))
+  })
+
+  test('both in the same order are blocked', () => {
     const quantities = new Map([['friend', 1], ['general', 1]])
-    expectHttpsError(() => check('general', 1, {}, quantities), 'failed-precondition')
+    expectHttpsError(() => check('general', {}, quantities), 'failed-precondition')
   })
 
-  test('types missing from settings are ignored', () => {
-    assert.equal(getLimitUsage(types, 'general', { bought: { gone: 3 }, quantities: new Map() }).alreadyBought, 0)
+  test('a deleted excluded type still blocks, without its name', () => {
+    const only = new Map([['general', types.get('general')]])
+    assert.throws(
+      () => checkExcludedTypes(types.get('general'), { ticketTypes: only, bought: { friend: 1 }, quantities: new Map() }),
+      /已購買其他票種者不得購買一般二售票/
+    )
   })
 })
 

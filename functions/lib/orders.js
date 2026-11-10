@@ -12,6 +12,7 @@ import {
   TICKET_TYPE_ID_PATTERN,
   allocateStock,
   checkSaleOpen,
+  checkExcludedTypes,
   checkTicketType,
   getBuyerType,
   isAdminOnlyType,
@@ -20,7 +21,6 @@ import {
   generateOrderId,
   getAvailable,
   getBuyerKey,
-  getLimitUsage,
   getCurrentCaps,
   getStockLimit,
   isValidRequestId,
@@ -536,9 +536,10 @@ export const createOrder = onCall(
                 studentConfirmed: order.studentConfirmed,
                 studentDeclared: order.studentDeclared,
                 roleRank,
-                // with the rest of its 限購群組, also in this same order
-                ...getLimitUsage(ticketTypes, id, { bought, quantities })
+                alreadyBought: Number(bought[id] || 0)
               })
+              // 排斥票種: not for buyers who have (or are buying) a type it excludes
+              checkExcludedTypes(ticketType, { ticketTypes, bought, quantities })
 
               return {
                 id,

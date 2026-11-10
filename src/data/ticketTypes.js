@@ -21,18 +21,18 @@ export function isFriendSchoolsOnlyType(ticketType) {
   return ticketType?.friendSchoolsOnly === true
 }
 
-// 限購群組 (settings/ticketTypes[].limitGroup): types with the same group name
-// share their per-person limit ('' = not in a group). Keep in sync with
-// functions/lib/orderValidation.js
-export function getLimitGroup(ticketType) {
-  return typeof ticketType?.limitGroup === 'string' ? ticketType.limitGroup.trim() : ''
+// 排斥票種 (settings/ticketTypes[].excludedTicketTypeIds): a buyer who has any
+// of these types may not buy this one. One way only: for both ways each type
+// lists the other. Keep in sync with functions/lib/orderValidation.js
+export function getExcludedTypeIds(ticketType) {
+  const ids = Array.isArray(ticketType?.excludedTicketTypeIds) ? ticketType.excludedTicketTypeIds : []
+  return [...new Set(ids.map(String))].filter((id) => id !== String(ticketType?.id ?? ''))
 }
 
-// The other types counted with `ticketType` against its per-person limit
-export function limitGroupMates(ticketTypes, ticketType) {
-  const group = getLimitGroup(ticketType)
-  if (!group) return []
-  return ticketTypes.filter((type) => type.id !== ticketType.id && getLimitGroup(type) === group)
+// The types (from `ticketTypes`) that `ticketType` excludes
+export function excludedTypesOf(ticketTypes, ticketType) {
+  const ids = getExcludedTypeIds(ticketType)
+  return ticketTypes.filter((type) => ids.includes(String(type.id)))
 }
 
 // The notice (settings/ticketTypes[].notice) a ticket type starts with in

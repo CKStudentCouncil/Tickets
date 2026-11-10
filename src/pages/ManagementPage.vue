@@ -390,20 +390,6 @@
                 :disabled="ticketType.unlimited"
               >
 
-              <input
-                v-model="ticketType.limitGroup"
-                type="text"
-                maxlength="30"
-                placeholder="限購群組（選填），例如：入場票"
-              >
-
-              <small v-if="limitGroupMates(ticketTypeForm, ticketType).length" class="time-summary">
-                與{{ limitGroupMates(ticketTypeForm, ticketType).map((type) => type.name || '未命名票種').join('、') }}合併計算：買這個票種時，同組票種已買的張數也算進上面的限購
-              </small>
-
-              <small v-else-if="getLimitGroup(ticketType)" class="time-summary">
-                其他票種填同一個群組名稱，就會跟這個票種合併計算限購
-              </small>
             </label>
 
             <div class="field ticket-time-field">
@@ -462,6 +448,43 @@
                 顯示於票種頁標題下方，可換行；留空則不顯示
               </p>
             </div>
+
+            <div class="field">
+              <span>九、排斥票種（選填）</span>
+
+              <p v-if="ticketTypeForm.length < 2" class="time-summary">
+                目前沒有其他票種
+              </p>
+
+              <label
+                v-for="other in ticketTypeForm.filter((type) => type.id !== ticketType.id)"
+                :key="other.id"
+                class="hide-until-sale"
+              >
+                <input
+                  v-model="ticketType.excludedTicketTypeIds"
+                  type="checkbox"
+                  :value="other.id"
+                >
+
+                <span>{{ other.name || '未命名票種' }}</span>
+              </label>
+
+              <p class="time-summary">
+                {{
+                  excludedTypesOf(ticketTypeForm, ticketType).length
+                    ? `已購買${excludedTypesOf(ticketTypeForm, ticketType).map((type) => type.name || '未命名票種').join('、')}者不得購買此票種（取消訂單後可再購買）`
+                    : '不勾：不限制'
+                }}
+              </p>
+
+              <p
+                v-if="excludedTypesOf(ticketTypeForm, ticketType).some((other) => !getExcludedTypeIds(other).includes(ticketType.id))"
+                class="time-summary"
+              >
+                只有單向：要雙向互斥，對方票種也要勾選這個票種
+              </p>
+            </div>
           </div>
         </div>
 
@@ -484,7 +507,7 @@ import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
 import { fetchTicketTypes, saveTicketTypes } from 'src/services/ticketTypeService'
 import { FRIEND_SCHOOLS } from 'src/data/schools'
-import { defaultTicketNotice, getLimitGroup, isDefaultTicketNotice, limitGroupMates } from 'src/data/ticketTypes'
+import { defaultTicketNotice, excludedTypesOf, getExcludedTypeIds, isDefaultTicketNotice } from 'src/data/ticketTypes'
 import { saveShopOpenAt } from 'src/services/shopService'
 import {
   addDaysInputValue,
@@ -614,8 +637,8 @@ function createEmptyTicketType() {
     studentOnlyUntil: '',
     // 僅限建中及友校學生購買
     friendSchoolsOnly: false,
-    // 限購群組; '' = counted on its own
-    limitGroup: ''
+    // 排斥票種: buyers who have any of these may not buy this one
+    excludedTicketTypeIds: []
   }
 
   // shown on the product page; '' = none
@@ -900,7 +923,10 @@ async function saveTicketTypeSettings() {
         friendSchoolsOnly:
           ticketType.eligibleBuyerIdentity !== 'campus_students' && ticketType.friendSchoolsOnly === true,
         notice: (ticketType.notice || '').trim(),
-        limitGroup: getLimitGroup(ticketType).slice(0, 30)
+        // only types still in the list
+        excludedTicketTypeIds: getExcludedTypeIds(ticketType).filter((id) =>
+          ticketTypeForm.value.some((type) => type.id === id)
+        )
       })),
       // uid, not name/email: this document is publicly readable (PARTY-26)
       auth.user.uid
