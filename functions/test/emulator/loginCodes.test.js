@@ -17,8 +17,11 @@ import {
 
 process.env.FUNCTIONS_EMULATOR = 'true'
 
-const send = fft.wrap(functions.sendLoginCode)
-const verify = fft.wrap(functions.verifyLoginCode)
+// 2nd gen callables take the request ({ data, ... })
+const wrappedSend = fft.wrap(functions.sendLoginCode)
+const wrappedVerify = fft.wrap(functions.verifyLoginCode)
+const send = (data, request = {}) => wrappedSend({ data, ...request })
+const verify = (data, request = {}) => wrappedVerify({ data, ...request })
 const HOUR = 3_600_000
 const entryOf = async (email) => (await db.doc(`loginCodes/${loginCodeId(email)}`).get()).data()
 
