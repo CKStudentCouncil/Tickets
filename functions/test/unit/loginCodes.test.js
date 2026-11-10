@@ -14,8 +14,11 @@ import {
   codeMatches,
   hashCode,
   isThrottled,
+  liveCodes,
   loginCodeId,
   newCode,
+  newRequestId,
+  requestKey,
   sendAllowance,
   sendThroughThrottle
 } from '../../lib/loginCodes.js'
@@ -125,6 +128,37 @@ test('a code is accepted once, before it expires and within three tries', () => 
   assert.deepEqual(checkEntry(undefined, 'AB23CD45', now), { ok: false, drop: false, ended: true, error: '請先寄送驗證碼' })
   // Firestore Timestamps work as well as numbers
   assert.equal(checkEntry({ ...entry, expiresAt: { toMillis: () => now + 1 } }, 'AB23CD45', now).ok, true)
+})
+
+test('a code is kept under the request it was sent for', () => {
+  const requestId = newRequestId()
+  assert.match(requestId, /^[0-9a-f]{32}$/)
+  assert.notEqual(newRequestId(), requestId)
+  // stored as a hash: the entry does not give the requestId away
+  assert.match(requestKey(requestId), /^[0-9a-f]{64}$/)
+  assert.notEqual(requestKey(requestId), requestId)
+  assert.equal(requestKey(requestId), requestKey(requestId))
+  assert.notEqual(requestKey(requestId), requestKey(newRequestId()))
+  // anything else is no request: nothing a caller sends becomes a field path
+  for (const value of ['', 'abc', requestId.toUpperCase(), `${requestId}0`, `${requestId.slice(1)}.`, null, undefined, 1, {}, [requestId]]) {
+    assert.equal(requestKey(value), '', String(value))
+  }
+})
+
+test('another send keeps the codes that can still be tried, and clears the rest', () => {
+  const now = 1_000_000
+  const live = { codeHash: 'h', salt: 's', attempts: 0, expiresAt: now + 1 }
+  const codes = {
+    live,
+    tried: { ...live, attempts: MAX_ATTEMPTS - 1 },
+    timestamp: { ...live, expiresAt: { toMillis: () => now + 60_000 } },
+    expired: { ...live, expiresAt: now },
+    ended: { ...live, attempts: MAX_ATTEMPTS },
+    used: { expiresAt: now + 60_000 }
+  }
+  assert.deepEqual(Object.keys(liveCodes(codes, now)).sort(), ['live', 'timestamp', 'tried'])
+  assert.equal(liveCodes(codes, now).live, live)
+  for (const none of [undefined, null, 'x', 1]) assert.deepEqual(liveCodes(none, now), {})
 })
 
 test('a send that SES throttles is tried again, other failures are not', async () => {

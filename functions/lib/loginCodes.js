@@ -10,6 +10,12 @@
 // Only accounts of 建中 and the 友校 may use it (staff among them): the list
 // keeps the sender from being used to mail just anyone. Guessing is held
 // back by the code itself (31^8), 3 tries a code and 10 codes an hour.
+//
+// A code belongs to the browser that asked for it: sendLoginCode returns a
+// random requestId, and verifyLoginCode checks the code of that request only.
+// Someone else asking for a code to the same address gets a code of their
+// own, which neither replaces the student's nor shares its 3 tries, and wrong
+// codes sent without the student's requestId touch nothing.
 import * as functions from 'firebase-functions/v1'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { getAuth } from 'firebase-admin/auth'
@@ -77,6 +83,26 @@ export function codeMatches(code, salt, expectedHash) {
 // loginCodes/{id}: not the address itself, so ids in logs carry no email
 export const loginCodeId = (email) => createHash('sha256').update(email).digest('hex')
 
+// The requestId handed to the browser that asked for a code, and the key its
+// code is kept under in loginCodes/{id}.codes: a hash, so that the stored
+// entry does not give the requestId away. '' when it cannot be a requestId.
+const REQUEST_ID = /^[0-9a-f]{32}$/
+export const newRequestId = () => randomBytes(16).toString('hex')
+export const requestKey = (requestId) =>
+  typeof requestId === 'string' && REQUEST_ID.test(requestId)
+    ? createHash('sha256').update(requestId).digest('hex')
+    : ''
+
+// The codes of an address that can still be tried, kept when another one is
+// sent: the others (expired, used or ended) are cleared
+export function liveCodes(codes, now) {
+  return Object.fromEntries(
+    Object.entries(codes && typeof codes === 'object' ? codes : {}).filter(
+      ([, entry]) => entry?.codeHash && millis(entry.expiresAt) > now && (entry.attempts || 0) < MAX_ATTEMPTS
+    )
+  )
+}
+
 // The send times (ms) of the last hour kept, and why a new code cannot be
 // sent now ('' when it can)
 export function sendAllowance(sentAt, now) {
@@ -90,7 +116,7 @@ export function sendAllowance(sentAt, now) {
 }
 
 // A code that has been checked: what verifyLoginCode does with the stored
-// entry. `ok` lets the sign-in through, `drop` removes the code, `ended`
+// entry of its request. `ok` lets the sign-in through, `drop` removes the code, `ended`
 // tells the page that this code cannot be tried again, and `wrong` counts a
 // wrong try against the code.
 export function checkEntry(entry, code, now) {
@@ -223,6 +249,8 @@ export const sendLoginCode = functions
     const ref = db.doc(`loginCodes/${loginCodeId(email)}`)
     const code = newCode()
     const salt = randomBytes(16).toString('hex')
+    const requestId = newRequestId()
+    const key = requestKey(requestId)
 
     await db.runTransaction(async (tx) => {
       const entry = (await tx.get(ref)).data()
@@ -230,11 +258,17 @@ export const sendLoginCode = functions
       if (refusal) throw new HttpsError('resource-exhausted', refusal)
       tx.set(ref, {
         email,
-        codeHash: hashCode(code, salt),
-        salt,
-        attempts: 0,
+        // one code per request: the codes sent before stay as they are
+        codes: {
+          ...liveCodes(entry?.codes, now),
+          [key]: {
+            codeHash: hashCode(code, salt),
+            salt,
+            attempts: 0,
+            expiresAt: Timestamp.fromMillis(now + CODE_TTL_MINUTES * 60_000)
+          }
+        },
         sentAt: [...recent, now],
-        expiresAt: Timestamp.fromMillis(now + CODE_TTL_MINUTES * 60_000),
         // a TTL policy on loginCodes.expireAt clears old entries, once the
         // send times kept here no longer count
         expireAt: Timestamp.fromMillis(now + HOUR_MS)
@@ -249,14 +283,14 @@ export const sendLoginCode = functions
       // the code was never delivered: it must not be guessable meanwhile, nor
       // count as one of the address's sends (the student may try again at once)
       await ref.update({
-        codeHash: FieldValue.delete(),
-        salt: FieldValue.delete(),
+        [`codes.${key}`]: FieldValue.delete(),
         sentAt: FieldValue.arrayRemove(now)
       }).catch(() => {})
       throw new HttpsError('unavailable', '驗證碼寄送失敗，請稍後再試')
     }
 
-    return { sent: true, expiresInMinutes: CODE_TTL_MINUTES }
+    // requestId: the page sends it back with the code (verifyLoginCode)
+    return { sent: true, expiresInMinutes: CODE_TTL_MINUTES, requestId }
   })
 
 export const verifyLoginCode = functions
@@ -267,20 +301,31 @@ export const verifyLoginCode = functions
     if (!email) throw new HttpsError('invalid-argument', '只有建中及友校的學校信箱可以用驗證碼登入')
     if (!code) throw new HttpsError('invalid-argument', `請輸入信中的 ${CODE_LENGTH} 碼驗證碼`)
 
+    // the code of the request this browser made: without its requestId (or
+    // with someone else's guess at one) there is no code to try, and nothing
+    // is counted against the codes of the address
+    const key = requestKey(data?.requestId)
     const ref = db.doc(`loginCodes/${loginCodeId(email)}`)
     const result = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref)
       const now = Date.now()
-      const checked = checkEntry(snap.data(), code, now)
-      const patch = {
-        // keep the send times for the hourly limit, drop the code itself
-        ...(checked.drop ? { codeHash: FieldValue.delete(), salt: FieldValue.delete() } : {}),
-        // signed in: the address is its owner's, whose 10 codes an hour
-        // start over (the next code may go out at once)
-        ...(checked.ok ? { sentAt: [] } : {}),
-        ...(checked.wrong ? { attempts: FieldValue.increment(1) } : {})
-      }
-      if (snap.exists && Object.keys(patch).length) tx.update(ref, patch)
+      const entry = key ? snap.data()?.codes?.[key] : undefined
+      const checked = checkEntry(entry, code, now)
+      const at = `codes.${key}`
+      const patch = checked.ok
+        ? {
+            // signed in: the address is its owner's. Every other code sent to
+            // it ends, this one stays as a used code, and the owner's 10
+            // codes an hour start over (the next code may go out at once)
+            codes: { [key]: { expiresAt: entry.expiresAt } },
+            sentAt: []
+          }
+        : {
+            // keep the send times for the hourly limit, drop the code itself
+            ...(checked.drop ? { [`${at}.codeHash`]: FieldValue.delete(), [`${at}.salt`]: FieldValue.delete() } : {}),
+            ...(checked.wrong ? { [`${at}.attempts`]: FieldValue.increment(1) } : {})
+          }
+      if (entry && Object.keys(patch).length) tx.update(ref, patch)
       return checked
     })
     if (!result.ok) {

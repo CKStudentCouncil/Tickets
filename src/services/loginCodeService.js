@@ -8,15 +8,16 @@ import { auth, functions } from 'src/boot/firebase'
 const sendCallable = httpsCallable(functions, 'sendLoginCode')
 const verifyCallable = httpsCallable(functions, 'verifyLoginCode')
 
-// Mails the 6-digit code; resolves { expiresInMinutes }
+// Mails the code; resolves { expiresInMinutes, requestId }. The code can
+// only be tried with that requestId, so it works in this browser alone
 export async function sendLoginCode(email, turnstileToken) {
   const { data } = await sendCallable({ email, turnstileToken })
   return data
 }
 
 // Checks the code and signs in; resolves the signed-in Firebase user
-export async function signInWithLoginCode(email, code) {
-  const { data } = await verifyCallable({ email, code })
+export async function signInWithLoginCode(email, code, requestId) {
+  const { data } = await verifyCallable({ email, code, requestId })
   const { user } = await signInWithCustomToken(auth, data.token)
   return user
 }

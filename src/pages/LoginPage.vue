@@ -453,6 +453,9 @@ const codeEmailInput = ref(null)
 const codeDigits = ref('')
 // the address the code was mailed to, '' before sending
 const codeSentTo = ref('')
+// the request the code belongs to (sendLoginCode): sent back with the code,
+// which nobody else can then try or replace
+const codeRequestId = ref('')
 const codeBusy = ref('')
 // the inline message of the last failed sign-in with the code
 const codeError = ref('')
@@ -549,7 +552,8 @@ async function sendCode() {
   codeBusy.value = 'send'
   const email = codeAddress.value
   try {
-    const { expiresInMinutes } = await sendLoginCode(email, turnstileToken.value)
+    const { expiresInMinutes, requestId } = await sendLoginCode(email, turnstileToken.value)
+    codeRequestId.value = requestId || ''
     codeSentAt.value = Date.now()
     codeExpiresAt.value = codeSentAt.value + (expiresInMinutes || 10) * 60_000
     codeSentTo.value = email
@@ -580,7 +584,11 @@ async function verifyCode() {
   codeBusy.value = 'verify'
   codeError.value = ''
   try {
-    const user = await signInWithLoginCode(codeSentTo.value, cleanLoginCode(codeDigits.value))
+    const user = await signInWithLoginCode(
+      codeSentTo.value,
+      cleanLoginCode(codeDigits.value),
+      codeRequestId.value
+    )
     clearInterval(clockTimer)
     await afterLogin(user, 'code', '')
   } catch (error) {
@@ -602,6 +610,7 @@ async function verifyCode() {
 // back to sending: the address stays, a new Turnstile check is needed
 function resetCode() {
   codeSentTo.value = ''
+  codeRequestId.value = ''
   codeDigits.value = ''
   codeError.value = ''
 }
