@@ -1,9 +1,11 @@
 <template>
-  <div ref="container" class="turnstile-widget" />
+  <div ref="frame" class="turnstile-widget" :style="frameStyle">
+    <div ref="container" :style="widgetStyle" />
+  </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TURNSTILE_SITE_KEY } from 'src/config/app'
 
 // Cloudflare Turnstile check; v-model holds the token, '' until it is solved
@@ -32,14 +34,35 @@ function loadTurnstile() {
   return scriptPromise
 }
 
-// Turnstile's narrowest flexible widget
-const FLEXIBLE_MIN_WIDTH = 300
+// Turnstile's flexible widget is at least 300px wide and 65px high. A box
+// narrower than that (the code login box on a phone) gets it shrunk to fit,
+// keeping its shape, rather than sticking out
+const WIDGET_WIDTH = 300
+const WIDGET_HEIGHT = 65
 
+const frame = ref(null)
 const container = ref(null)
+const scale = ref(1)
+const frameStyle = computed(() => (scale.value < 1 ? { minHeight: 0, height: `${Math.ceil(WIDGET_HEIGHT * scale.value)}px` } : null))
+const widgetStyle = computed(() =>
+  scale.value < 1 ? { width: `${WIDGET_WIDTH}px`, transform: `scale(${scale.value})`, transformOrigin: 'left top' } : null
+)
+let resizeObserver = null
+
+function fit() {
+  const width = frame.value?.clientWidth
+  if (width) scale.value = Math.min(1, width / WIDGET_WIDTH)
+}
+
 let widgetId = null
 let unmounted = false
 
 onMounted(async () => {
+  fit()
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(fit)
+    resizeObserver.observe(frame.value)
+  }
   try {
     const turnstile = await loadTurnstile()
     if (unmounted) return
@@ -47,9 +70,7 @@ onMounted(async () => {
       sitekey: TURNSTILE_SITE_KEY,
       action: props.action,
       language: 'zh-tw',
-      // flexible is at least 300px wide and would stick out of a narrower
-      // box on a phone, where the compact one (150px) fits
-      size: container.value.clientWidth < FLEXIBLE_MIN_WIDTH ? 'compact' : 'flexible',
+      size: 'flexible',
       callback: (value) => (token.value = value),
       'expired-callback': () => (token.value = ''),
       'error-callback': () => (token.value = '')
@@ -61,6 +82,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   unmounted = true
+  resizeObserver?.disconnect()
   token.value = '' // its expiry would go unnoticed once the widget is gone
   if (widgetId !== null) window.turnstile?.remove(widgetId)
 })
