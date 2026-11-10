@@ -1,6 +1,6 @@
 # Cloud Functions
 
-Backend for the CK Party Night ticket system (Firebase Functions v1 API, imported from `firebase-functions/v1`, Node 22, region `asia-east1`). `createOrder` alone is a 2nd gen function (`firebase-functions/v2/https`), so one instance serves many checkouts at once.
+Backend for the CK Party Night ticket system (Firebase Functions v1 API, imported from `firebase-functions/v1`, Node 22, region `asia-east1`). `createOrder`, `sendLoginCode` and `verifyLoginCode` are 2nd gen functions (`firebase-functions/v2/https`), so one instance serves many callers at once.
 
 ## Layout
 
@@ -50,8 +50,8 @@ functions/
 | Function | Trigger | Who | Purpose |
 |---|---|---|---|
 | `createOrder` | callable | signed-in users with a verified email | Checks the Turnstile token when `ENFORCE_TURNSTILE` is on. Refuses orders before the site's opening time (`settings/shop`, staff excepted). Validates the order against `settings/ticketTypes` (price, sale window, eligibility incl. the `@gl.ck.tp.edu.tw` account for 本校學生 tickets, stock, per-person limit) in one transaction, saves it with `userId` and the account email, assigns a random order ID (`CKS20261105K7Q2MX`) and returns `{ id }`. A retried call with the same `requestId` returns the same order |
-| `sendLoginCode` | callable | anyone | 學校信箱驗證碼登入, for 友校 whose Google Workspace blocks Google sign-in (`400 admin_policy_enforced`). Takes a student email of 建中 or a 友校 (`LOGIN_CODE_DOMAINS`: the domains in `constants.js`, nothing else) and the Turnstile token (action `login_code`, while `ENFORCE_TURNSTILE` is on). Staff with such an account may use it too. Addresses with a `+` alias are refused: the school's mail delivers them to the same mailbox as the plain address, and each would be an account with its own 每人限購. Mails an 8-character code (digits and capitals without the look-alikes 0 O 1 I L: 31^8 codes) straight through SES (not the queue, so it arrives at once; a send that SES throttles is tried twice more), valid 10 minutes, kept as a salted hash in `loginCodes/{sha256(email)}` under the request it was sent for (`codes.{sha256(requestId)}`). Returns that `requestId`: the code can only be tried with it, so a code someone else has sent to the same address neither replaces this one nor uses up its tries. One code per address every 30 seconds, 10 an hour (started over once the address signs in), and `LOGIN_CODES_PER_HOUR` across every address (`loginCodeCounters/{hour}`, checked before the code is stored); a send that fails leaves no code and does not count against the address. In the emulators the code is logged instead of mailed |
-| `verifyLoginCode` | callable | anyone | Checks the code of the `requestId` the page got from `sendLoginCode`, typed in any case and with spaces or dashes (3 wrong tries end it; a call without that `requestId` finds no code and counts against none). A sign-in ends every other code sent to the address. A refusal carries `details.codeEnded` when that code cannot be tried again. Then returns a custom token for the Firebase user with that email: the existing one, which keeps its uid and orders, or a new one created with `emailVerified: true`. The browser signs in with `signInWithCustomToken`, and the ID token carries the email and `email_verified`, so the rules, `createOrder` and the school checks treat it as that school's account |
+| `sendLoginCode` | callable | anyone | 學校信箱驗證碼登入, for 友校 whose Google Workspace blocks Google sign-in (`400 admin_policy_enforced`). Takes a student email of 建中 or a 友校 (`LOGIN_CODE_DOMAINS`: the domains in `constants.js`, nothing else) and the Turnstile token (action `login_code`, while `ENFORCE_TURNSTILE` is on). Staff with such an account may use it too. Addresses with a `+` alias are refused: the school's mail delivers them to the same mailbox as the plain address, and each would be an account with its own 每人限購. Mails an 8-character code (digits and capitals without the look-alikes 0 O 1 I L: 31^8 codes) straight through SES (not the queue, so it arrives at once; a send that SES throttles is tried twice more), valid 10 minutes, kept as a salted hash in `loginCodes/{sha256(email)}` under the request it was sent for (`codes.{sha256(requestId)}`). Returns that `requestId`: the code can only be tried with it, so a code someone else has sent to the same address neither replaces this one nor uses up its tries. One code per address every 30 seconds, 10 an hour (started over once the address signs in), and `LOGIN_CODES_PER_HOUR` across every address (`loginCodeCounters/{hour}`, checked before the code is stored); a send that fails leaves no code and does not count against the address. In the emulators the code is logged instead of mailed. 2nd gen |
+| `verifyLoginCode` | callable | anyone | Checks the code of the `requestId` the page got from `sendLoginCode`, typed in any case and with spaces or dashes (3 wrong tries end it; a call without that `requestId` finds no code and counts against none). A sign-in ends every other code sent to the address. A refusal carries `details.codeEnded` when that code cannot be tried again. Then returns a custom token for the Firebase user with that email: the existing one, which keeps its uid and orders, or a new one created with `emailVerified: true`. The browser signs in with `signInWithCustomToken`, and the ID token carries the email and `email_verified`, so the rules, `createOrder` and the school checks treat it as that school's account. 2nd gen |
 | `releaseOrderStock` | `orders/{id}` deleted | — | Returns the order's tickets to stock and to the buyer's allowance (once, via `stockReleases/{id}`) |
 | `planStockShards` | `settings/ticketTypes` written | — | Plans how many tickets each stock shard may sell (`shardCaps`, see below) for every ticket type whose stock changed |
 | `updateOrderDelivery` | callable | manager+ | Atomically collects an uncollected order after checking the scanned QR code and expected state. Admins can override QR verification or reset collection with a recorded reason. Records trusted actor UID/name and appends `orders/{id}/history/{eventId}` |
@@ -102,6 +102,8 @@ Every `createOrder` call writes one structured log line (`lib/checkoutLog.js`): 
 
 Moving `createOrder` to 2nd gen: Firebase cannot change a deployed function from 1st to 2nd gen in place, so delete the old one first, when no sale is open (checkouts fail until the deploy finishes): `firebase functions:delete createOrder --region asia-east1`, then `firebase deploy --only functions`. The site calls it by name, so the frontend needs no change.
 
+Moving `sendLoginCode` and `verifyLoginCode` to 2nd gen works the same way (code sign-in fails until the deploy finishes; Google sign-in is not affected). Give the compute service account the token role first (see Secrets), then `firebase functions:delete sendLoginCode verifyLoginCode --region asia-east1` and `firebase deploy --only functions:sendLoginCode,functions:verifyLoginCode`.
+
 ### Stock gate (Redis, optional)
 
 With `STOCK_GATE=true`, `createOrder` first takes the tickets from a count kept in Redis ([Upstash](https://upstash.com), through its REST API), in one atomic call, before it reads anything of the stock in Firestore. When far more buyers arrive than there are tickets, those the count turns away get 售完 at once, without each reading every shard and fighting over them; only about as many checkouts as there are tickets reach the shards. The code is [lib/stockGate.js](lib/stockGate.js).
@@ -125,7 +127,7 @@ Deploying the shards (PARTY-28) or rolling them back: do it when no sale is open
 | `SES_RECIPIENTS_PER_SECOND` | `14` | Your SES account's sending rate, shared across every queued email source; BCC batches count the council To recipient too. Login codes are sent outside this pacing: set it a little under the account's rate to leave them room while the queue is busy |
 | `ENFORCE_TURNSTILE` | `false` | Reject `createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` calls without a Turnstile token that Cloudflare accepts. Turn on only after `TURNSTILE_SITE_KEY` is set and the `TURNSTILE_SECRET` secret exists (see the root README) |
 | `TURNSTILE_HOSTNAMES` | `tickets.cksc.tw` | Comma-separated site hostnames whose tokens are accepted. Never add `localhost` |
-| `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 5 an hour regardless |
+| `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 10 an hour regardless |
 | `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash secrets |
 
 Change a value and redeploy the functions.
@@ -142,12 +144,12 @@ firebase functions:secrets:set AWS_REGION
 
 The sender is `no-reply@tickets.cksc.tw`, which must be allowed by the SES IAM policy.
 
-`verifyLoginCode` signs custom tokens with the functions' own service account, which needs the **Service Account Token Creator** role on itself (`roles/iam.serviceAccountTokenCreator`) and the IAM Service Account Credentials API enabled. Without it the code is accepted but the sign-in fails with `auth/insufficient-permission` in the logs:
+`verifyLoginCode` signs custom tokens with the service account it runs as. As a 2nd gen function that is the default compute service account (`612340629816-compute@developer.gserviceaccount.com`, from the project number), not the App Engine one the 1st gen functions use. It needs the **Service Account Token Creator** role on itself (`roles/iam.serviceAccountTokenCreator`) and the IAM Service Account Credentials API enabled. Without it the code is accepted but the sign-in fails with `auth/insufficient-permission` in the logs:
 
 ```bash
-gcloud iam service-accounts add-iam-policy-binding cksc-ticket@appspot.gserviceaccount.com \
-  --member=serviceAccount:cksc-ticket@appspot.gserviceaccount.com \
-  --role=roles/iam.serviceAccountTokenCreator
+gcloud iam service-accounts add-iam-policy-binding 612340629816-compute@developer.gserviceaccount.com \
+  --member=serviceAccount:612340629816-compute@developer.gserviceaccount.com \
+  --role=roles/iam.serviceAccountTokenCreator --project cksc-ticket
 gcloud services enable iamcredentials.googleapis.com --project cksc-ticket
 ```
 

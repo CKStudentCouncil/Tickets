@@ -16,7 +16,7 @@
 // Someone else asking for a code to the same address gets a code of their
 // own, which neither replaces the student's nor shares its 3 tries, and wrong
 // codes sent without the student's requestId touch nothing.
-import * as functions from 'firebase-functions/v1'
+import { onCall } from 'firebase-functions/v2/https'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { getAuth } from 'firebase-admin/auth'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
@@ -231,14 +231,20 @@ async function sendCodeMail(email, code) {
   }))
 }
 
-export const sendLoginCode = functions
-  .region(REGION)
-  .runWith({ secrets: [...MAIL_SECRETS, TURNSTILE_SECRET] })
-  .https.onCall(async (data, context) => {
+// 2nd gen, like createOrder: one instance serves many students at once when a
+// sale opens. They run as the default compute service account, which signs
+// the custom tokens (functions/README.md, Secrets).
+const CALLABLE_OPTIONS = { region: REGION, cpu: 1, concurrency: 80 }
+
+export const sendLoginCode = onCall(
+  { ...CALLABLE_OPTIONS, secrets: [...MAIL_SECRETS, TURNSTILE_SECRET] },
+  async (request) => {
+    const { data } = request
     const email = cleanLoginEmail(data?.email)
     if (!email) throw new HttpsError('invalid-argument', '只有建中及友校的學校信箱可以用驗證碼登入')
 
-    await requireTurnstile(data, context, LOGIN_CODE_ACTION)
+    // the request carries rawRequest as the 1st gen context did
+    await requireTurnstile(data, request, LOGIN_CODE_ACTION)
 
     const existing = await findUser(email)
     if (existing?.disabled) throw new HttpsError('permission-denied', '此帳號已停用')
@@ -291,11 +297,12 @@ export const sendLoginCode = functions
 
     // requestId: the page sends it back with the code (verifyLoginCode)
     return { sent: true, expiresInMinutes: CODE_TTL_MINUTES, requestId }
-  })
+  }
+)
 
-export const verifyLoginCode = functions
-  .region(REGION)
-  .https.onCall(async (data) => {
+export const verifyLoginCode = onCall(
+  CALLABLE_OPTIONS,
+  async ({ data }) => {
     const email = cleanLoginEmail(data?.email)
     const code = cleanCode(data?.code)
     if (!email) throw new HttpsError('invalid-argument', '只有建中及友校的學校信箱可以用驗證碼登入')
@@ -337,4 +344,5 @@ export const verifyLoginCode = functions
     if (user.disabled) throw new HttpsError('permission-denied', '此帳號已停用')
 
     return { token: await getAuth().createCustomToken(user.uid) }
-  })
+  }
+)
