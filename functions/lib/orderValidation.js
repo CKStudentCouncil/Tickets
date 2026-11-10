@@ -208,35 +208,30 @@ export function getPurchaseLimit(ticketType) {
   return ticketType.unlimited ? null : Number(ticketType.purchaseLimitPerPerson) || null
 }
 
-// 限購群組 (settings/ticketTypes[].limitGroup): types with the same group name
-// share their per-person limit, e.g. 友校票 and 一般票 limited to 1 each in one
-// group lets a buyer have only one of them. '' = not in a group. Keep in sync
-// with src/data/ticketTypes.js
-export function getLimitGroup(ticketType) {
-  return typeof ticketType?.limitGroup === 'string' ? ticketType.limitGroup.trim() : ''
+// 排斥票種 (settings/ticketTypes[].excludedTicketTypeIds): a buyer who has
+// any of these types may not buy this one, e.g. 一般二售票 excluding
+// 友校二售票. One way only: for both ways each type lists the other. Keep in
+// sync with src/data/ticketTypes.js
+export function getExcludedTypeIds(ticketType) {
+  const ids = Array.isArray(ticketType?.excludedTicketTypeIds) ? ticketType.excludedTicketTypeIds : []
+  return [...new Set(ids.map(String))].filter((id) => id !== String(ticketType?.id ?? ''))
 }
 
-// The ids of the types counted with `id` against its per-person limit: itself
-// and every other type in its 限購群組. `ticketTypes` is a Map of id -> type.
-export function limitGroupIds(ticketTypes, id) {
-  const group = getLimitGroup(ticketTypes.get(id))
-  if (!group) return [id]
-  return [...ticketTypes].filter(([otherId, type]) => otherId === id || getLimitGroup(type) === group).map(([otherId]) => otherId)
-}
-
-// What the buyer already has toward `id`'s per-person limit: what they bought
-// of it and of the other types in its group before (`bought`, the
-// buyerPurchases counter), plus the other types of that group in this same
-// order (`quantities`). Returns { alreadyBought, groupNames }, groupNames
-// naming the other types of the group for the error message.
-export function getLimitUsage(ticketTypes, id, { bought, quantities }) {
-  const others = limitGroupIds(ticketTypes, id).filter((otherId) => otherId !== id)
-  const alreadyBought = others.reduce(
-    (sum, otherId) => sum + (Number(bought[otherId]) || 0) + (quantities.get(otherId) || 0),
-    Number(bought[id]) || 0
+// Throws when the buyer has one of the types `ticketType` excludes: bought
+// before (`bought`, the buyerPurchases counter, which cancelled orders give
+// back) or in this same order (`quantities`). `ticketTypes` is a Map of
+// id -> type, for the names in the message.
+export function checkExcludedTypes(ticketType, { ticketTypes, bought, quantities }) {
+  const held = getExcludedTypeIds(ticketType).filter(
+    (id) => (Number(bought[id]) || 0) > 0 || (quantities.get(id) || 0) > 0
   )
-  const groupNames = others.map((otherId) => String(ticketTypes.get(otherId)?.name || '')).filter(Boolean)
-  return { alreadyBought, groupNames }
+  if (held.length === 0) return
+
+  const names = held.map((id) => String(ticketTypes.get(id)?.name || '')).filter(Boolean)
+  throw new HttpsError(
+    'failed-precondition',
+    `已購買${names.length > 0 ? names.join('、') : '其他票種'}者不得購買${ticketType.name}`
+  )
 }
 
 // Each ticket type's sales are counted in SHARD_COUNT documents
@@ -396,20 +391,14 @@ export function checkSaleOpen(ticketType, { now, school, email, studentConfirmed
 }
 
 // Throws when this buyer may not buy `quantity` tickets of this type now.
-// `alreadyBought` comes from the counter read in the transaction, with the
-// rest of its 限購群組 counted in (getLimitUsage); `groupNames` names the
-// other types of that group. Stock is checked by allocateStock.
-export function checkTicketType(ticketType, quantity, { now, school, email, studentConfirmed, studentDeclared, roleRank, alreadyBought, groupNames = [] }) {
+// `alreadyBought` comes from the counter read in the transaction. Stock is
+// checked by allocateStock, 排斥票種 by checkExcludedTypes.
+export function checkTicketType(ticketType, quantity, { now, school, email, studentConfirmed, studentDeclared, roleRank, alreadyBought }) {
   checkSaleOpen(ticketType, { now, school, email, studentConfirmed, studentDeclared, roleRank })
 
   const limit = getPurchaseLimit(ticketType)
 
   if (limit !== null && alreadyBought + quantity > limit) {
-    throw new HttpsError(
-      'failed-precondition',
-      groupNames.length > 0
-        ? `${ticketType.name}與${groupNames.join('、')}合併計算，每人合計限購 ${limit} 張`
-        : `${ticketType.name}超過每人限購 ${limit} 張`
-    )
+    throw new HttpsError('failed-precondition', `${ticketType.name}超過每人限購 ${limit} 張`)
   }
 }

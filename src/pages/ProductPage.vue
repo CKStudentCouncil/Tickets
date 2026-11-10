@@ -38,7 +38,11 @@
           v-if="purchaseLimit"
           class="ticket-limit"
         >
-          每人限購 {{ purchaseLimit }} 張<template v-if="limitMates.length">（與{{ limitMates.join('、') }}合併計算）</template>
+          每人限購 {{ purchaseLimit }} 張
+        </p>
+
+        <p v-if="excludedNames.length" class="ticket-limit">
+          已購買{{ excludedNames.join('、') }}者不得購買此票種
         </p>
 
         <p v-if="isTestTicket" class="ticket-limit">
@@ -271,7 +275,7 @@ import {
   isTicketTypeListed
 } from 'src/services/ticketTypeService'
 import { CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from 'src/data/schools'
-import { defaultTicketNotice, limitGroupMates } from 'src/data/ticketTypes'
+import { defaultTicketNotice, excludedTypesOf } from 'src/data/ticketTypes'
 import { useAuthStore } from 'src/stores/auth'
 import { useNow } from 'src/composables/useNow'
 import { formatCountdown, formatDateTime, parseDate } from 'src/utils/datetime'
@@ -309,11 +313,11 @@ const purchaseLimit = computed(() =>
   ticketType.value ? getPurchaseLimit(ticketType.value) : null
 )
 
-// the other types of its 限購群組 that this buyer can see (hidden ones stay
-// unnamed); createOrder counts all of them
-const limitMates = computed(() =>
+// 排斥票種 this buyer can see (hidden ones stay unnamed); createOrder checks
+// all of them
+const excludedNames = computed(() =>
   ticketType.value
-    ? limitGroupMates(ticketTypes.value, ticketType.value)
+    ? excludedTypesOf(ticketTypes.value, ticketType.value)
       .filter((type) => isTicketTypeListed(type, now.value, { isStaff: auth.isManager }))
       .map((type) => type.name)
     : []
