@@ -1,6 +1,6 @@
 // 學校信箱驗證碼登入: some 友校 block Google sign-in for third-party apps
 // (400 admin_policy_enforced), so their students prove they own their
-// school mailbox with a 6-digit code instead. sendLoginCode mails the code;
+// school mailbox with an 8-character code instead. sendLoginCode mails the code;
 // verifyLoginCode checks it and returns a custom token for the Firebase user
 // with that email (the same one a Google sign-in would reach, created with
 // emailVerified: true if there is none yet). Everything downstream (rules,
@@ -8,9 +8,8 @@
 // and email_verified, so the account counts as that school's.
 //
 // Only accounts of 建中 and the 友校 may use it (staff among them): the list
-// keeps the sender from being used to mail just anyone. Since a code signs
-// in to an existing account, wrong codes are counted per address over a day
-// (MAX_FAILURES_PER_DAY), not only per code.
+// keeps the sender from being used to mail just anyone. Guessing is held
+// back by the code itself (31^8), 3 tries a code and 10 codes an hour.
 import * as functions from 'firebase-functions/v1'
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { getAuth } from 'firebase-admin/auth'
@@ -24,17 +23,17 @@ import { LOGIN_CODE_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnsti
 import { generateLoginCodeHTML, generateLoginCodeText } from '../templates/loginCode.js'
 import { heroAttachment } from '../templates/shared.js'
 
-export const CODE_LENGTH = 6
+// 8 characters of 31: digits and capital letters without the look-alikes
+// 0 O 1 I L, so a code read off a phone is typed right. 31^8 ≈ 8.5e11: with
+// 3 tries a code and 10 codes an hour, guessing one address's code takes
+// about 3e10 hours. Keep in sync with src/data/loginCode.js
+export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
+export const CODE_LENGTH = 8
 export const CODE_TTL_MINUTES = 10
-export const RESEND_COOLDOWN_MS = 60_000
-export const SENDS_PER_EMAIL_PER_HOUR = 5
-export const MAX_ATTEMPTS = 5
-// wrong codes per address a day, over every code sent to it: a new code does
-// not buy more guesses, so guessing at an account (a staff member's, say)
-// gets nowhere
-export const MAX_FAILURES_PER_DAY = 10
+export const RESEND_COOLDOWN_MS = 30_000
+export const SENDS_PER_EMAIL_PER_HOUR = 10
+export const MAX_ATTEMPTS = 3
 const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
 
 // Keep in sync with LOGIN_CODE_DOMAINS in src/data/schools.js
 export const LOGIN_CODE_DOMAINS = new Set([SCHOOL_ACCOUNT_DOMAIN, ...Object.values(FRIEND_SCHOOL_DOMAINS)])
@@ -57,7 +56,15 @@ export function cleanLoginEmail(value) {
   return LOCAL_PART.test(local) && !local.includes('..') && LOGIN_CODE_DOMAINS.has(domain) ? email : ''
 }
 
-export const newCode = () => String(randomInt(0, 10 ** CODE_LENGTH)).padStart(CODE_LENGTH, '0')
+export const newCode = () =>
+  Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
+
+// The code as typed, in capitals without spaces or dashes; '' when it cannot
+// be a code
+export function cleanCode(value) {
+  const code = String(value ?? '').replace(/[\s-]/g, '').toUpperCase()
+  return code.length === CODE_LENGTH && [...code].every((char) => CODE_ALPHABET.includes(char)) ? code : ''
+}
 
 export const hashCode = (code, salt) => createHash('sha256').update(`${salt}:${code}`).digest('hex')
 
@@ -82,40 +89,23 @@ export function sendAllowance(sentAt, now) {
   return { recent, refusal: '' }
 }
 
-// The wrong codes (ms) of the last day kept, and until when (ms) the address
-// may neither get nor try a code (0 when it may)
-export function failureLock(failedAt, now) {
-  const recent = (Array.isArray(failedAt) ? failedAt : []).filter((at) => Number.isFinite(at) && now - at < DAY_MS)
-  return { recent, lockedUntil: recent.length >= MAX_FAILURES_PER_DAY ? Math.min(...recent) + DAY_MS : 0 }
-}
-
-export function lockRefusal(lockedUntil, now) {
-  const minutes = Math.max(1, Math.ceil((lockedUntil - now) / 60_000))
-  return `驗證碼錯誤次數過多，請 ${minutes >= 60 ? `${Math.ceil(minutes / 60)} 小時` : `${minutes} 分鐘`}後再試`
-}
-
 // A code that has been checked: what verifyLoginCode does with the stored
 // entry. `ok` lets the sign-in through, `drop` removes the code, `ended`
-// tells the page that this code cannot be tried again, and `failedAt` (after
-// a wrong code) is the address's wrong codes of the last day.
+// tells the page that this code cannot be tried again, and `wrong` counts a
+// wrong try against the code.
 export function checkEntry(entry, code, now) {
   const ended = (error, drop = true) => ({ ok: false, drop, ended: true, error })
   if (!entry) return ended('請先寄送驗證碼', false)
-  const { recent, lockedUntil } = failureLock(entry.failedAt, now)
-  if (lockedUntil) return ended(lockRefusal(lockedUntil, now))
   // used, ended or never delivered: the hash is gone
   if (!entry.codeHash) return ended('驗證碼已失效，請重新寄送', false)
   if (millis(entry.expiresAt) <= now) return ended('驗證碼已過期，請重新寄送')
   if ((entry.attempts || 0) >= MAX_ATTEMPTS) return ended('錯誤次數過多，請重新寄送驗證碼')
   if (codeMatches(code, entry.salt, entry.codeHash)) return { ok: true, drop: true, ended: true, error: '' }
 
-  const failedAt = [...recent, now]
-  const nowLockedUntil = failureLock(failedAt, now).lockedUntil
-  if (nowLockedUntil) return { ...ended(lockRefusal(nowLockedUntil, now)), failedAt }
   const left = MAX_ATTEMPTS - (entry.attempts || 0) - 1
   return left > 0
-    ? { ok: false, drop: false, ended: false, failedAt, error: `驗證碼錯誤，還可以再試 ${left} 次` }
-    : { ...ended('錯誤次數過多，請重新寄送驗證碼'), failedAt }
+    ? { ok: false, drop: false, ended: false, wrong: true, error: `驗證碼錯誤，還可以再試 ${left} 次` }
+    : { ...ended('錯誤次數過多，請重新寄送驗證碼'), wrong: true }
 }
 
 const millis = (value) => value?.toMillis?.() ?? (Number.isFinite(value) ? value : 0)
@@ -236,8 +226,6 @@ export const sendLoginCode = functions
 
     await db.runTransaction(async (tx) => {
       const entry = (await tx.get(ref)).data()
-      const { recent: failedAt, lockedUntil } = failureLock(entry?.failedAt, now)
-      if (lockedUntil) throw new HttpsError('resource-exhausted', lockRefusal(lockedUntil, now))
       const { recent, refusal } = sendAllowance(entry?.sentAt, now)
       if (refusal) throw new HttpsError('resource-exhausted', refusal)
       tx.set(ref, {
@@ -246,11 +234,10 @@ export const sendLoginCode = functions
         salt,
         attempts: 0,
         sentAt: [...recent, now],
-        failedAt,
         expiresAt: Timestamp.fromMillis(now + CODE_TTL_MINUTES * 60_000),
         // a TTL policy on loginCodes.expireAt clears old entries, once the
-        // send times and the wrong codes kept here no longer count
-        expireAt: Timestamp.fromMillis(Math.max(now + HOUR_MS, ...failedAt.map((at) => at + DAY_MS)))
+        // send times kept here no longer count
+        expireAt: Timestamp.fromMillis(now + HOUR_MS)
       })
     })
 
@@ -276,11 +263,9 @@ export const verifyLoginCode = functions
   .region(REGION)
   .https.onCall(async (data) => {
     const email = cleanLoginEmail(data?.email)
-    const code = String(data?.code ?? '').replace(/\s/g, '')
+    const code = cleanCode(data?.code)
     if (!email) throw new HttpsError('invalid-argument', '只有建中及友校的學校信箱可以用驗證碼登入')
-    if (!new RegExp(`^[0-9]{${CODE_LENGTH}}$`).test(code)) {
-      throw new HttpsError('invalid-argument', `請輸入 ${CODE_LENGTH} 位數驗證碼`)
-    }
+    if (!code) throw new HttpsError('invalid-argument', `請輸入信中的 ${CODE_LENGTH} 碼驗證碼`)
 
     const ref = db.doc(`loginCodes/${loginCodeId(email)}`)
     const result = await db.runTransaction(async (tx) => {
@@ -290,22 +275,15 @@ export const verifyLoginCode = functions
       const patch = {
         // keep the send times for the hourly limit, drop the code itself
         ...(checked.drop ? { codeHash: FieldValue.delete(), salt: FieldValue.delete() } : {}),
-        ...(checked.failedAt
-          ? {
-              attempts: FieldValue.increment(1),
-              failedAt: checked.failedAt,
-              // the wrong codes count for a day: the entry stays that long
-              expireAt: Timestamp.fromMillis(now + DAY_MS)
-            }
-          : {})
+        // signed in: the address is its owner's, whose 10 codes an hour
+        // start over (the next code may go out at once)
+        ...(checked.ok ? { sentAt: [] } : {}),
+        ...(checked.wrong ? { attempts: FieldValue.increment(1) } : {})
       }
       if (snap.exists && Object.keys(patch).length) tx.update(ref, patch)
       return checked
     })
     if (!result.ok) {
-      if (result.failedAt?.length >= MAX_FAILURES_PER_DAY) {
-        console.warn(`[loginCodes] ${ref.id} locked after ${result.failedAt.length} wrong codes in a day`)
-      }
       // codeEnded: this code cannot be tried again (the page offers a new one)
       throw new HttpsError('permission-denied', result.error, { codeEnded: result.ended })
     }

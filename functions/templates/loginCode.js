@@ -1,14 +1,14 @@
 import { renderEmail, intro, card, cardSection, cardNote, cardFooter, C, MONO } from './shared.js';
 
-// 學校信箱驗證碼登入 (functions/lib/loginCodes.js): the 6-digit code that
+// 學校信箱驗證碼登入 (functions/lib/loginCodes.js): the 8-character code that
 // signs a student in with their school email when their school blocks
-// Google sign-in. `code` is digits only; `minutes` how long it lasts.
+// Google sign-in. `code` is capitals and digits; `minutes` how long it lasts.
 export function generateLoginCodeHTML(code, minutes) {
-  const digits = String(code).replace(/\D/g, '');
+  const digits = String(code).replace(/[^0-9A-Z]/g, '');
 
   const codeBlock = cardSection(
     `
-          <p style="margin:0;font-family:${MONO};font-size:40px;font-weight:700;line-height:1.2;letter-spacing:.3em;color:${C.text};text-align:center;">
+          <p style="margin:0;font-family:${MONO};font-size:34px;font-weight:700;line-height:1.2;letter-spacing:.2em;color:${C.text};text-align:center;">
             ${digits}
           </p>`,
     { padding: '36px 32px' }
