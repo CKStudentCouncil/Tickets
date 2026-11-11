@@ -1,10 +1,11 @@
 import * as functions from 'firebase-functions/v1'
-import { Timestamp } from 'firebase-admin/firestore'
+import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { ORDER_ID_PATTERN } from './orderValidation.js'
 import { cardMatchesEmail, cleanStudentId, requiresStudentCard, ticketTypeMap } from './studentCards.js'
+import { sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
 
 function actionInput(data, field, expectedField) {
   if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
@@ -35,7 +36,9 @@ function metadata(order, field, prefix) {
   }
 }
 
-async function changeStatus(data, context, { field, expectedField, prefix, minRole, verify }) {
+// `serials`: collecting records the paper tickets' numbers staff sent
+// (data.ticketSerials, ticketSerials.js), and a reset forgets them
+async function changeStatus(data, context, { field, expectedField, prefix, minRole, verify, serials = false }) {
   if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
   const input = actionInput(data, field, expectedField)
   const orderRef = db.doc(`orders/${input.orderId}`)
@@ -60,6 +63,11 @@ async function changeStatus(data, context, { field, expectedField, prefix, minRo
 
     // `alsoPaid`: a pickup that marks the order paid in the same write
     const { alsoPaid, ...verification } = verify ? verify({ data, input, order, rank }) : {}
+    // the paper tickets handed over; the last read, before the writes
+    const recorded = serials && input.value ? serialsInput(data.ticketSerials, order) || [] : []
+    const duplicates = await serialDuplicates(tx, recorded, input.orderId)
+    const forgotten = serials && !input.value ? serialsOf(order) : []
+
     const updatedAt = Timestamp.now()
     const actorName = staffName(profile, context)
     const stamp = (key) => ({
@@ -68,15 +76,27 @@ async function changeStatus(data, context, { field, expectedField, prefix, minRo
       [`${key}UpdatedByUid`]: context.auth.uid
     })
     const patch = { [field]: input.value, ...stamp(prefix), ...(alsoPaid ? { paid: true, ...stamp('payment') } : {}) }
-    tx.update(orderRef, patch)
+    tx.update(orderRef, {
+      ...patch,
+      ...(recorded.length ? { ticketSerials: recorded, serialKeys: serialKeysOf(recorded) } : {}),
+      ...(forgotten.length ? { ticketSerials: FieldValue.delete(), serialKeys: FieldValue.delete() } : {})
+    })
     const event = { actorUid: context.auth.uid, actorName, occurredAt: updatedAt }
     if (alsoPaid) {
       tx.create(orderRef.collection('history').doc(), {
         action: 'payment', previousValue: false, value: true, ...event, paymentVerification: alsoPaid
       })
     }
-    tx.create(historyRef, { action: prefix, previousValue: current, value: input.value, ...event, ...verification })
-    return { ...metadata(patch, field, prefix), ...(alsoPaid ? metadata(patch, 'paid', 'payment') : {}) }
+    tx.create(historyRef, {
+      action: prefix, previousValue: current, value: input.value, ...event, ...verification,
+      ...(recorded.length ? { ticketSerials: recorded } : {}),
+      ...(forgotten.length ? { previousSerials: forgotten } : {})
+    })
+    return {
+      ...metadata(patch, field, prefix),
+      ...(alsoPaid ? metadata(patch, 'paid', 'payment') : {}),
+      ...(serials ? { ticketSerials: recorded, serialDuplicates: duplicates } : {})
+    }
   })
 }
 
@@ -168,7 +188,59 @@ export const updateOrderDelivery = functions.region(REGION).https.onCall(async (
     expectedField: 'expectedDelivered',
     prefix: 'delivery',
     minRole: 'manager',
-    verify: (args) => verifyDelivery(args, ticketTypes)
+    verify: (args) => verifyDelivery(args, ticketTypes),
+    serials: true
+  })
+})
+
+// 改票號: the paper tickets' numbers of an order already collected, when
+// the one recorded was not the one handed over (or none was recorded).
+// { orderId, ticketSerials: [{ stack, serials }], expectedSerials } with the
+// numbers the screen showed, so two desks do not overwrite each other. Door
+// staff may correct the orders they collected themselves; admins any.
+export const updateOrderSerials = functions.region(REGION).https.onCall(async (data, context) => {
+  if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
+  if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
+    throw new HttpsError('invalid-argument', '訂單編號無效')
+  }
+  const orderRef = db.doc(`orders/${data.orderId}`)
+  const actorRef = db.doc(`users/${context.auth.uid}`)
+
+  return db.runTransaction(async (tx) => {
+    const [actorSnap, orderSnap] = await tx.getAll(actorRef, orderRef)
+    const profile = actorSnap.data() || {}
+    const rank = Object.hasOwn(ROLE_RANK, profile.role) ? ROLE_RANK[profile.role] : 0
+    if (rank < ROLE_RANK.manager) throw new HttpsError('permission-denied', '權限不足')
+    if (!orderSnap.exists) throw new HttpsError('not-found', '找不到訂單')
+
+    const order = orderSnap.data()
+    if (order.delivered !== true) throw new HttpsError('failed-precondition', '這筆訂單還沒領票，領票時再記票號')
+    if (rank < ROLE_RANK.admin && order.deliveryUpdatedByUid !== context.auth.uid) {
+      throw new HttpsError('permission-denied', '只能修改自己經手領票的票號；其他訂單請管理員修改')
+    }
+
+    const previous = serialsOf(order)
+    const next = serialsInput(data.ticketSerials, order)
+    const expected = serialsInput(data.expectedSerials, order)
+    if (!next || !expected) throw new HttpsError('invalid-argument', '請提供目前與新的票號')
+    if (!sameSerials(previous, expected)) {
+      throw new HttpsError('failed-precondition', '票號已被其他人修改，請重新確認', { ticketSerials: previous })
+    }
+    const duplicates = await serialDuplicates(tx, next, data.orderId)
+    if (sameSerials(previous, next)) return { ticketSerials: previous, serialDuplicates: duplicates }
+
+    tx.update(orderRef, next.length
+      ? { ticketSerials: next, serialKeys: serialKeysOf(next) }
+      : { ticketSerials: FieldValue.delete(), serialKeys: FieldValue.delete() })
+    tx.create(orderRef.collection('history').doc(), {
+      action: 'serials',
+      previousSerials: previous,
+      ticketSerials: next,
+      actorUid: context.auth.uid,
+      actorName: staffName(profile, context),
+      occurredAt: Timestamp.now()
+    })
+    return { ticketSerials: next, serialDuplicates: duplicates }
   })
 })
 

@@ -3,7 +3,7 @@ export { prepareOrderNotification, sendOrderNotification, getOrderNotificationSt
 export { cancelOrders, updateRefundStatus } from './lib/orderCancel.js'
 export { uploadLineupImage, deleteLineupImage } from './lib/lineup.js'
 export { processMailQueue } from './lib/mailQueue.js'
-export { updateOrderDelivery, updateOrderPayment } from './lib/orderActions.js'
+export { updateOrderDelivery, updateOrderPayment, updateOrderSerials } from './lib/orderActions.js'
 export { registerSellerTickets, releaseSellerStock, updateSellerRegistrationQuantity } from './lib/sellers.js'
 export { registerStreetSale } from './lib/streetSales.js'
 export { purgeOrders } from './lib/orderPurge.js'
