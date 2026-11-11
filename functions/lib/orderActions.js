@@ -135,18 +135,21 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   const codeOk = typeof data.ticketCode === 'string' && typeof order.ticketCode === 'string' && !!order.ticketCode && data.ticketCode === order.ticketCode
   const override = isAdmin && typeof data.overrideReason === 'string' && data.overrideReason.trim()
 
-  // the money first: an unpaid order is marked paid (admins) before it is
-  // collected, so nobody walks in on a ticket that was never paid for. The
-  // one exception: the buyer at the desk with both their ticket QR code and
-  // their own student card; staff take the cash there and the pickup marks
-  // the order paid too (any staff who can collect)
+  // the money first: nobody walks in on a ticket that was never paid for.
+  // An unpaid order is paid at the desk in the same step it is collected
+  // (markPaid), so a buyer is never left paid but not collected: by any
+  // staff when the buyer has both their ticket QR code and their own
+  // student card, otherwise by an admin (who could mark it paid anyway)
   let alsoPaid = null
   if (order.paid !== true && order.complimentary !== true) {
-    if (!(data.markPaid === true && codeOk && cardOk)) {
-      throw new HttpsError('failed-precondition', '此訂單尚未付款：請先收款並標記已付款，再領票')
+    if (data.markPaid !== true) {
+      throw new HttpsError('failed-precondition', '此訂單尚未付款：請收款後按「收款，領票」')
     }
-    alsoPaid = 'pickup_scan'
+    if (codeOk && cardOk) alsoPaid = 'pickup_scan'
+    else if (isAdmin) alsoPaid = 'pickup_admin'
+    else throw new HttpsError('failed-precondition', '此訂單尚未付款：需掃到票券 QR Code 和購票人的學生證，或由管理員收款並領票')
   }
+  const paid = alsoPaid ? { alsoPaid } : {}
 
   let code
   if (codeOk) {
@@ -161,12 +164,11 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   }
 
   const card = cardOk ? { idVerification: 'student_card', studentId } : null
-  // alsoPaid needs the card, so it only ever comes back with it
-  if (card) return { ...code, ...card, ...(alsoPaid ? { alsoPaid } : {}) }
-  if (!requiresStudentCard(order, ticketTypes)) return code
+  if (card) return { ...code, ...card, ...paid }
+  if (!requiresStudentCard(order, ticketTypes)) return { ...code, ...paid }
   const exception = idCheckException(data)
-  if (exception) return { ...code, ...exception }
-  if (override) return { ...code, idVerification: 'admin_override', overrideReason: requireOverrideReason(data) }
+  if (exception) return { ...code, ...exception, ...paid }
+  if (override) return { ...code, idVerification: 'admin_override', overrideReason: requireOverrideReason(data), ...paid }
   throw new HttpsError('failed-precondition', '此訂單含限建中在學學生的票種：請掃描購票人的學生證，或選擇其他查驗方式')
 }
 

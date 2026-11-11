@@ -252,7 +252,8 @@ export function updateOrderDelivery(
   // studentId: the buyer's student card, its photo checked; skipQr: an admin
   // lets it stand in for a forgotten QR code; idCheck: { method, note },
   // another check of who collects (src/data/pickup.js); markPaid: an unpaid
-  // order is paid at the desk, allowed with both the QR code and the card;
+  // order is paid at the desk in the same step (any staff with both the QR
+  // code and the card, else admins);
   // ticketSerials: [{ stack, serials }], the paper tickets handed over
   // (src/utils/ticketSerials.js). The result has `ticketSerials` as recorded
   // and `serialDuplicates`, the ones that are on another order too

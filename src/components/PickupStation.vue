@@ -68,7 +68,6 @@
         @collect="collect()"
         @force="collect"
         @clear="clear"
-        @mark-paid="markPaid"
         @exception="setException"
         @undo="undoException"
         @stop-auto="stopAuto"
@@ -161,7 +160,7 @@ import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { SITE_URL } from 'src/config/app'
 import { accountStudentId, cleanStudentId } from 'src/data/schools'
 import { isTimeout, withTimeout } from 'src/utils/withTimeout'
-import { fetchCancelledOrder, fetchOrder, findStudentOrders, lookupOrders, updateOrderDelivery, updateOrderPayment, updateOrderSerials } from 'src/services/orderService'
+import { fetchCancelledOrder, fetchOrder, findStudentOrders, lookupOrders, updateOrderDelivery, updateOrderSerials } from 'src/services/orderService'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { useAuthStore } from 'src/stores/auth'
 import { amountText, cardMatches, pickupChecks } from 'src/utils/pickupChecks'
@@ -202,7 +201,7 @@ const props = defineProps({
 })
 // need({ orderId, name, qr, card } | null): what a paired phone should scan
 // collected(order): an order was just collected
-// updated(order): the order shown changed otherwise (marked paid)
+// updated(order): the order shown changed otherwise (its ticket numbers)
 const emit = defineEmits(['need', 'collected', 'updated'])
 
 const auth = useAuthStore()
@@ -780,11 +779,13 @@ async function collect(forceReason = '') {
     // the same student's next order takes the card from here
     if (state.cardOk) rememberCard(state.request.studentId)
     feedback('ok')
-    const paidHere = !forceReason && state.autoPay
+    // paid at the desk in the same step (an admin's 強制領票 too)
+    const paidHere = !!state.request.markPaid
     const numbers = recordedSerialsText(collected)
-    const how = `${forceReason
+    const way = forceReason
       ? '管理員強制領票'
-      : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : `${state.cardOk ? 'QR＋學生證' : 'QR Code'}${paidHere ? `・現場收款${state.money}` : ''}`}${numbers ? `・No. ${numbers}` : ''}`
+      : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : state.cardOk ? 'QR＋學生證' : 'QR Code'
+    const how = `${way}${paidHere ? `・現場收款${state.money}` : ''}${numbers ? `・No. ${numbers}` : ''}`
     recent.value = [{ id: order.id, name: order.customerName || order.id, at: Date.now(), time: clock(new Date()), how }, ...recent.value].slice(0, RECENT_LIMIT)
     if (props.fixed) {
       entry.order = collected
@@ -808,24 +809,6 @@ async function collect(forceReason = '') {
     if (error?.details?.delivered === true || /已領票/.test(error.message || '')) {
       entry.order = { ...entry.order, ...(error.details || {}), delivered: true }
     }
-  } finally {
-    busy.value = false
-  }
-}
-
-async function markPaid() {
-  const entry = current.value
-  if (!entry || busy.value || !auth.isAdmin) return
-  busy.value = true
-  panelError.value = ''
-  try {
-    const patch = await updateOrderPayment(entry.order.id, true, !!entry.order.paid)
-    entry.order = { ...entry.order, ...patch }
-    emit('updated', entry.order)
-    feedback('ok')
-  } catch (error) {
-    console.error('Mark paid failed', error)
-    panelError.value = error.message || '標記付款失敗，請再試一次'
   } finally {
     busy.value = false
   }

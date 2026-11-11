@@ -162,6 +162,7 @@
         <ul class="dialog-skips">
           <li v-for="row in skipped" :key="row.key"><TriangleAlert :size="14" aria-hidden="true" /> {{ row.title }}：{{ row.text }}</li>
         </ul>
+        <p v-if="checks.autoPay" class="dialog-note">尚未付款：請先收款{{ checks.money }}，領票時會一併標記已付款。</p>
         <label class="dialog-field">
           原因（必填，記在訂單）
           <input v-model.trim="forceReason" maxlength="500" placeholder="例如：核對身分證與訂單 Email" required>
@@ -211,10 +212,10 @@ const props = defineProps({
   serialError: { type: String, default: '' },
   serialWarning: { type: String, default: '' }
 })
-// collect | clear | mark-paid | exception({ key: 'qr' | 'id', value }) |
+// collect | clear | exception({ key: 'qr' | 'id', value }) |
 // undo(key) | force(reason) | stop-auto (back to the button) |
 // serials({ stack, name, serials }) | serial-editing(boolean)
-const emit = defineEmits(['collect', 'clear', 'mark-paid', 'exception', 'undo', 'force', 'stop-auto', 'serials', 'serial-editing'])
+const emit = defineEmits(['collect', 'clear', 'exception', 'undo', 'force', 'stop-auto', 'serials', 'serial-editing'])
 
 const serialBox = ref(null)
 
@@ -235,7 +236,8 @@ const studentIdText = computed(() => {
 })
 const itemsText = computed(() => (props.order.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、'))
 const skipped = computed(() => unfinishedRows(props.checks))
-const canForce = computed(() => props.isAdmin && !props.order.delivered && skipped.value.length > 0 && !props.checks.unpaid)
+// an unpaid order is paid in the same step (checks.autoPay: admins)
+const canForce = computed(() => props.isAdmin && !props.order.delivered && skipped.value.length > 0)
 const idReady = computed(() => !!idMethod.value && (idMethod.value !== 'other' || !!idNote.value))
 const counting = computed(() => props.autoMs > 0 && !props.busy && !props.order.delivered)
 
@@ -254,10 +256,6 @@ function toDate(value) {
 }
 
 function openAction(kind) {
-  if (kind === 'paid') {
-    emit('mark-paid')
-    return
-  }
   if (kind === 'qr') qrReason.value = ''
   if (kind === 'id') {
     idMethod.value = ''
