@@ -4,7 +4,8 @@
       <div class="buyer-text">
         <p class="buyer-name">{{ order.customerName || '（未填姓名）' }}</p>
         <p class="buyer-meta">
-          <span v-if="buyerType">{{ buyerType }}・</span>{{ itemsText }}
+          <span v-if="buyerType">{{ buyerType }}・</span>
+          <span v-if="studentIdText">{{ studentIdText }}・</span>{{ itemsText }}
           <span class="mono">・{{ order.id }}</span>
         </p>
       </div>
@@ -179,6 +180,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { Banknote, Check, ChevronRight, Eye, ScanLine, ShieldAlert, TriangleAlert, X } from 'lucide-vue-next'
 import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { ID_CHECK_METHODS, ID_NOTE_MAX } from 'src/data/pickup'
+import { HOME_SCHOOL, accountStudent } from 'src/data/schools'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { unfinishedRows } from 'src/utils/pickupChecks'
 
@@ -225,6 +227,12 @@ const idNote = ref('')
 const forceReason = ref('')
 
 const buyerType = computed(() => getBuyerTypeLabel(props.order))
+// the 學號 in a 建中 or 友校 school account's email, with the 友校's name
+const studentIdText = computed(() => {
+  const student = accountStudent(props.order.customerEmail)
+  if (!student) return ''
+  return `${student.school === HOME_SCHOOL ? '' : `${student.school} `}學號 ${student.studentId}`
+})
 const itemsText = computed(() => (props.order.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、'))
 const skipped = computed(() => unfinishedRows(props.checks))
 const canForce = computed(() => props.isAdmin && !props.order.delivered && skipped.value.length > 0 && !props.checks.unpaid)
