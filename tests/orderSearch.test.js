@@ -52,6 +52,28 @@ test('numeric terms can match class and seat without matching separate phone seg
   assert.equal(createOrderMatcher('王小明 912-345')(order), true)
 })
 
+test('finds an order by the number of a paper ticket handed over for it', () => {
+  const collected = {
+    ...order,
+    ticketSerials: [
+      { stack: '二售票', name: '二售票', serials: ['0124', '0125'] },
+      { stack: 'early', name: '早鳥票', serials: ['A-0031'] }
+    ]
+  }
+  for (const search of ['0124', '0125', '０１２５', 'a-0031', 'A-0031', '王小明 0124']) {
+    assert.equal(createOrderMatcher(search)(collected), true, search)
+  }
+  // numbers of other tickets, and two numbers run together
+  for (const search of ['0126', '01240125', '0124 0199']) {
+    assert.equal(createOrderMatcher(search)(collected), false, search)
+  }
+  assert.equal(createOrderMatcher('0124')(order), false)
+  // the stack's name is found as a ticket name, not through the numbers
+  assert.equal(createOrderMatcher('早鳥票')(collected), false)
+  assert.equal(createOrderMatcher('0124')({ ticketSerials: 'legacy' }), false)
+  assert.equal(createOrderMatcher('0124')({ ticketSerials: [null, { stack: 'x', serials: [] }] }), false)
+})
+
 test('handles missing legacy fields and numeric values; blank search matches all', () => {
   assert.equal(createOrderMatcher('missing')({}), false)
   assert.equal(createOrderMatcher('missing')({ items: [null, {}] }), false)

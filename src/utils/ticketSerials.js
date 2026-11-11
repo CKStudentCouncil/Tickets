@@ -112,6 +112,17 @@ export function plannedSerials(order, next = {}, overrides = {}) {
   })
 }
 
+// the rows of an order already collected: what is recorded for each of its
+// stacks, [] where nothing is
+export function savedSerialRows(order) {
+  const groups = recordedSerials(order)
+  return orderStacks(order).map((entry) => ({
+    ...entry,
+    serials: groups.find((group) => group.stack === entry.stack)?.serials || [],
+    source: 'saved'
+  }))
+}
+
 // what updateOrderDelivery / updateOrderSerials take: [{ stack, serials }]
 export const serialsRequest = (rows) => rows.filter((row) => row.serials.length).map(({ stack, serials }) => ({ stack, serials }))
 

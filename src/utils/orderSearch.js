@@ -1,3 +1,5 @@
+import { recordedSerials } from './ticketSerials.js'
+
 function normalizeText(value) {
   return String(value ?? '').normalize('NFKC').toLowerCase().trim()
 }
@@ -18,7 +20,9 @@ export function createOrderMatcher(searchText) {
       order?.id, order?.customerName, order?.customerEmail,
       order?.school, order?.class, order?.number, order?.office,
       order?.deliveryUpdatedByName, order?.paymentUpdatedByName,
-      ...(Array.isArray(order?.items) ? order.items.map((item) => item?.name) : [])
+      ...(Array.isArray(order?.items) ? order.items.map((item) => item?.name) : []),
+      // 紙本票號: the paper tickets handed over, each number on its own
+      ...recordedSerials(order).flatMap((group) => group.serials)
     ].map(normalizeText)
     const phoneText = normalizeText(order?.customerPhone)
     const phone = phoneSearch(phoneText)

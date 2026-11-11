@@ -62,7 +62,7 @@
         id="admin-search"
         v-model="customerSearchInput"
         type="search"
-        placeholder="姓名、電話、Email、訂單編號或其他資訊"
+        placeholder="姓名、電話、Email、訂單編號、票號或其他資訊"
         aria-describedby="admin-search-help"
       >
       <button v-if="customerSearchInput" type="button" class="btn-outline" @click="customerSearchInput = ''">清除搜尋</button>
@@ -436,6 +436,7 @@
         <p><strong>購買時間：</strong><span class="num">{{ formatDate(order.createdAt) }}</span></p>
         <p><strong>最後領票更新者：</strong>{{ order.deliveryUpdatedByName || '—' }}</p>
         <p><strong>最後領票更新時間：</strong>{{ order.deliveryUpdatedAt ? formatDate(order.deliveryUpdatedAt) : '—' }}</p>
+        <p><strong>紙本票號：</strong><span class="mono">{{ recordedSerialsText(order) || '—' }}</span></p>
         <p v-if="order.notices"><strong>已寄通知：</strong>{{ noticeText(order) }}</p>
         <div
           v-if="order.customerName || order.customerEmail || order.streetSale"
@@ -703,6 +704,7 @@ import {
 } from 'src/utils/notificationFilters'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
+import { recordedSerialsText } from 'src/utils/ticketSerials'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { STREET_SCHOOL } from 'src/data/schools'

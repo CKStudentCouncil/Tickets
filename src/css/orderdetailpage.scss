@@ -412,6 +412,12 @@
   margin-top: 4px;
 }
 
+/* 紙本票號 (TicketSerialBox.vue) */
+.status-serials {
+  align-self: stretch;
+  margin-top: 8px;
+}
+
 .summary-card + .status-grid,
 .qr-check + .status-grid,
 .check-meta + .status-grid {
