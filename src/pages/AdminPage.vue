@@ -87,20 +87,14 @@
       class="tabs"
     >
       <button
+        v-for="tab in orderTabs"
+        :key="tab.id"
         type="button"
-        :class="{ active: activeTab === 'all' }"
-        :aria-pressed="activeTab === 'all'"
-        @click="setActiveTab('all')"
+        :class="{ active: activeTab === tab.id }"
+        :aria-pressed="activeTab === tab.id"
+        @click="setActiveTab(tab.id)"
       >
-        全部訂單
-      </button>
-      <button
-        type="button"
-        :class="{ active: activeTab === 'delivered' }"
-        :aria-pressed="activeTab === 'delivered'"
-        @click="setActiveTab('delivered')"
-      >
-        已領票
+        {{ tab.label }}
       </button>
     </div>
     <div class="panel" style="border-top: none; margin-top: 3.0rem; padding-top: 1.0rem;">
@@ -344,7 +338,7 @@
     </div>
 
     <div
-      v-if="canManageOrders && activeTab === 'delivered' && Object.keys(deliveryStats).length > 0"
+      v-if="canManageOrders && deliveredOnly && Object.keys(deliveryStats).length > 0"
       class="panel"
     >
       <h2>本頁領票人員統計</h2>
@@ -385,7 +379,7 @@
       v-if="canManageOrders"
       class="orders-section"
     >
-      <h2>{{ activeTab === 'delivered' ? '已領票訂單' : '所有訂單' }}</h2>
+      <h2>{{ currentTab.heading }}</h2>
       <p v-if="loading" role="status">{{ isSearching ? '正在搜尋所有訂單…' : `載入第 ${pageNumber} 頁中…` }}</p>
       <p v-if="loadError" role="alert">{{ loadError }} <button type="button" class="btn" @click="fetchOrders()">重試</button></p>
       <p v-else-if="fromCache" role="status">目前顯示快取資料，連線恢復後會更新。</p>
@@ -783,6 +777,9 @@ const {
   pageNumber, hasNext, nextPage, previousPage, refreshSummary,
   pendingPaymentIds, exporting,
   activeTab,
+  orderTabs,
+  currentTab,
+  deliveredOnly,
   selectedSchool,
   customerSearchInput,
   searchQuery,

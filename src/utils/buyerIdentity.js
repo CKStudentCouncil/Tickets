@@ -5,6 +5,15 @@
 import { BUYER_TYPES, BUYER_TYPE_LABELS, ELIGIBLE_IDENTITIES } from '../data/ticketTypes.js'
 import { HOME_SCHOOL, accountSchoolOf, isSchoolAccount } from '../data/schools.js'
 
+// why a buyer signed the 學生身分切結書 (order.studentDeclaration.reason),
+// as StudentDeclarationDialog.vue offers them
+export const STUDENT_DECLARATION_REASONS = {
+  school_no_edu: '學校未提供 .edu.tw 電子信箱',
+  email_disabled: '信箱尚未開通或無法正常收信',
+  freshman: '應屆錄取生/轉學生尚無校園信箱',
+  other: '其他原因'
+}
+
 // 學生（切結）: no school account; signed the 學生身分切結書 instead
 export function getBuyerTypeLabel(order) {
   const label = BUYER_TYPE_LABELS[order?.buyerType] || ''

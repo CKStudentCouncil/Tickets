@@ -202,12 +202,15 @@ export async function fetchOrderSummary(filters = {}) {
     )
     return snapshot.data()
   }
-  const [booked, collected, delivered] = await Promise.all([
-    aggregate(), aggregate({ paid: true }), aggregate({ delivered: true })
-  ])
+  // A filter that already fixes paid / delivered answers its own part: the
+  // extra condition would replace it, not narrow it (paid: false + paid: true).
+  const none = { orderCount: 0, amount: 0 }
+  const part = (field) => typeof filters[field] === 'boolean' ? null : aggregate({ [field]: true })
+  const [booked, paid, delivered] = await Promise.all([aggregate(), part('paid'), part('delivered')])
+  const fixed = (field, result) => result || (filters[field] ? booked : none)
   return {
     orderCount: booked.orderCount, bookedAmount: booked.amount,
-    paidAmount: collected.amount, deliveredOrderCount: delivered.orderCount
+    paidAmount: fixed('paid', paid).amount, deliveredOrderCount: fixed('delivered', delivered).orderCount
   }
 }
 

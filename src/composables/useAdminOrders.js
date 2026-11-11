@@ -1,8 +1,9 @@
 import { ref, computed, watch, onScopeDispose } from 'vue'
 import { SCHOOLS, STREET_SCHOOL } from 'src/data/schools'
 import { formatDateTime } from 'src/utils/datetime'
-import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
+import { getBuyerTypeLabel, STUDENT_DECLARATION_REASONS } from 'src/utils/buyerIdentity'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
+import { EMAIL_STATUS } from 'src/utils/orderBackup'
 import {
   fetchAllOrders,
   fetchOrderSearchPage,
@@ -75,6 +76,7 @@ function buildOrderRows(exportOrders) {
   const merges = []
 
   exportOrders.forEach((order) => {
+    const declaration = order.studentDeclared === true ? order.studentDeclaration || {} : {}
     const orderColumns = {
       訂單ID: order.id,
       建立時間: formatDateTime(order.createdAt),
@@ -82,18 +84,27 @@ function buildOrderRows(exportOrders) {
       領票狀態: order.delivered ? '已領票' : '未領票',
       付款狀態: order.paid ? '已付款' : '未付款',
       領票更新時間: formatDateTime(order.deliveryUpdatedAt),
+      領票更新者: order.deliveryUpdatedByName || '',
       付款更新時間: formatDateTime(order.paymentUpdatedAt),
-      更新者: order.deliveryUpdatedByName || '',
+      付款更新者: order.paymentUpdatedByName || '',
       // the paper tickets handed over (src/utils/ticketSerials.js)
       票號: recordedSerialsText(order),
       客戶姓名: order.customerName || '',
       電話: order.customerPhone || '',
       Email: order.customerEmail || '',
+      確認信: EMAIL_STATUS[order.emailStatus] || order.emailStatus || '',
       購票身分: getBuyerTypeLabel(order),
       學校: order.school || '',
       班級: order.class || '',
       座號: order.number || '',
-      辦公室: order.office || ''
+      辦公室: order.office || '',
+      // 路宣: sold in cash by a promoter (functions/lib/streetSales.js)
+      路宣推廣人: order.streetSale ? order.promoterName || '' : '',
+      // 學生身分切結書 (functions/lib/orderValidation.js)
+      切結書姓名: declaration.name || '',
+      切結書學校: declaration.school || '',
+      切結書學號: declaration.studentId || '',
+      切結原因: STUDENT_DECLARATION_REASONS[declaration.reason] || declaration.reason || ''
     }
     const blankOrderColumns = Object.fromEntries(Object.keys(orderColumns).map((key) => [key, '']))
     const items = order.items || []
@@ -161,6 +172,15 @@ function buildSchoolSheets(exportOrders) {
   })
 }
 
+// The order list tabs. The last two find orders whose payment and pickup
+// disagree: paid but not collected yet, or handed over but never marked paid.
+export const ORDER_TABS = [
+  { id: 'all', label: '全部訂單', heading: '所有訂單', filters: {} },
+  { id: 'delivered', label: '已領票', heading: '已領票訂單', filters: { delivered: true } },
+  { id: 'paidNotDelivered', label: '已付款未領票', heading: '已付款、未領票的訂單', filters: { paid: true, delivered: false } },
+  { id: 'deliveredNotPaid', label: '已領票未付款', heading: '已領票、未付款的訂單', filters: { delivered: true, paid: false } }
+]
+
 export function useAdminOrders({ showToast }) {
   const orders = ref([])
   const loading = ref(true)
@@ -191,11 +211,14 @@ export function useAdminOrders({ showToast }) {
   let searchTimer
   let searchController = null
 
+  const currentTab = computed(() => ORDER_TABS.find((tab) => tab.id === activeTab.value) || ORDER_TABS[0])
   const filters = computed(() => ({
     school: selectedSchool.value,
     emailStatus: emailFilter.value,
-    ...(activeTab.value === 'delivered' ? { delivered: true } : {})
+    ...currentTab.value.filters
   }))
+  // the tabs that list only collected orders, with 領票人員統計
+  const deliveredOnly = computed(() => currentTab.value.filters.delivered === true)
 
   watch(customerSearchInput, (val) => {
     clearTimeout(searchTimer)
@@ -376,6 +399,7 @@ export function useAdminOrders({ showToast }) {
     // Freeze filters before awaiting imports/reads. The export and dashboard
     // summary cover these filters; the search keyword only narrows the list.
     const exportFilters = { ...filters.value }
+    const exportTab = currentTab.value
     const onlyDelivered = exportFilters.delivered === true
     try {
       const [exportOrders, excelModule, saverModule] = await Promise.all([
@@ -397,7 +421,7 @@ export function useAdminOrders({ showToast }) {
           summaryRows.push({ 項目名稱: updater, 總數量: `${count} 筆訂單`, 訂單金額: totalAmount })
         })
       }
-      const sheetPrefix = onlyDelivered ? '已領票' : '全部'
+      const sheetPrefix = exportTab.id === 'all' ? '全部' : exportTab.label
       const { rows, merges } = buildOrderRows(exportOrders)
       const workbook = new ExcelJS.Workbook()
       appendJsonWorksheet(workbook, `${sheetPrefix}票券統計`, summaryRows)
@@ -407,7 +431,7 @@ export function useAdminOrders({ showToast }) {
       })
       const schoolPrefix = exportFilters.school !== 'all' ? `${exportFilters.school}_` : ''
       const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date())
-      const filename = `${schoolPrefix}${onlyDelivered ? '已領票' : ''}訂單統計_${date}.xlsx`
+      const filename = `${schoolPrefix}${exportTab.id === 'all' ? '' : exportTab.label}訂單統計_${date}.xlsx`
       const excelBuffer = await workbook.xlsx.writeBuffer()
       saveAs(new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename)
       showToast('Excel 已匯出')
@@ -422,6 +446,7 @@ export function useAdminOrders({ showToast }) {
   return {
     // 路宣 sales sit under STREET_SCHOOL, for the list filter and notices alike
     schools: [...SCHOOLS, STREET_SCHOOL], orders, loading, loadError, fromCache, activeTab,
+    orderTabs: ORDER_TABS, currentTab, deliveredOnly,
     selectedSchool, customerSearchInput, searchQuery: debouncedCustomerSearch,
     isSearching, emailFilter, patchOrder, currentOrders,
     currentStats, summary, summaryError, summaryLoading, summaryUpdatedAt, pageNumber, hasNext,
