@@ -108,7 +108,7 @@
 <script setup>
 import { computed, defineComponent, h, markRaw, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Camera, CircleQuestionMark, Laptop, MousePointerClick, ScanLine, TriangleAlert } from 'lucide-vue-next'
+import { Camera, CircleQuestionMark, Laptop, MousePointerClick, ScanLine, Ticket, TriangleAlert } from 'lucide-vue-next'
 import GuideDialog from 'src/components/GuideDialog.vue'
 import PickupStation from 'src/components/PickupStation.vue'
 import StudentCardScanner from 'src/components/StudentCardScanner.vue'
@@ -146,8 +146,19 @@ const GUIDE_STEPS = [
     ]
   },
   {
+    icon: markRaw(Ticket),
+    title: '3. 照畫面上的號碼交付紙本票',
+    lines: [
+      '畫面會用大字顯示這位要拿的票號（例如 No. 0124–0125），是這一疊上一張的下一號。和手上最上面那張一樣，就直接交付，不用按任何東西。',
+      '不一樣（票疊亂掉、換新的一疊）：點號碼，改成手上那張的號碼；電腦可以直接打數字再按 Enter。之後會從這個號碼接著排。',
+      '第一次用還沒有號碼：在票號那一格輸入交付的號碼。領票前或「已領票」畫面上都可以填、可以改。',
+      '每個票種各自一疊、各排各的號碼（名稱有「二售票」的票種共用一疊）。',
+      '票號不一定要記：來不及就空著，照樣可以領票。'
+    ]
+  },
+  {
     icon: markRaw(TriangleAlert),
-    title: '3. 出狀況時',
+    title: '4. 出狀況時',
     lines: [
       '紅色＝不能領：QR Code 不符、尚未付款、已經領過。黃色＝用例外方式完成。',
       '沒帶學生證：按那一列的「沒帶學生證？」，選酷課雲或其他證件。',
@@ -218,7 +229,7 @@ watch(mode, (next) => {
   }
 })
 
-const GUIDE_SEEN_KEY = 'cksc.scanGuideSeen3'
+const GUIDE_SEEN_KEY = 'cksc.scanGuideSeen4'
 const CAMERA_KEY = 'cksc.scanCamera'
 
 function savedCamera() {

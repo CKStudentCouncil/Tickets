@@ -5,6 +5,7 @@
 // links to their invoices in Drive) and the 學弟賣票 list and registrations.
 // Pure, so tests/orderBackup.test.js runs it with node.
 import { formatDateTime } from './datetime.js'
+import { recordedSerialsText } from './ticketSerials.js'
 import { SCALE_SECTIONS } from '../data/surveyQuestions.js'
 import { INVOICE_DRIVE_OWNER, REIMBURSEMENT_STATUS_LABELS, UNCATEGORIZED } from '../data/reimbursements.js'
 
@@ -161,6 +162,7 @@ export function buildOrderBackup(orders, {
       { header: '領票狀態', key: 'delivered', width: 10 },
       { header: '領票更新時間', key: 'deliveryUpdatedAt', width: 22 },
       { header: '領票更新者', key: 'deliveryUpdatedByName', width: 14 },
+      { header: '票號', key: 'ticketSerials', width: 24 },
       { header: '確認信', key: 'emailStatus', width: 16 },
       { header: '購買帳號 UID', key: 'userId', width: 30 }
     ],
@@ -183,6 +185,8 @@ export function buildOrderBackup(orders, {
       delivered: order.delivered ? '已領票' : '未領票',
       deliveryUpdatedAt: formatDateTime(order.deliveryUpdatedAt),
       deliveryUpdatedByName: order.deliveryUpdatedByName || '',
+      // the paper tickets handed over
+      ticketSerials: recordedSerialsText(order),
       emailStatus: EMAIL_STATUS[order.emailStatus] || order.emailStatus || '',
       userId: order.userId || ''
     }))

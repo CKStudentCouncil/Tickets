@@ -201,6 +201,21 @@
               標記未領票
             </button>
             <p v-if="!order.delivered && markDeliveredBlock" class="status-note">{{ markDeliveredBlock }}</p>
+            <!-- the paper tickets handed over; staff who collected it, and admins, may correct them -->
+            <TicketSerialBox
+              v-if="order.delivered && serialRows.length"
+              class="status-serials"
+              title="紙本票號"
+              compact
+              saved
+              :rows="serialRows"
+              :editable="canEditSerials"
+              :busy="savingSerials"
+              :error="serialError"
+              :warning="serialWarning"
+              empty-hint="還沒記錄；輸入交付的票號"
+              @change="saveSerials"
+            />
           </section>
 
           <section class="status-box" :class="order.paid || order.complimentary ? 'good' : 'pending'" aria-labelledby="payment-title">
@@ -416,10 +431,11 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EVENT_DATE_LONG, EVENT_VENUE } from 'src/config/app'
 import { guestSourceText } from 'src/data/guests'
-import { deleteOrder, fetchCancelledOrder, fetchOrder, updateOrderDelivery, updateOrderPayment } from 'src/services/orderService'
+import { deleteOrder, fetchCancelledOrder, fetchOrder, updateOrderDelivery, updateOrderPayment, updateOrderSerials } from 'src/services/orderService'
 import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useToastStore } from 'src/stores/toast'
@@ -429,6 +445,7 @@ import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { escapeHtml } from 'src/utils/text'
 import { downloadElementAsPdf } from 'src/utils/pdf'
 import { renderOrderQr } from 'src/utils/qrcode'
+import { duplicatesText, orderStacks, recordedSerials, savedSerialRows } from 'src/utils/ticketSerials'
 
 // Styles for the plain receipt used by both the print window and the PDF,
 // all scoped to .receipt-doc
@@ -633,6 +650,47 @@ function askDelivery(delivered) {
 }
 
 const noticeCounts = computed(() => noticeCountsOf(order.value))
+
+// 紙本票號 (src/utils/ticketSerials.js): the numbers of the paper tickets
+// handed over, by stack. Door staff correct the orders they collected
+// themselves, admins any (updateOrderSerials)
+const serialRows = computed(() => (order.value ? savedSerialRows(order.value) : []))
+const canEditSerials = computed(() => {
+  const current = order.value
+  return !!current && isAdminView.value && (auth.isAdmin || (!!current.deliveryUpdatedByUid && current.deliveryUpdatedByUid === auth.user?.uid))
+})
+const savingSerials = ref(false)
+const serialError = ref('')
+const serialWarning = ref('')
+async function saveSerials({ stack, serials }) {
+  const current = order.value
+  if (!current || savingSerials.value || !canEditSerials.value) return
+  savingSerials.value = true
+  serialError.value = ''
+  const id = current.id
+  const before = recordedSerials(current)
+  const wanted = orderStacks(current)
+    .map((entry) => ({ stack: entry.stack, serials: entry.stack === stack ? serials : before.find((group) => group.stack === entry.stack)?.serials || [] }))
+    .filter((group) => group.serials.length)
+  const apply = (ticketSerials) => {
+    const { ticketSerials: _old, ...rest } = order.value
+    order.value = ticketSerials.length ? { ...rest, ticketSerials } : rest
+  }
+  try {
+    const result = await updateOrderSerials(id, wanted, before)
+    if (orderId.value !== id) return
+    apply(result.ticketSerials || [])
+    serialWarning.value = duplicatesText(result.serialDuplicates || [])
+    toast.show(serials.length ? '已更新票號' : '已清除票號')
+  } catch (error) {
+    console.error(error)
+    if (orderId.value !== id) return
+    serialError.value = error.message || '票號沒有存到，請再試一次'
+    if (Array.isArray(error?.details?.ticketSerials)) apply(error.details.ticketSerials)
+  } finally {
+    if (orderId.value === id) savingSerials.value = false
+  }
+}
 
 // 刪除訂單, as on the admin list: only unpaid orders, 公關票 and 路宣 (a
 // paid order is cancelled instead, keeping its refund; firestore.rules)
@@ -1045,6 +1103,9 @@ watch(orderId, () => {
   statusError.value = ''
   deliveryDialog.open = false
   changingStatus.value = false
+  savingSerials.value = false
+  serialError.value = ''
+  serialWarning.value = ''
   loadOrder()
 }, { immediate: true })
 </script>

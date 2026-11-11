@@ -69,7 +69,9 @@ await db.doc('settings/ticketTypes').set({
     { id: 'early', name: '早鳥票', price: 500, eligibleBuyerIdentity: 'campus_students' },
     { id: 'first', name: '一售票', price: 600, eligibleBuyerIdentity: 'campus_students' },
     { id: 'priority', name: '學生優先票', price: 650, eligibleBuyerIdentity: 'all' },
-    { id: 'general', name: '一般票', price: 700, eligibleBuyerIdentity: 'all' }
+    { id: 'general', name: '一般票', price: 700, eligibleBuyerIdentity: 'all' },
+    { id: 'second', name: '一般二售票', price: 800, eligibleBuyerIdentity: 'all' },
+    { id: 'second-friend', name: '友校二售票', price: 750, eligibleBuyerIdentity: 'all' }
   ]
 })
 
@@ -86,7 +88,9 @@ const ORDERS = [
   ['CKS20261107TESTAF', `早鳥票，別人的學號 ${otherId}：掃你的學生證會顯示不符`, campus(otherId, '另一位學生'), [item('early', '早鳥票', 500)]],
   ['CKS20261107TESTAG', '早鳥票，尚未付款：掃 QR + 學生證就自動標記付款並領票（記得收款）', campus(studentId, '測試學生'), [item('early', '早鳥票', 500)], { paid: false }],
   ['CKS20261107TESTAH', '一般票，已經領過：顯示「已領票」', { customerName: '已領過的人', customerEmail: 'done@example.com', school: '', buyerType: 'general' }, [item('general', '一般票', 700)], { delivered: true }],
-  ['CKS20261107TESTAJ', '公關票（免付款）：只掃 QR', { customerName: '貴賓', customerEmail: 'vip@example.com', school: '', buyerType: 'general', complimentary: true }, [item('general', '一般票', 0)], { paid: false }]
+  ['CKS20261107TESTAJ', '公關票（免付款）：只掃 QR', { customerName: '貴賓', customerEmail: 'vip@example.com', school: '', buyerType: 'general', complimentary: true }, [item('general', '一般票', 0)], { paid: false }],
+  ['CKS20261107TESTAK', '一般二售票 × 3：票號連號三張', { customerName: '買三張的人', customerEmail: 'three@example.com', school: '', buyerType: 'general' }, [item('second', '一般二售票', 800, { quantity: 3 })]],
+  ['CKS20261107TESTAL', '友校二售票 × 1 + 一般票 × 2：兩疊各排各的票號（二售票共用一疊）', { customerName: '買兩種票的人', customerEmail: 'two@example.com', school: '', buyerType: 'general' }, [item('second-friend', '友校二售票', 750), item('general', '一般票', 700, { quantity: 2 })]]
 ]
 
 for (const [index, [id, , buyer, items, extra = {}]] of ORDERS.entries()) {
@@ -95,7 +99,7 @@ for (const [index, [id, , buyer, items, extra = {}]] of ORDERS.entries()) {
     ticketCode: `test-code-${index + 1}`,
     paid: true,
     delivered: false,
-    finalTotal: items.reduce((sum, entry) => sum + entry.price, 0),
+    finalTotal: items.reduce((sum, entry) => sum + entry.price * entry.quantity, 0),
     createdAt: Timestamp.now(),
     ...buyer,
     items,
@@ -114,6 +118,8 @@ console.log(`
    用手機拍下來（或開在另一個螢幕），再拿到電腦鏡頭前掃。
 3. 到 /admin/scan：先掃 QR Code 或先掃你的學生證（學號 ${studentId}）都可以，
    掃到一樣會打勾、繼續等另一樣；兩樣都相符會自動領票，其他全部打勾後按一下領票（或按 Enter）。
+4. 紙本票號：第一次領某個票種時在票號那一格輸入號碼（例如 0124），之後同一疊會自動接著排；
+   號碼不對就點號碼改（電腦可直接打數字再按 Enter）。名稱有「二售票」的票種共用一疊。
 
 測試訂單：
 ${ORDERS.map(([id, note]) => `  ${id}  ${note}`).join('\n')}

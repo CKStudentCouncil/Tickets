@@ -7,7 +7,7 @@
           <span class="live-badge" :class="{ off: !connected }"><i />{{ connected ? (phone ? '手機已連線' : '等待手機配對') : '未連線' }}</span>
         </div>
         <h1>電腦領票</h1>
-        <p class="lead">手機只負責掃，這台電腦核對與領票：手機掃到的 QR Code 和學生證會打勾在下面的清單；兩樣都相符會自動領票，其他情況全部打勾後按一下領票（或按 Enter）</p>
+        <p class="lead">手機只負責掃，這台電腦核對與領票：手機掃到的 QR Code 和學生證會打勾在下面的清單；兩樣都相符會自動領票，其他情況全部打勾後按一下領票（或按 Enter）。畫面會顯示要交付的紙本票號；和手上的票不一樣時，直接打數字再按 Enter 就能改</p>
       </header>
 
       <div class="desk-grid">

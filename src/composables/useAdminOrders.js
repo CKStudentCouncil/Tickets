@@ -2,6 +2,7 @@ import { ref, computed, watch, onScopeDispose } from 'vue'
 import { SCHOOLS, STREET_SCHOOL } from 'src/data/schools'
 import { formatDateTime } from 'src/utils/datetime'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
+import { recordedSerialsText } from 'src/utils/ticketSerials'
 import {
   fetchAllOrders,
   fetchOrderSearchPage,
@@ -83,6 +84,8 @@ function buildOrderRows(exportOrders) {
       領票更新時間: formatDateTime(order.deliveryUpdatedAt),
       付款更新時間: formatDateTime(order.paymentUpdatedAt),
       更新者: order.deliveryUpdatedByName || '',
+      // the paper tickets handed over (src/utils/ticketSerials.js)
+      票號: recordedSerialsText(order),
       客戶姓名: order.customerName || '',
       電話: order.customerPhone || '',
       Email: order.customerEmail || '',

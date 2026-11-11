@@ -238,13 +238,16 @@ export function updateOrderDelivery(
   delivered,
   {
     ticketCode = '', expectedDelivered, overrideReason = '', studentId = '', studentCardChecked = false,
-    skipQr = false, idCheck = null, markPaid = false
+    skipQr = false, idCheck = null, markPaid = false, ticketSerials = null
   } = {}
 ) {
   // studentId: the buyer's student card, its photo checked; skipQr: an admin
   // lets it stand in for a forgotten QR code; idCheck: { method, note },
   // another check of who collects (src/data/pickup.js); markPaid: an unpaid
-  // order is paid at the desk, allowed with both the QR code and the card
+  // order is paid at the desk, allowed with both the QR code and the card;
+  // ticketSerials: [{ stack, serials }], the paper tickets handed over
+  // (src/utils/ticketSerials.js). The result has `ticketSerials` as recorded
+  // and `serialDuplicates`, the ones that are on another order too
   return statusCall(deliveryCallable, {
     orderId,
     delivered,
@@ -254,8 +257,25 @@ export function updateOrderDelivery(
     ...(studentId ? { studentId, studentCardChecked } : {}),
     ...(skipQr ? { skipQr: true } : {}),
     ...(idCheck ? { idCheck } : {}),
-    ...(markPaid ? { markPaid: true } : {})
+    ...(markPaid ? { markPaid: true } : {}),
+    ...(ticketSerials?.length ? { ticketSerials } : {})
   })
+}
+
+const serialsCallable = httpsCallable(functions, 'updateOrderSerials')
+
+// 改票號: the paper tickets' numbers of an order already collected, as
+// [{ stack, serials }] ([] records none); `expected`: the ones shown, as
+// recordedSerials(order). Returns { ticketSerials, serialDuplicates }; when
+// someone changed them meanwhile, the error's details.ticketSerials has
+// what is recorded now
+export async function updateOrderSerials(orderId, ticketSerials, expected = []) {
+  const { data } = await serialsCallable({
+    orderId,
+    ticketSerials,
+    expectedSerials: expected.map(({ stack, serials }) => ({ stack, serials }))
+  })
+  return data
 }
 
 const studentOrdersCallable = httpsCallable(functions, 'findStudentOrders')

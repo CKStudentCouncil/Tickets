@@ -52,6 +52,21 @@
       </li>
     </ol>
 
+    <!-- the paper tickets to hand over (not yet collected) or handed over -->
+    <TicketSerialBox
+      v-if="serialRows.length"
+      ref="serialBox"
+      :rows="serialRows"
+      :title="order.delivered ? '紙本票號' : '交付紙本票'"
+      :saved="order.delivered"
+      :editable="serialEditable"
+      :busy="serialBusy || busy"
+      :error="serialError"
+      :warning="serialWarning"
+      @change="$emit('serials', $event)"
+      @editing="$emit('serial-editing', $event)"
+    />
+
     <button
       v-if="!order.delivered"
       type="button"
@@ -162,6 +177,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { Banknote, Check, ChevronRight, Eye, ScanLine, ShieldAlert, TriangleAlert, X } from 'lucide-vue-next'
+import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { ID_CHECK_METHODS, ID_NOTE_MAX } from 'src/data/pickup'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { unfinishedRows } from 'src/utils/pickupChecks'
@@ -184,11 +200,21 @@ const props = defineProps({
   // a computer: Enter collects
   keyboard: { type: Boolean, default: false },
   // the station collects by itself this many ms from now (0: it does not)
-  autoMs: { type: Number, default: 0 }
+  autoMs: { type: Number, default: 0 },
+  // 紙本票號 (TicketSerialBox.vue): the numbers to hand over, by stack, or
+  // the ones recorded once the order is collected; [] shows nothing
+  serialRows: { type: Array, default: () => [] },
+  serialEditable: { type: Boolean, default: true },
+  serialBusy: { type: Boolean, default: false },
+  serialError: { type: String, default: '' },
+  serialWarning: { type: String, default: '' }
 })
 // collect | clear | mark-paid | exception({ key: 'qr' | 'id', value }) |
-// undo(key) | force(reason) | stop-auto (back to the button)
-const emit = defineEmits(['collect', 'clear', 'mark-paid', 'exception', 'undo', 'force', 'stop-auto'])
+// undo(key) | force(reason) | stop-auto (back to the button) |
+// serials({ stack, name, serials }) | serial-editing(boolean)
+const emit = defineEmits(['collect', 'clear', 'mark-paid', 'exception', 'undo', 'force', 'stop-auto', 'serials', 'serial-editing'])
+
+const serialBox = ref(null)
 
 const STATE_WORDS = { pay: '等待收款', wait: '等待中', look: '請目視確認', done: '完成', excepted: '以例外方式完成', bad: '有問題' }
 
@@ -259,7 +285,11 @@ watch(() => props.order.id, () => {
   dialogs.force = false
 })
 
-defineExpose({ dialogOpen: () => dialogs.qr || dialogs.id || dialogs.force })
+defineExpose({
+  dialogOpen: () => dialogs.qr || dialogs.id || dialogs.force,
+  // digits typed at a computer start a ticket number
+  typeSerial: (text) => serialBox.value?.type(text)
+})
 </script>
 
 <style scoped>
