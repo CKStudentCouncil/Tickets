@@ -241,7 +241,7 @@ function skip(row) {
 }
 
 function note(row) {
-  if (props.saved) return ''
+  if (props.saved || props.compact) return ''
   if (row.source === 'next') return '接著這疊的上一張；和手上的票不一樣就點號碼改'
   return row.source === 'typed' ? '已改成你輸入的號碼' : ''
 }

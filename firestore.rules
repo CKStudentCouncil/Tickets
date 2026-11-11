@@ -6,7 +6,10 @@ rules_version = '2';
 // written only by atomic staff callables. Admin clients retain deletion access.
 // orders/{id}/history/{eventId} records action, previousValue/value (bool),
 // actorUid/name, occurredAt (timestamp), and optional codeVerification /
-// overrideReason. Trusted functions append it atomically with status changes;
+// overrideReason, and the paper tickets' numbers (ticketSerials /
+// previousSerials; action 'serials' when they are corrected). The order's own
+// ticketSerials and serialKeys are written only by those callables too.
+// Trusted functions append it atomically with status changes;
 // clients cannot create, update or delete audit records. Staff may read retained
 // history after an order is deleted. Existing public content and staff flows
 // outside orders keep their established access rules.

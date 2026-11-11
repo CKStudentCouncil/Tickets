@@ -412,10 +412,9 @@
   margin-top: 4px;
 }
 
-/* 紙本票號 (TicketSerialBox.vue) */
+/* 紙本票號 (TicketSerialBox.vue), under 領票 and 付款 */
 .status-serials {
-  align-self: stretch;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .summary-card + .status-grid,

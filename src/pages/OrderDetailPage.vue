@@ -201,21 +201,6 @@
               標記未領票
             </button>
             <p v-if="!order.delivered && markDeliveredBlock" class="status-note">{{ markDeliveredBlock }}</p>
-            <!-- the paper tickets handed over; staff who collected it, and admins, may correct them -->
-            <TicketSerialBox
-              v-if="order.delivered && serialRows.length"
-              class="status-serials"
-              title="紙本票號"
-              compact
-              saved
-              :rows="serialRows"
-              :editable="canEditSerials"
-              :busy="savingSerials"
-              :error="serialError"
-              :warning="serialWarning"
-              empty-hint="還沒記錄；輸入交付的票號"
-              @change="saveSerials"
-            />
           </section>
 
           <section class="status-box" :class="order.paid || order.complimentary ? 'good' : 'pending'" aria-labelledby="payment-title">
@@ -235,6 +220,22 @@
             <p v-if="order.notices" class="status-note">已寄通知：繳費 {{ noticeCounts.payment }} 次・領票 {{ noticeCounts.pickup }} 次</p>
           </section>
         </div>
+
+        <!-- the paper tickets handed over; staff who collected it, and admins, may correct them -->
+        <TicketSerialBox
+          v-if="order.delivered && serialRows.length"
+          class="status-serials"
+          title="紙本票號"
+          compact
+          saved
+          :rows="serialRows"
+          :editable="canEditSerials"
+          :busy="savingSerials"
+          :error="serialError"
+          :warning="serialWarning"
+          empty-hint="還沒記錄；輸入交付的票號"
+          @change="saveSerials"
+        />
 
         <!-- 標記已領票 / 未領票: the server keeps the reason with the order -->
         <q-dialog v-model="deliveryDialog.open" aria-labelledby="delivery-title">
