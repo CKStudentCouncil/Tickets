@@ -8,8 +8,13 @@
 // choice staff make with a button (an "exception"), shown in yellow.
 //
 // The ticket's own QR code and the buyer's own student card both scanned
-// (`auto`): the station collects by itself, and an unpaid order is marked
-// paid in the same step (staff take the cash at the desk).
+// (`auto`): the station collects by itself.
+//
+// An unpaid order is paid at the desk with the same one button that
+// collects it (staff take the cash, the button says 收款 NT$…，領票), never
+// marked paid on its own: a buyer was otherwise left paid but not collected
+// when staff stopped after marking the payment. Any staff when the QR code
+// and the buyer's own card both match; otherwise only an admin.
 import { ID_CHECK_METHODS } from '../data/pickup.js'
 import { STUDENT_ACCOUNT_SCHOOLS, accountStudentId, cleanStudentId, studentAccountEmail } from '../data/schools.js'
 import { getIdCheck, requiresStudentCard } from './buyerIdentity.js'
@@ -57,18 +62,18 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
   // the order belongs to a 建中 or 友校 student account, so a student card can match it
   const cardPossible = !!accountStudentId(order.customerEmail)
   const unpaid = isUnpaid(order)
-  // paid at the desk: the QR code and the card prove it is the buyer
-  const autoPay = unpaid && !order.delivered && codeOk && cardOk
+  // paid at the desk as it is collected: the QR code and the card prove it
+  // is the buyer (any staff), or an admin takes it
+  const autoPay = unpaid && !order.delivered && ((codeOk && cardOk) || isAdmin)
   const money = amountText(order)
   if (unpaid && !order.delivered) {
     // collecting money here is part of the job, not a problem
     const pay = { key: 'paid', title: '付款', state: 'pay' }
-    if (autoPay) pay.text = `收款${money}；領票時會一併標記已付款`
+    if (autoPay) pay.text = `收款${money}；按領票時會一併標記已付款`
     else {
       pay.text = cardPossible
-        ? `尚未付款：QR Code 和學生證都掃到後，收款${money}就會自動標記付款並領票`
-        : `尚未付款：收款${money}後按「已收款，標記付款」，就能接著領票`
-      pay.action = { kind: 'paid', label: '已收款，標記付款', allowed: isAdmin }
+        ? `尚未付款：QR Code 和學生證都掃到後，收款${money}就會一併標記付款並領票；其他情況請管理員處理`
+        : `尚未付款：請管理員登入，收款${money}後按「收款，領票」`
     }
     rows.push(pay)
   }
@@ -118,9 +123,13 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
   else if (!qrOk) label = qr.state === 'bad' && code ? 'QR Code 不符，不能領票' : '等待掃描 QR Code'
   else if (waitingPay) label = cardOk ? '等待收款' : '等待掃描學生證'
   else if (!idOk) label = '等待掃描學生證'
-  else if (idRow?.state === 'excepted') label = `已用${methodShort(idException.method)}查驗，領票`
-  else if (idRow?.state === 'look') label = '已看過學生證，領票'
-  else label = autoPay ? `收款${money}，領票` : '領票'
+  else {
+    // one button: the money (if any) and the tickets together
+    const action = autoPay ? `收款${money}，領票` : '領票'
+    if (idRow?.state === 'excepted') label = `已用${methodShort(idException.method)}查驗，${action}`
+    else if (idRow?.state === 'look') label = `已看過學生證，${action}`
+    else label = action
+  }
 
   // what a phone scanning for this order is asked for; an unpaid order a
   // card can match wants the card too, to be paid at the desk

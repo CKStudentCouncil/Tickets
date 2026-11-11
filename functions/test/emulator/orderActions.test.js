@@ -190,10 +190,12 @@ describe('掃描學生證', () => {
 })
 
 describe('atomic payment and input authority', () => {
-  test('an unpaid order is not collected until it is marked paid, whoever asks', async () => {
+  test('an unpaid order is not collected unless it is paid in the same step, whoever asks', async () => {
     await ref().update({ paid: false })
     await assert.rejects(deliver(collect(), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     await assert.rejects(deliver(collect({ overrideReason: '現場收款' }), as('admin')), { code: 'failed-precondition', message: /尚未付款/ })
+    // door staff without both the code and the card cannot take the money
+    await assert.rejects(deliver(collect({ markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     assert.equal((await ref().collection('history').get()).size, 0)
     await pay({ orderId: ORDER_ID, paid: true, expectedPaid: false }, as('admin'))
     assert.equal((await deliver(collect(), as('manager1'))).delivered, true)
@@ -207,7 +209,7 @@ describe('atomic payment and input authority', () => {
     await assert.rejects(deliver(collect({ ...card, markPaid: true, ticketCode: 'wrong-code' }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     await assert.rejects(deliver(collect({ ...card, studentId: '1139999', markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     await assert.rejects(deliver(collect({ ...card, studentCardChecked: false, markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await assert.rejects(deliver(collect({ ...card, ticketCode: '', skipQr: true, markPaid: true }), as('admin')), { code: 'failed-precondition', message: /尚未付款/ })
+    await assert.rejects(deliver(collect({ ...card, ticketCode: '', skipQr: true, markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     await assert.rejects(deliver(collect(card), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     assert.equal((await ref().collection('history').get()).size, 0)
 
@@ -230,6 +232,23 @@ describe('atomic payment and input authority', () => {
       [false, true, 'pickup_scan', 'manager1']
     )
     assert.deepEqual([delivery.codeVerification, delivery.idVerification, delivery.studentId], ['verified', 'student_card', '1130524'])
+    assert.equal(delivery.alsoPaid, undefined)
+  })
+
+  test('unpaid: an admin takes the money and collects with one call, without the card', async () => {
+    await db.doc('settings/ticketTypes').set({ types: [{ id: 'early', name: '早鳥票', eligibleBuyerIdentity: 'campus_students' }] })
+    await ref().update({ paid: false, items: [{ ticketTypeId: 'early', name: '早鳥票', quantity: 1 }] })
+    const result = await deliver(collect({ markPaid: true, idCheck: { method: 'kuclass' } }), as('admin'))
+    assert.equal(result.delivered, true)
+    assert.equal(result.paid, true)
+    const saved = (await ref().get()).data()
+    assert.equal(saved.paid, true)
+    assert.equal(saved.delivered, true)
+    const events = (await ref().collection('history').get()).docs.map((doc) => doc.data())
+    const payment = events.find((event) => event.action === 'payment')
+    const delivery = events.find((event) => event.action === 'delivery')
+    assert.equal(payment.paymentVerification, 'pickup_admin')
+    assert.deepEqual([delivery.codeVerification, delivery.idVerification], ['verified', 'kuclass'])
     assert.equal(delivery.alsoPaid, undefined)
   })
 

@@ -145,8 +145,9 @@ test('unpaid, with the QR code and the card: paid at the desk and collected, by 
   assert.equal(qrOnly.canCollect, false)
   assert.equal(qrOnly.label, '等待掃描學生證')
   assert.deepEqual(qrOnly.need, { qr: false, card: true, done: 'qr' })
-  assert.match(qrOnly.rows[0].text, /自動標記付款並領票/)
-  assert.equal(qrOnly.rows[0].action.kind, 'paid')
+  assert.match(qrOnly.rows[0].text, /一併標記付款並領票/)
+  // never marked paid on its own: the one button does both
+  assert.equal(qrOnly.rows[0].action, undefined)
 
   const cardOnly = check(unpaid, { scans: { studentId: '11300524' } })
   assert.equal(cardOnly.label, '等待掃描 QR Code')
@@ -166,14 +167,45 @@ test('unpaid, with the QR code and the card: paid at the desk and collected, by 
   assert.equal(check(campusGeneral, { scans: { code: 'code-1' } }).need.card, true)
   assert.equal(check(campusGeneral, { scans: { code: 'code-1', studentId: '11300524' } }).request.markPaid, true)
 
-  // no card can match: an admin marks it paid, as before
+  // no card can match: door staff wait for an admin
   const other = check({ ...general, paid: false }, { scans: { code: 'code-1' } })
   assert.equal(other.need.card, false)
   assert.equal(other.label, '等待收款')
-  // an admin's exceptions never mark it paid
-  const excepted = check(unpaid, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
-  assert.equal(excepted.canCollect, false)
-  assert.equal(excepted.label, '等待收款')
+  assert.equal(other.rows[0].action, undefined)
+  assert.equal(other.request.markPaid, undefined)
+})
+
+test('unpaid, collected by an admin: one button takes the money and collects', () => {
+  const unpaid = { ...early, paid: false, finalTotal: 700 }
+  // no student card: another check, then 收款，領票 in one press
+  const noCard = check(unpaid, { scans: { code: 'code-1' }, exceptions: { id: { method: 'kuclass', note: '' } }, isAdmin: true })
+  assert.equal(noCard.canCollect, true)
+  assert.equal(noCard.auto, false)
+  assert.equal(noCard.autoPay, true)
+  assert.equal(noCard.label, '已用酷課雲查驗，收款 NT$ 700，領票')
+  assert.equal(noCard.request.markPaid, true)
+  assert.equal(noCard.rows[0].action, undefined)
+
+  // still waiting for the card: the button stays off until it is checked
+  const waiting = check(unpaid, { scans: { code: 'code-1' }, isAdmin: true })
+  assert.equal(waiting.canCollect, false)
+  assert.equal(waiting.label, '等待掃描學生證')
+
+  // the card standing in for a forgotten QR code
+  const byCard = check(unpaid, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true })
+  assert.equal(byCard.canCollect, true)
+  assert.equal(byCard.request.markPaid, true)
+
+  // a general ticket with only its QR code
+  const other = check({ ...general, paid: false, finalTotal: 350 }, { scans: { code: 'code-1' }, isAdmin: true })
+  assert.equal(other.canCollect, true)
+  assert.equal(other.label, '收款 NT$ 350，領票')
+  assert.equal(other.request.markPaid, true)
+
+  // paid already: nothing about money
+  const paid = check(general, { scans: { code: 'code-1' }, isAdmin: true })
+  assert.equal(paid.label, '領票')
+  assert.equal(paid.request.markPaid, undefined)
 })
 
 test('several orders, one card: a card carried over from the last order ticks the row and says so', () => {
