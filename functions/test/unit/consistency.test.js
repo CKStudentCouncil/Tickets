@@ -281,3 +281,31 @@ test('排斥票種 are read alike by the storefront and createOrder', async () =
     assert.deepEqual(front.getExcludedTypeIds(type), getExcludedTypeIds(type))
   }
 })
+
+test('paper ticket stacks and numbers are read alike at the desk and by the functions', async () => {
+  const front = await import(srcFile('utils/ticketSerials.js'))
+  const server = await import('../../lib/ticketSerials.js')
+  assert.equal(front.SERIAL_PATTERN.source, server.SERIAL_PATTERN.source)
+  assert.equal(front.SERIAL_PATTERN.flags, server.SERIAL_PATTERN.flags)
+  assert.equal(front.SHARED_STACK, server.SHARED_STACK)
+  const items = [
+    { ticketTypeId: 'second', name: '一般二售票', quantity: 2 },
+    { ticketTypeId: 'friend', name: '友校二售票', quantity: 1 },
+    { id: 'early', name: '早鳥票', quantity: 3 },
+    { name: '一階票', quantity: 1 },
+    { ticketTypeId: 'none', name: '', quantity: 0 },
+    {},
+    null
+  ]
+  for (const item of items) assert.deepEqual(front.stackOf(item), server.stackOf(item))
+  for (const order of [{ items }, { items: items.slice(0, 2) }, { items: [] }, {}, null]) {
+    assert.deepEqual(front.orderStacks(order), server.orderStacks(order))
+  }
+  // what the desk sends is what the functions take
+  const order = { items }
+  const rows = front.plannedSerials(order, { 二售票: '0099', early: 'A-001' })
+  assert.deepEqual(server.serialsInput(front.serialsRequest(rows), order), [
+    { stack: '二售票', name: '二售票', serials: ['0099', '0100', '0101'] },
+    { stack: 'early', name: '早鳥票', serials: ['A-001', 'A-002', 'A-003'] }
+  ])
+})

@@ -2,13 +2,14 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { PROJECT_ID, db, fft, isEmulator } from './setup.js'
-import { updateOrderDelivery, updateOrderPayment } from '../../lib/orderActions.js'
+import { updateOrderDelivery, updateOrderPayment, updateOrderSerials } from '../../lib/orderActions.js'
 import { findStudentOrders } from '../../lib/studentCards.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 const deliver = fft.wrap(updateOrderDelivery)
 const pay = fft.wrap(updateOrderPayment)
+const setSerials = fft.wrap(updateOrderSerials)
 const findByCard = fft.wrap(findStudentOrders)
 const ORDER_ID = 'CKS20261105ABC234'
 const TICKET_CODE = 'valid-code-12'
@@ -81,6 +82,131 @@ describe('atomic delivery', () => {
     await deliver({ orderId: ORDER_ID, delivered: false, expectedDelivered: true, overrideReason: 'Accidental collection corrected' }, as('admin'))
     assert.equal((await ref().get()).data().delivered, false)
     assert.equal((await ref().collection('history').get()).size, 2)
+  })
+})
+
+describe('paper ticket numbers', () => {
+  const OTHER_ID = 'CKS20261105ABC235'
+  const SECOND_ID = 'CKS20261105ABC236'
+  const first = (serials) => [{ stack: '一階票', serials }]
+  const events = async (id = ORDER_ID) => (await db.collection(`orders/${id}/history`).get()).docs.map((doc) => doc.data())
+
+  beforeEach(async () => {
+    const batch = db.batch()
+    batch.set(db.doc(`orders/${OTHER_ID}`), {
+      userId: 'buyer2', delivered: false, paid: true, ticketCode: 'other-code-1', customerName: '陳大文', items: [{ name: '一階票', quantity: 2 }]
+    })
+    // 一般二售票 and 友校二售票 come from one stack
+    batch.set(db.doc(`orders/${SECOND_ID}`), {
+      userId: 'buyer3', delivered: false, paid: true, ticketCode: 'second-code-1', customerName: '林小華',
+      items: [{ ticketTypeId: 'second', name: '一般二售票', quantity: 2 }, { ticketTypeId: 'friend', name: '友校二售票', quantity: 1 }]
+    })
+    await batch.commit()
+  })
+
+  test('collecting records the numbers handed over, by stack, on the order and in its history', async () => {
+    const result = await deliver(collect({ ticketSerials: first([' ０１２４ ']) }), as('manager1'))
+    assert.deepEqual(result.ticketSerials, [{ stack: '一階票', name: '一階票', serials: ['0124'] }])
+    assert.deepEqual(result.serialDuplicates, [])
+    const saved = (await ref().get()).data()
+    assert.deepEqual(saved.ticketSerials, result.ticketSerials)
+    assert.deepEqual(saved.serialKeys, ['一階票#0124'])
+    const [event] = await events()
+    assert.equal(event.action, 'delivery')
+    assert.deepEqual(event.ticketSerials, result.ticketSerials)
+
+    const three = await deliver({
+      orderId: SECOND_ID, delivered: true, expectedDelivered: false, ticketCode: 'second-code-1',
+      ticketSerials: [{ stack: '二售票', serials: ['a-031', 'A-032', 'A-033'] }]
+    }, as('manager1'))
+    assert.deepEqual(three.ticketSerials, [{ stack: '二售票', name: '二售票', serials: ['A-031', 'A-032', 'A-033'] }])
+    assert.deepEqual((await db.doc(`orders/${SECOND_ID}`).get()).data().serialKeys, ['二售票#A-031', '二售票#A-032', '二售票#A-033'])
+  })
+
+  test('numbers are never required', async () => {
+    const result = await deliver(collect(), as('manager1'))
+    assert.deepEqual(result.ticketSerials, [])
+    const saved = (await ref().get()).data()
+    assert.equal(saved.delivered, true)
+    assert.equal(saved.ticketSerials, undefined)
+    assert.equal(saved.serialKeys, undefined)
+    assert.equal((await events())[0].ticketSerials, undefined)
+  })
+
+  test('a number on another order of the same stack is recorded and reported, not refused', async () => {
+    await deliver(collect({ ticketSerials: first(['0124']) }), as('manager1'))
+    // the same number from another stack is another ticket
+    const second = await deliver({
+      orderId: SECOND_ID, delivered: true, expectedDelivered: false, ticketCode: 'second-code-1',
+      ticketSerials: [{ stack: '二售票', serials: ['0124'] }]
+    }, as('manager1'))
+    assert.deepEqual(second.serialDuplicates, [])
+
+    const result = await deliver({
+      orderId: OTHER_ID, delivered: true, expectedDelivered: false, ticketCode: 'other-code-1', ticketSerials: first(['0124', '0125'])
+    }, as('manager2'))
+    assert.deepEqual(result.serialDuplicates, [{ stack: '一階票', name: '一階票', serial: '0124', orderId: ORDER_ID, customerName: '王小明' }])
+    assert.deepEqual((await db.doc(`orders/${OTHER_ID}`).get()).data().serialKeys, ['一階票#0124', '一階票#0125'])
+  })
+
+  test('numbers that cannot be the order\'s are refused and nothing is collected', async () => {
+    for (const ticketSerials of [
+      first(['01 24!']), first(['0124', '0125']), first(['0124', '0124']), [{ stack: '二售票', serials: ['0124'] }],
+      [{ stack: '一階票', serials: ['0124'] }, { stack: '一階票', serials: ['0125'] }], 'oops', [{ stack: '一階票' }]
+    ]) {
+      await assert.rejects(deliver(collect({ ticketSerials }), as('manager1')), { code: 'invalid-argument' })
+    }
+    assert.equal((await ref().get()).data().delivered, false)
+    assert.equal((await events()).length, 0)
+  })
+
+  test('an admin\'s reset forgets the numbers', async () => {
+    await deliver(collect({ ticketSerials: first(['0124']) }), as('manager1'))
+    await deliver({ orderId: ORDER_ID, delivered: false, expectedDelivered: true, overrideReason: 'Wrong buyer' }, as('admin'))
+    const saved = (await ref().get()).data()
+    assert.equal(saved.delivered, false)
+    assert.equal(saved.ticketSerials, undefined)
+    assert.equal(saved.serialKeys, undefined)
+    const reset = (await events()).find((event) => event.value === false)
+    assert.deepEqual(reset.previousSerials, [{ stack: '一階票', name: '一階票', serials: ['0124'] }])
+  })
+
+  test('the numbers are corrected afterwards by whoever collected the order, or an admin', async () => {
+    const change = (ticketSerials, expectedSerials, actor) => setSerials({ orderId: ORDER_ID, ticketSerials, expectedSerials }, as(actor))
+    await assert.rejects(change(first(['0124']), [], 'manager1'), { code: 'failed-precondition' })
+    await deliver(collect({ ticketSerials: first(['0124']) }), as('manager1'))
+
+    await assert.rejects(change(first(['0130']), first(['0124']), 'manager2'), { code: 'permission-denied' })
+    await assert.rejects(change(first(['0130']), first(['0124']), 'buyer'), { code: 'permission-denied' })
+    await assert.rejects(setSerials({ orderId: ORDER_ID, ticketSerials: first(['0130']), expectedSerials: first(['0124']) }, {}), { code: 'unauthenticated' })
+    await assert.rejects(change(first(['0130']), undefined, 'manager1'), { code: 'invalid-argument' })
+
+    // what the screen showed is no longer what is recorded
+    await assert.rejects(change(first(['0130']), first(['0999']), 'manager1'), (error) => {
+      assert.equal(error.code, 'failed-precondition')
+      assert.deepEqual(error.details.ticketSerials, [{ stack: '一階票', name: '一階票', serials: ['0124'] }])
+      return true
+    })
+
+    const changed = await change(first(['0130']), first(['0124']), 'manager1')
+    assert.deepEqual(changed.ticketSerials, [{ stack: '一階票', name: '一階票', serials: ['0130'] }])
+    assert.deepEqual((await ref().get()).data().serialKeys, ['一階票#0130'])
+    const event = (await events()).find((entry) => entry.action === 'serials')
+    assert.deepEqual(event.previousSerials, [{ stack: '一階票', name: '一階票', serials: ['0124'] }])
+    assert.deepEqual(event.ticketSerials, changed.ticketSerials)
+    assert.equal(event.actorUid, 'manager1')
+
+    // unchanged: nothing more is written
+    await change(first(['0130']), first(['0130']), 'admin')
+    assert.equal((await events()).length, 2)
+
+    const cleared = await change([], first(['0130']), 'admin')
+    assert.deepEqual(cleared.ticketSerials, [])
+    const saved = (await ref().get()).data()
+    assert.equal(saved.ticketSerials, undefined)
+    assert.equal(saved.serialKeys, undefined)
+    assert.equal(saved.delivered, true)
+    assert.equal((await events()).length, 3)
   })
 })
 
