@@ -31,82 +31,100 @@
       <nav class="heading-actions" aria-label="後台功能">
         <router-link :to="{ name: 'admin-scan' }" class="btn heading-link">掃描票券 QR Code</router-link>
         <router-link :to="{ name: 'admin-scan-desk' }" class="btn-outline heading-link">電腦接收手機掃描</router-link>
+        <button type="button" class="btn-outline heading-link" @click="openNotifyModal">寄送通知</button>
         <router-link v-if="canPurge" :to="{ name: 'super-admin-analytics' }" class="btn-outline heading-link">銷售報表</router-link>
         <router-link v-if="canCancel" :to="{ name: 'admin-cancel' }" class="btn-outline heading-link">取消與退款</router-link>
       </nav>
+      <p v-if="pendingJob" class="notify-status" role="status">{{ notificationProgress }}</p>
+      <p v-if="notificationError" class="notify-status error" role="alert">{{ notificationError }}</p>
     </div>
 
-    <div
-      v-if="canManageOrders"
-      class="filter-block"
-    >
-      <label for="admin-school">篩選學校：</label>
-      <select id="admin-school" v-model="selectedSchool">
-        <option value="all">全部</option>
-        <option
-          v-for="school in schools"
-          :key="school"
-          :value="school"
+    <template v-if="canManageOrders">
+      <section class="overview" aria-labelledby="overview-title">
+        <h2 id="overview-title" class="sr-only">所選篩選條件的總覽</h2>
+        <div class="stats-row">
+          <div class="stat"><div>訂單數</div><div class="num">{{ statText(summary?.orderCount) }}</div></div>
+          <div class="stat"><div>應收金額</div><div class="num">{{ moneyText(summary?.bookedAmount) }}</div></div>
+          <div class="stat"><div>已收款</div><div class="num">{{ moneyText(summary?.paidAmount) }}</div></div>
+          <div class="stat"><div>已領票</div><div class="num">{{ statText(summary?.deliveredOrderCount) }}</div></div>
+        </div>
+        <button type="button" class="btn export-btn" :disabled="exporting" @click="exportToExcel">
+          {{ exporting ? '匯出中…' : '匯出 Excel' }}
+        </button>
+      </section>
+      <p v-if="summaryError" class="summary-error" role="alert">
+        {{ summaryError }} <button type="button" class="btn-sm" @click="refreshSummary">重試</button>
+      </p>
+
+      <div class="tabs status-tabs" role="group" aria-label="付款與領票狀態">
+        <button
+          v-for="tab in statusTabs"
+          :key="tab.id"
+          type="button"
+          :class="{ active: activeTab === tab.id, warn: tab.warn && statusCounts?.[tab.id] > 0 }"
+          :aria-pressed="activeTab === tab.id"
+          @click="setActiveTab(tab.id)"
         >
-          {{ school }}
-        </option>
-      </select>
-    </div>
-
-    <div
-      v-if="canManageOrders"
-      class="filter-block"
-    >
-      <label for="admin-search">搜尋訂單：</label>
-      <input
-        id="admin-search"
-        v-model="customerSearchInput"
-        type="search"
-        placeholder="姓名、電話、Email、訂單編號、票號或其他資訊"
-        aria-describedby="admin-search-help"
-      >
-      <button v-if="customerSearchInput" type="button" class="btn-outline" @click="customerSearchInput = ''">清除搜尋</button>
-    </div>
-
-    <div
-      v-if="canManageOrders"
-      class="filter-block"
-    >
-      <label for="admin-email-filter">確認信：</label>
-      <select id="admin-email-filter" v-model="emailFilter">
-        <option value="all">全部</option>
-        <option value="failed">寄送失敗</option>
-        <option value="pending">待寄送／重試中</option>
-        <option value="uncertain">寄送結果待查</option>
-        <option value="accepted">郵件服務已接受</option>
-      </select>
-    </div>
-
-    <div
-      v-if="canManageOrders"
-      class="tabs"
-    >
-      <button
-        v-for="tab in orderTabs"
-        :key="tab.id"
-        type="button"
-        :class="{ active: activeTab === tab.id }"
-        :aria-pressed="activeTab === tab.id"
-        @click="setActiveTab(tab.id)"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
-    <div class="panel" style="border-top: none; margin-top: 3.0rem; padding-top: 1.0rem;">
-      <div class="notify-header">
-        <h2>自動寄送通知</h2>
-        <button type="button" class="btn" @click="openNotifyModal">
-          編輯並發送
+          {{ tab.label }}<span class="tab-count num">{{ statusCounts ? statusCounts[tab.id] : '…' }}</span>
         </button>
       </div>
-      <p v-if="pendingJob" role="status">{{ notificationProgress }}</p>
-      <p v-if="notificationError" role="alert">{{ notificationError }}</p>
-    </div>
+
+      <!-- stays in reach while scrolling, unless the 篩選 panel is open -->
+      <div class="order-toolbar" :class="{ unpinned: filtersOpen }">
+        <div class="toolbar-row">
+          <div class="search-box">
+            <Search class="search-icon" :size="17" :stroke-width="1.75" aria-hidden="true" />
+            <input
+              ref="searchEl"
+              v-model="searchInput"
+              type="search"
+              placeholder="搜尋姓名、電話、Email、訂單編號、票號…"
+              aria-label="搜尋訂單"
+              aria-keyshortcuts="/"
+              enterkeyhint="search"
+              @keydown.esc="clearSearch"
+            >
+            <kbd v-if="!searchInput" class="search-key" aria-hidden="true">/</kbd>
+            <button v-else type="button" class="search-clear" aria-label="清除搜尋" @click="clearSearch">
+              <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="button"
+            class="btn-outline filter-toggle"
+            :class="{ active: filtersOpen }"
+            :aria-expanded="filtersOpen"
+            aria-controls="order-filters"
+            @click="filtersOpen = !filtersOpen"
+          >
+            <SlidersHorizontal :size="16" :stroke-width="1.75" aria-hidden="true" />
+            篩選<span v-if="activeFilterCount" class="filter-count num">{{ activeFilterCount }}</span>
+          </button>
+        </div>
+        <AdminOrderFilters
+          v-show="filtersOpen"
+          id="order-filters"
+          :criteria="criteria"
+          :schools="schools"
+          :ticket-types="notifyTicketTypes"
+          :ticket-types-error="ticketTypesError"
+          @change="setCriteria"
+        />
+        <div v-if="chips.length || isSearching" class="chip-row">
+          <button
+            v-for="chip in chips"
+            :key="chip.key"
+            type="button"
+            class="chip"
+            :aria-label="`移除篩選：${chip.label}`"
+            @click="removeFilter(chip.key)"
+          >
+            {{ chip.label }}<X :size="13" :stroke-width="2" aria-hidden="true" />
+          </button>
+          <button type="button" class="chip-clear" @click="clearFilters">清除搜尋與篩選</button>
+        </div>
+      </div>
+    </template>
 
     <q-dialog v-model="showNotifyModal" :persistent="sendingNotify" aria-labelledby="notify-title">
       <div class="modal notify-modal">
@@ -319,243 +337,167 @@
       </div>
     </q-dialog>
 
-    <div
-      v-if="canManageOrders"
-      class="panel export-panel"
-    >
-      <div>
-        <h2>所選篩選條件的完整總覽</h2>
-        <div v-if="summary" class="stats-row">
-          <div class="stat"><div>訂單數</div><div class="num">{{ summary.orderCount }}</div></div>
-          <div class="stat"><div>訂單應收金額</div><div class="num">NT$ {{ summary.bookedAmount.toLocaleString() }}</div></div>
-          <div class="stat"><div>已收款金額</div><div class="num">NT$ {{ summary.paidAmount.toLocaleString() }}</div></div>
-          <div class="stat"><div>已領票訂單數</div><div class="num">{{ summary.deliveredOrderCount }}</div></div>
-        </div>
-      </div>
-      <button type="button" class="btn" :disabled="exporting" @click="exportToExcel">
-        {{ exporting ? '匯出中…' : '匯出完整篩選結果 Excel' }}
-      </button>
-    </div>
-
-    <div
-      v-if="canManageOrders && deliveredOnly && Object.keys(deliveryStats).length > 0"
-      class="panel"
-    >
-      <h2>本頁領票人員統計</h2>
-      <div class="personnel-grid">
-        <div
-          v-for="(stats, personnel) in deliveryStats"
-          :key="personnel"
-          class="personnel-card"
-        >
-          <p class="personnel-name">{{ personnel }}</p>
-          <p class="personnel-stat">訂單數：<span class="num">{{ stats.count }}</span></p>
-          <p class="personnel-stat total">金額：<span class="num">NT$ {{ stats.totalAmount }}</span></p>
-        </div>
-      </div>
-    </div>
-
-    <div
-      v-if="canManageOrders"
-      class="panel"
-    >
-      <h2>本頁票券數量（{{ currentStats.ticketCount }} 張）</h2>
-      <ul
-        v-if="Object.keys(currentStats.productCounts).length"
-        class="product-stats"
-      >
-        <li
-          v-for="(total, name) in currentStats.productCounts"
-          :key="name"
-        >
-          <span>{{ name }}</span>
-          <span class="num">總數量：{{ total }}</span>
-        </li>
-      </ul>
-      <p v-else class="empty">尚無統計資料</p>
-    </div>
-
-    <div
-      v-if="canManageOrders"
-      class="orders-section"
-    >
-      <h2>{{ currentTab.heading }}</h2>
-      <p v-if="loading" role="status">{{ isSearching ? '正在搜尋所有訂單…' : `載入第 ${pageNumber} 頁中…` }}</p>
-      <p v-if="loadError" role="alert">{{ loadError }} <button type="button" class="btn" @click="fetchOrders()">重試</button></p>
-      <p v-else-if="fromCache" role="status">目前顯示快取資料，連線恢復後會更新。</p>
-      <p v-if="isSearching && !loading && !loadError" role="status">搜尋「{{ searchQuery }}」・本頁 {{ currentOrders.length }} 筆</p>
-      <div class="order-page-actions">
-        <button type="button" class="btn-outline" :disabled="loading || pageNumber === 1" @click="previousPage">上一頁</button>
-        <span>第 {{ pageNumber }} 頁・每頁最多 50 筆</span>
-        <button type="button" class="btn-outline" :disabled="loading || !hasNext" @click="nextPage">下一頁</button>
-        <button v-if="isSearching" type="button" class="btn-outline" :disabled="loading" @click="fetchOrders({ reset: true })">更新搜尋結果</button>
+    <section v-if="canManageOrders" class="orders-section" aria-labelledby="orders-heading">
+      <div class="list-head">
+        <h2 id="orders-heading">{{ heading }}</h2>
+        <p class="list-meta" role="status">{{ listStatus }}</p>
         <button
-          v-if="selectableOrders.length"
+          v-if="localMode"
           type="button"
-          class="btn-outline"
-          @click="toggleSelectAll"
+          class="btn-sm reload"
+          :disabled="loading"
+          @click="fetchOrders({ reload: true })"
         >
-          {{ allSelected ? '全部不選' : `選取本頁可取消的訂單（${selectableOrders.length}）` }}
+          重新讀取
         </button>
+        <div class="pager">
+          <button type="button" class="btn-sm" :disabled="loading || pageNumber === 1" aria-label="上一頁" @click="previousPage">
+            <ChevronLeft :size="16" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+          <span class="num">{{ pageLabel }}</span>
+          <button type="button" class="btn-sm" :disabled="loading || !hasNext" aria-label="下一頁" @click="nextPage">
+            <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+          </button>
+        </div>
       </div>
-      <div
-        v-for="order in currentOrders"
-        :key="order.id"
-        class="order-card"
-        :class="{ selected: selectedIds.has(order.id) }"
-      >
-        <label v-if="canCancel && !cancelBlockOf(order)" class="select-order">
-          <input type="checkbox" :checked="selectedIds.has(order.id)" @change="toggleSelected(order.id)">
-          <span>選取</span>
+      <p v-if="loadError" class="load-error" role="alert">
+        {{ loadError }} <button type="button" class="btn-sm" @click="fetchOrders({ reload: true })">重試</button>
+      </p>
+      <p v-if="exactOrderId" class="exact-hit">
+        <span>這是訂單編號，目前的篩選裡沒有這筆。</span>
+        <button type="button" class="btn-sm" :disabled="lookingUpOrder" @click="lookupExactOrder">
+          {{ lookingUpOrder ? '查找中…' : `直接開啟 ${exactOrderId}` }}
+        </button>
+        <span v-if="lookupError" role="alert">{{ lookupError }}</span>
+      </p>
+
+      <div v-if="selectableOrders.length" class="list-bar">
+        <label class="select-all">
+          <input
+            type="checkbox"
+            :checked="allSelected"
+            :indeterminate.prop="selectedOrders.length > 0 && !allSelected"
+            @change="toggleSelectAll"
+          >
+          <span>全選本頁可取消的 <span class="num">{{ selectableOrders.length }}</span> 筆</span>
         </label>
-        <div
-          class="delivery-bar"
-          :class="order.delivered ? 'delivered' : 'pending'"
-        >
-          <span class="status-dot" />
-          <span>領票狀態：{{ order.delivered ? '已領票' : '未領票' }}</span>
-          <div class="delivery-actions">
-            <button type="button" class="btn-sm" @click="viewOrderDetail(order.id)">開啟領票驗證</button>
-          </div>
-        </div>
-        <div class="delivery-bar" :class="order.paid ? 'paid' : 'pending'">
-          <span>付款狀態：{{ order.paid ? '已付款' : '未付款' }}</span>
-          <div class="delivery-actions">
-            <button type="button" class="btn-sm" :disabled="order.paid || pendingPaymentIds.has(order.id)" @click="updatePaymentStatus(order.id, true)">標記已付款</button>
-            <button type="button" class="btn-sm muted" :disabled="!order.paid || pendingPaymentIds.has(order.id)" @click="updatePaymentStatus(order.id, false)">標記未付款</button>
-          </div>
-        </div>
-        <p><strong>訂單ID：</strong><span class="mono">{{ order.id }}</span></p>
-        <p><strong>折扣後金額：</strong><span class="num">NT$ {{ order.finalTotal }}</span></p>
-        <p><strong>購買時間：</strong><span class="num">{{ formatDate(order.createdAt) }}</span></p>
-        <p><strong>最後領票更新者：</strong>{{ order.deliveryUpdatedByName || '—' }}</p>
-        <p><strong>最後領票更新時間：</strong>{{ order.deliveryUpdatedAt ? formatDate(order.deliveryUpdatedAt) : '—' }}</p>
-        <p><strong>紙本票號：</strong><span class="mono">{{ recordedSerialsText(order) || '—' }}</span></p>
-        <p v-if="order.notices"><strong>已寄通知：</strong>{{ noticeText(order) }}</p>
-        <div
-          v-if="order.customerName || order.customerEmail || order.streetSale"
-          class="customer-box"
-        >
-          <strong>客戶資料：</strong>
-          <ul>
-            <li v-if="order.customerName">姓名：{{ order.customerName }}</li>
-            <li v-if="order.customerPhone">電話：<span class="mono">{{ order.customerPhone }}</span></li>
-            <li v-if="order.customerEmail">Email：<span class="mono">{{ order.customerEmail }}</span></li>
-            <li v-if="getBuyerTypeLabel(order)">購票身分：{{ getBuyerTypeLabel(order) }}</li>
-            <li v-if="order.school">學校：{{ order.school }}</li>
-            <li v-if="order.streetSale">路宣登記人：{{ order.promoterName || order.promoterEmail }}</li>
-            <li v-if="order.class">班級：{{ order.class }}</li>
-            <li v-if="order.number">座號：{{ order.number }}</li>
-            <li v-if="order.office">辦公室：{{ order.office }}</li>
-          </ul>
-        </div>
-        <p>
-          <strong>確認信：</strong>{{ emailStatusLabel(order) }}
-          <span v-if="['failed', 'uncertain'].includes(order.emailStatus) && order.emailError" class="mono">（{{ order.emailError }}）</span>
-        </p>
-        <p v-if="order.emailStatus === 'uncertain'">郵件服務可能已接受這封信，請先查核寄送紀錄，再決定是否補寄。</p>
-        <p v-if="order.providerMessageId || order.emailProviderMessageId"><strong>郵件服務訊息編號：</strong><span class="mono">{{ order.providerMessageId || order.emailProviderMessageId }}</span></p>
-        <p v-if="order.emailJobId"><strong>寄送工作編號：</strong><span class="mono">{{ order.emailJobId }}</span></p>
-        <div class="items-box">
-          <strong>購買票券：</strong>
-          <ul>
-            <li
-              v-for="item in order.items"
-              :key="item.id + item.name"
-            >
-              {{ item.name }} <span class="num">x {{ item.quantity }}</span> (<span class="num">NT$ {{ item.price }}</span>)
-            </li>
-          </ul>
-        </div>
-        <div class="order-actions">
-          <button
-            v-if="order.customerEmail"
-            type="button"
-            class="btn-outline"
-            :disabled="resendingIds.has(order.id)"
-            @click="resendEmail(order)"
-          >
-            {{ resendingIds.has(order.id) ? '寄送中...' : '補寄確認信' }}
+      </div>
+
+      <div class="order-list">
+        <AdminOrderRow
+          v-for="order in currentOrders"
+          :key="order.id"
+          :order="order"
+          :query="searchQuery"
+          :select-column="selectableOrders.length > 0"
+          :selectable="canCancel && !cancelBlockOf(order)"
+          :selected="selectedIds.has(order.id)"
+          :cancellable="canCancel && !cancelBlockOf(order)"
+          :deletable="isDeletable(order)"
+          :payment-pending="pendingPaymentIds.has(order.id)"
+          :resending="resendingIds.has(order.id)"
+          @toggle-select="toggleSelected(order.id)"
+          @set-paid="(paid) => updatePaymentStatus(order.id, paid)"
+          @open="viewOrderDetail(order.id)"
+          @resend="resendEmail(order)"
+          @cancel="openCancel([order])"
+          @delete="confirmDelete(order)"
+        />
+      </div>
+      <p v-if="!loading && !loadError && !fromCache && currentOrders.length === 0" class="empty">
+        沒有符合條件的訂單
+        <button v-if="chips.length || isSearching" type="button" class="btn-sm" @click="clearFilters">清除搜尋與篩選</button>
+      </p>
+
+      <div v-if="currentOrders.length && (pageNumber > 1 || hasNext)" class="list-bar bottom">
+        <div class="pager">
+          <button type="button" class="btn-sm" :disabled="loading || pageNumber === 1" aria-label="上一頁" @click="turnPage(-1)">
+            <ChevronLeft :size="16" :stroke-width="1.75" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            class="btn"
-            @click="viewOrderDetail(order.id)"
-          >
-            查看詳細
-          </button>
-          <button
-            v-if="canCancel && !cancelBlockOf(order)"
-            type="button"
-            class="btn-outline danger"
-            @click="openCancel([order])"
-          >
-            取消訂單
-          </button>
-          <!-- paid orders are cancelled, keeping their refund (firestore.rules) -->
-          <button
-            v-if="isDeletable(order)"
-            type="button"
-            class="btn-outline danger"
-            @click="confirmDelete(order)"
-          >
-            刪除訂單
+          <span class="num">{{ pageLabel }}</span>
+          <button type="button" class="btn-sm" :disabled="loading || !hasNext" aria-label="下一頁" @click="turnPage(1)">
+            <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
           </button>
         </div>
       </div>
-      <p v-if="!loading && !loadError && !fromCache && currentOrders.length === 0" class="empty">尚無符合條件的訂單</p>
 
       <div v-if="selectedOrders.length" class="selection-bar" role="region" aria-label="已選取的訂單">
         <span>已選 <strong class="num">{{ selectedOrders.length }}</strong> 筆・NT$ <span class="num">{{ selectedTotal.toLocaleString() }}</span></span>
         <button type="button" class="btn-outline danger" @click="openCancel(selectedOrders)">取消所選訂單</button>
         <button type="button" class="btn-outline" @click="clearSelection">清除選取</button>
       </div>
-    </div>
-
-    <section
-      v-if="canPurge"
-      class="panel danger-zone"
-      aria-labelledby="test-orders-title"
-    >
-      <div class="notify-header">
-        <div>
-          <p class="danger-eyebrow">Danger zone</p>
-          <h2 id="test-orders-title">刪除所有測試票訂單</h2>
-          <p class="panel-copy">
-            開賣前試完購票、繳費與領票流程後使用；刪除只含測試票的訂單，已付款、已領票與已取消的都會刪除，票會退回庫存與購買額度；同時含一般票的訂單不會刪除
-          </p>
-        </div>
-        <button
-          type="button"
-          class="btn-outline danger"
-          :disabled="testOrdersStep !== ''"
-          @click="confirmDeleteTestOrders"
-        >
-          {{ TEST_ORDERS_STEP_LABELS[testOrdersStep] }}
-        </button>
-      </div>
     </section>
 
-    <section
-      v-if="canPurge"
-      class="panel danger-zone"
-      aria-labelledby="purge-title"
-    >
-      <div class="notify-header">
-        <div>
-          <p class="danger-eyebrow">Danger zone</p>
-          <h2 id="purge-title">清除所有訂單</h2>
-          <p class="panel-copy">
-            活動結束、準備新一年度時使用；系統會先下載 Excel 完整備份（訂單、問卷、舞會滿意度調查、報帳與學弟賣票），再把訂單封存到 Firestore 的 salesArchives（銷售報表的歷年比較），兩者都成功後才刪除訂單、退回庫存與購買額度，並寫入系統紀錄；問卷、報帳與學弟賣票資料只備份，不會刪除
-          </p>
-        </div>
-        <button type="button" class="btn-outline danger" @click="openPurge">清除所有訂單…</button>
+    <details v-if="canManageOrders || canPurge" class="tools" :open="toolsOpen" @toggle="toolsOpen = $event.target.open">
+      <summary>其他工具與統計</summary>
+
+      <div v-if="canManageOrders" class="panel">
+        <h2>本頁票券數量（<span class="num">{{ currentStats.ticketCount }}</span> 張）</h2>
+        <ul v-if="Object.keys(currentStats.productCounts).length" class="product-stats">
+          <li v-for="(total, name) in currentStats.productCounts" :key="name">
+            <span>{{ name }}</span>
+            <span class="num">總數量：{{ total }}</span>
+          </li>
+        </ul>
+        <p v-else class="empty">尚無統計資料</p>
       </div>
-      <p v-if="unfinishedPurge" class="purge-unfinished" role="status">
-        有一次清除尚未完成：已刪除 <span class="num">{{ unfinishedPurge.deletedCount || 0 }} / {{ unfinishedPurge.total }}</span> 筆
-        <button type="button" class="btn-sm" @click="openResume">查看並繼續</button>
-      </p>
-    </section>
+
+      <div v-if="canManageOrders && deliveredOnly && Object.keys(deliveryStats).length > 0" class="panel">
+        <h2>本頁領票人員統計</h2>
+        <div class="personnel-grid">
+          <div v-for="(stats, personnel) in deliveryStats" :key="personnel" class="personnel-card">
+            <p class="personnel-name">{{ personnel }}</p>
+            <p class="personnel-stat">訂單數：<span class="num">{{ stats.count }}</span></p>
+            <p class="personnel-stat total">金額：<span class="num">NT$ {{ stats.totalAmount }}</span></p>
+          </div>
+        </div>
+      </div>
+
+      <section
+        v-if="canPurge"
+        class="panel danger-zone"
+        aria-labelledby="test-orders-title"
+      >
+        <div class="notify-header">
+          <div>
+            <p class="danger-eyebrow">Danger zone</p>
+            <h2 id="test-orders-title">刪除所有測試票訂單</h2>
+            <p class="panel-copy">
+              開賣前試完購票、繳費與領票流程後使用；刪除只含測試票的訂單，已付款、已領票與已取消的都會刪除，票會退回庫存與購買額度；同時含一般票的訂單不會刪除
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn-outline danger"
+            :disabled="testOrdersStep !== ''"
+            @click="confirmDeleteTestOrders"
+          >
+            {{ TEST_ORDERS_STEP_LABELS[testOrdersStep] }}
+          </button>
+        </div>
+      </section>
+
+      <section
+        v-if="canPurge"
+        class="panel danger-zone"
+        aria-labelledby="purge-title"
+      >
+        <div class="notify-header">
+          <div>
+            <p class="danger-eyebrow">Danger zone</p>
+            <h2 id="purge-title">清除所有訂單</h2>
+            <p class="panel-copy">
+              活動結束、準備新一年度時使用；系統會先下載 Excel 完整備份（訂單、問卷、舞會滿意度調查、報帳與學弟賣票），再把訂單封存到 Firestore 的 salesArchives（銷售報表的歷年比較），兩者都成功後才刪除訂單、退回庫存與購買額度，並寫入系統紀錄；問卷、報帳與學弟賣票資料只備份，不會刪除
+            </p>
+          </div>
+          <button type="button" class="btn-outline danger" @click="openPurge">清除所有訂單…</button>
+        </div>
+        <p v-if="unfinishedPurge" class="purge-unfinished" role="status">
+          有一次清除尚未完成：已刪除 <span class="num">{{ unfinishedPurge.deletedCount || 0 }} / {{ unfinishedPurge.total }}</span> 筆
+          <button type="button" class="btn-sm" @click="openResume">查看並繼續</button>
+        </p>
+      </section>
+    </details>
 
     <CancelOrderDialog v-if="canCancel" v-model="cancelOpen" :orders="cancelTargets" @cancelled="onCancelled" />
 
@@ -681,9 +623,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Circle, CircleCheck, CircleX, LoaderCircle } from 'lucide-vue-next'
+import {
+  ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, LoaderCircle, Search, SlidersHorizontal, X
+} from 'lucide-vue-next'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import { useAdminOrders } from 'src/composables/useAdminOrders'
@@ -696,10 +640,11 @@ import {
   choosesComplimentary, choosesStatus, createRecipientFilters, describeRecipients,
   recipientFilterError, recipientFilterPayload
 } from 'src/utils/notificationFilters'
-import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
-import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
-import { recordedSerialsText } from 'src/utils/ticketSerials'
+import { cancelBlockOf } from 'src/utils/cancellations'
+import { filterChips, removeChip } from 'src/utils/adminOrderFilters'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import AdminOrderRow from 'src/components/admin/AdminOrderRow.vue'
+import AdminOrderFilters from 'src/components/admin/AdminOrderFilters.vue'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { STREET_SCHOOL } from 'src/data/schools'
 
@@ -773,30 +718,64 @@ const notifySchools = computed(() => schools.filter((school) => school !== STREE
 
 const {
   schools,
-  loading, loadError, fromCache, summary, summaryError, summaryLoading, summaryUpdatedAt,
-  pageNumber, hasNext, nextPage, previousPage, refreshSummary,
-  pendingPaymentIds, exporting,
-  activeTab,
-  orderTabs,
-  currentTab,
-  deliveredOnly,
-  selectedSchool,
-  customerSearchInput,
-  searchQuery,
-  isSearching,
-  emailFilter,
-  patchOrder,
-  currentOrders,
-  currentStats,
-  setActiveTab,
-  fetchOrders,
-  updatePaymentStatus,
-  deleteOrder,
-  dropOrder,
-  exportToExcel,
-  calculateDeliveryStats,
-  formatDate
+  criteria, searchInput, searchQuery, isSearching, localMode, activeFilterCount,
+  statusTabs, activeTab, heading, statusCounts, deliveredOnly,
+  setActiveTab, setCriteria, clearFilters, clearSearch,
+  currentOrders, currentStats, loading, loadError, fromCache, poolProgress, matchCount,
+  summary, summaryError, refreshSummary,
+  pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,
+  pendingPaymentIds, exporting, patchOrder, updatePaymentStatus, deleteOrder, dropOrder,
+  exportToExcel, calculateDeliveryStats
 } = useAdminOrders({ showToast: toast.show })
+
+/* ---------- search, filters and paging ---------- */
+
+const searchEl = ref(null)
+// open when the page is opened with finer filters (a shared link)
+const filtersOpen = ref(activeFilterCount.value > 0)
+const ticketTypeNames = computed(() => Object.fromEntries(notifyTicketTypes.value.map((type) => [type.id, type.name])))
+const chips = computed(() => filterChips(criteria, ticketTypeNames.value))
+
+function removeFilter(key) {
+  setCriteria(removeChip(criteria, key))
+}
+
+const statText = (value) => (typeof value === 'number' ? value.toLocaleString() : '…')
+const moneyText = (value) => (typeof value === 'number' ? `NT$ ${value.toLocaleString()}` : '…')
+
+const pageLabel = computed(() => (pageCount.value ? `${pageNumber.value} / ${pageCount.value}` : `第 ${pageNumber.value} 頁`))
+
+const listStatus = computed(() => {
+  if (loading.value) {
+    return localMode.value ? `正在讀取訂單來搜尋與篩選…已讀 ${poolProgress.value} 筆` : `載入第 ${pageNumber.value} 頁中…`
+  }
+  if (fromCache.value) return '目前顯示快取資料，連線恢復後會更新'
+  if (matchCount.value !== null) return `找到 ${matchCount.value.toLocaleString()} 筆`
+  return `每頁最多 50 筆，即時更新`
+})
+
+// the bottom pager goes on from the top of the list
+function turnPage(step) {
+  if (step > 0) nextPage()
+  else previousPage()
+  document.getElementById('orders-heading')?.scrollIntoView({ block: 'start' })
+}
+
+// `/` jumps to the search, as on many sites
+function onKeydown(event) {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+  const target = event.target
+  if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+  if (!searchEl.value) return
+  event.preventDefault()
+  searchEl.value.focus()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+// 其他工具: opened while a purge is left unfinished, so it is not missed
+const toolsOpen = ref(false)
 
 const deliveryStats = computed(() => calculateDeliveryStats(currentOrders.value))
 
@@ -827,16 +806,28 @@ const notifyFilterError = computed(() => recipientFilterError(notifyFilters.valu
 // Only admins may list every order (firestore.rules); managers get the
 // notification tools only
 onMounted(() => {
-  if (canManageOrders.value) fetchOrders()
+  if (canManageOrders.value) {
+    fetchOrders()
+    loadNotifyTicketTypes()
+  }
   if (canPurge.value) checkUnfinished()
 })
 
-const exactOrderId = ref('')
+watch(unfinishedPurge, (run) => { if (run) toolsOpen.value = true })
+
+// a whole order number typed in the search, not among the results: it may be
+// under other filters, or cancelled (the order page shows that too)
+const ORDER_ID = /^[A-Z]{1,4}\d{8}[A-Z0-9]{4,6}$/
+const exactOrderId = computed(() => {
+  const id = searchInput.value.trim().toUpperCase()
+  if (!ORDER_ID.test(id) || loading.value || matchCount.value === null) return ''
+  return currentOrders.value.some((order) => order.id === id) ? '' : id
+})
 const lookingUpOrder = ref(false)
 const lookupError = ref('')
 
 async function lookupExactOrder() {
-  const id = exactOrderId.value.trim().toUpperCase()
+  const id = exactOrderId.value
   if (!id || lookingUpOrder.value) return
   lookingUpOrder.value = true
   lookupError.value = ''
@@ -951,11 +942,6 @@ function clearSelection() {
   selectedIds.value = new Set()
 }
 
-function noticeText(order) {
-  const counts = noticeCountsOf(order)
-  return `繳費通知 ${counts.payment} 次・領票通知 ${counts.pickup} 次`
-}
-
 function openCancel(orders) {
   cancelTargets.value = [...orders]
   cancelOpen.value = true
@@ -997,7 +983,7 @@ const canSendNotify = computed(() => {
 })
 
 function openNotifyModal() {
-  notifyForm.value.filters = createRecipientFilters(selectedSchool.value)
+  notifyForm.value.filters = createRecipientFilters(criteria.school)
   showNotifyModal.value = true
   loadNotifyTicketTypes()
 }
@@ -1050,22 +1036,6 @@ async function confirmSendNotify() {
   await runNotificationJob(job)
 }
 
-const EMAIL_STATUS_LABELS = {
-  sent: '郵件服務已接受',
-  accepted: '郵件服務已接受',
-  retry: '等待重試',
-  queued: '已排入寄送佇列',
-  sending: '寄送中',
-  uncertain: '寄送結果待查',
-  failed: '寄送失敗',
-  pending: '尚未寄出',
-  skipped: '無 Email'
-}
-
-function emailStatusLabel(order) {
-  return EMAIL_STATUS_LABELS[order.emailStatus] || '—'
-}
-
 const resendRequestIds = new Map()
 
 async function resendEmail(order) {
@@ -1091,34 +1061,426 @@ async function resendEmail(order) {
 </script>
 
 <style scoped>
+@import 'src/css/admin-buttons.scss';
 @import 'src/css/adminpage.scss';
 
-/* ---------- 取消所選訂單 ---------- */
+/* ---------- heading ---------- */
+
+.page-heading {
+  margin-bottom: 36px;
+}
+
+.notify-status {
+  margin: 14px 0 0;
+  color: var(--lunar);
+  font-size: 13px;
+}
+
+.notify-status.error {
+  color: var(--danger);
+}
+
+/* ---------- overview ---------- */
+
+.overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  padding: 20px 22px;
+  border: 1px solid var(--line-soft);
+  background: rgba(13, 16, 21, 0.6);
+}
+
+.overview .stats-row {
+  margin-top: 0;
+  gap: 18px 44px;
+}
+
+.overview .stat .num {
+  font-size: 22px;
+}
+
+.summary-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+/* ---------- status tabs ---------- */
+
+.status-tabs {
+  margin-top: 28px;
+}
+
+.status-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+}
+
+.tab-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 11px;
+  text-align: center;
+}
+
+.status-tabs button.active .tab-count {
+  border-color: rgba(228, 164, 104, 0.5);
+  color: var(--ember);
+}
+
+.status-tabs button.warn {
+  color: #e39a9a;
+}
+
+.status-tabs button.warn .tab-count {
+  border-color: rgba(201, 120, 120, 0.7);
+  background: rgba(201, 120, 120, 0.16);
+  color: #f0b0b0;
+}
+
+/* ---------- search and filters: stay in reach while scrolling ---------- */
+
+.order-toolbar {
+  position: sticky;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  z-index: 20;
+  margin-top: 18px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(5, 6, 8, 0.94);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.order-toolbar.unpinned {
+  position: relative;
+}
+
+.toolbar-row {
+  display: flex;
+  gap: 10px;
+}
+
+.search-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-box input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 44px 0 42px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--off-white);
+  font: inherit;
+  font-size: 14px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-box input:focus {
+  outline: none;
+  border-color: var(--ember);
+}
+
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  color: var(--lunar);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.search-key {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  color: var(--lunar);
+  font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 11px;
+  transform: translateY(-50%);
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lunar);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.search-clear:hover {
+  color: var(--ember);
+}
+
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.filter-toggle.active {
+  border-color: var(--ember);
+  color: var(--ember);
+}
+
+.filter-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  background: var(--ember);
+  color: #16110a;
+  font-size: 11px;
+  text-align: center;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(228, 164, 104, 0.45);
+  background: rgba(228, 164, 104, 0.1);
+  color: var(--off-white);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--ember);
+}
+
+.chip-clear {
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--lunar);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---------- the list ---------- */
+
+.orders-section {
+  margin-top: 24px;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  scroll-margin-top: 140px;
+}
+
+.orders-section .list-head h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 18px;
+}
+
+.list-meta {
+  margin: 0;
+  color: var(--lunar);
+  font-size: 12.5px;
+}
+
+.list-head {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-head .reload {
+  margin-left: auto;
+}
+
+.list-head .pager {
+  margin-left: auto;
+}
+
+.list-head .reload + .pager {
+  margin-left: 0;
+}
+
+.load-error,
+.exact-hit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.load-error {
+  color: var(--danger);
+}
+
+.exact-hit {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  color: rgba(242, 240, 233, 0.7);
+}
+
+.list-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.list-bar.bottom {
+  justify-content: flex-end;
+  padding: 12px 0 0;
+  border-bottom: 0;
+}
 
 /* a 44 px tall target around the box and its label */
-.select-order {
+.select-all {
   display: inline-flex;
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  margin: -8px 0 2px;
-  padding-right: 16px;
+  padding-left: 17px;
   color: var(--lunar);
-  font-size: 13px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
-.select-order input {
-  width: 20px;
-  height: 20px;
+.select-all input {
+  width: 18px;
+  height: 18px;
   margin: 0;
   accent-color: var(--ember);
 }
 
-.order-card.selected {
-  padding-left: 16px;
-  background: rgba(228, 164, 104, .03);
-  box-shadow: inset 3px 0 0 var(--ember);
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--lunar);
+  font-size: 12.5px;
+}
+
+.pager .btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.orders-section .empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- other tools ---------- */
+
+.tools {
+  margin-top: 64px;
+  border-top: 1px solid var(--line);
+}
+
+.tools > summary {
+  width: fit-content;
+  padding: 18px 0;
+  color: var(--lunar);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tools > summary:hover {
+  color: var(--ember);
+}
+
+.tools > .panel:first-of-type {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .overview {
+    padding: 16px;
+  }
+
+  .overview .stats-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: 14px;
+  }
+
+  .export-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .status-tabs {
+    gap: 4px 18px;
+  }
+
+  .search-key {
+    display: none;
+  }
+
+  .filter-toggle {
+    padding: 0 12px;
+  }
+
+  .select-all {
+    padding-left: 8px;
+  }
 }
 
 .selection-bar {

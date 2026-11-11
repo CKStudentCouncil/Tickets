@@ -20,7 +20,7 @@ import { httpsCallable } from 'firebase/functions'
 import { auth, db, functions } from 'src/boot/firebase'
 import { createCheckoutRecovery, submitRecoveredCheckout } from 'src/utils/checkoutRecovery'
 import { parseDate } from 'src/utils/datetime'
-import { scanOrderSearchPage } from 'src/utils/orderSearch'
+import { EMAIL_STATUS_GROUPS } from 'src/utils/orderSearch'
 
 const createOrderCallable = httpsCallable(functions, 'createOrder')
 const resendOrderEmailCallable = httpsCallable(functions, 'resendOrderEmail')
@@ -106,9 +106,9 @@ export const ORDER_PAGE_SIZE = 50
 function orderFilters({ school = 'all', emailStatus = 'all', delivered, paid } = {}) {
   const constraints = []
   if (school !== 'all') constraints.push(where('school', '==', school))
-  if (emailStatus === 'pending') constraints.push(where('emailStatus', 'in', ['pending', 'queued', 'sending', 'retry']))
-  else if (emailStatus === 'accepted') constraints.push(where('emailStatus', 'in', ['accepted', 'sent']))
-  else if (emailStatus !== 'all') constraints.push(where('emailStatus', '==', emailStatus))
+  const statuses = EMAIL_STATUS_GROUPS[emailStatus]
+  if (statuses?.length > 1) constraints.push(where('emailStatus', 'in', statuses))
+  else if (statuses) constraints.push(where('emailStatus', '==', statuses[0]))
   if (typeof delivered === 'boolean') constraints.push(where('delivered', '==', delivered))
   if (typeof paid === 'boolean') constraints.push(where('paid', '==', paid))
   return constraints
@@ -135,28 +135,17 @@ export function subscribeOrderPage({ filters, cursor, onData, onError }) {
     }, onError)
 }
 
-// Search every filtered order, scanning bounded batches until a full page of
-// matches (plus one lookahead) is found. Existing orders need no backfill.
-export function fetchOrderSearchPage({ filters = {}, searchText, cursor = null, signal }) {
-  return scanOrderSearchPage({
-    searchText, cursor, signal, pageSize: ORDER_PAGE_SIZE,
-    fetchBatch: async (batchCursor, batchSize) => {
-      const snapshot = await getDocsFromServer(pagedOrderQuery(filters, batchCursor, batchSize))
-      return snapshot.docs.map((item) => ({
-        order: { id: item.id, ...item.data() }, cursor: item
-      }))
-    }
-  })
-}
-
-// Export materializes the full filtered dataset in bounded requests. The
-// dashboard uses server aggregates; search retains only one page of matches.
-export async function fetchAllOrders(filters = {}) {
+// Every order the filters select, in bounded requests: for the export, and
+// for searching and the finer filters, which run in the browser
+// (useAdminOrders). `onProgress(count)` after each batch; `signal` stops it.
+export async function fetchAllOrders(filters = {}, { onProgress, signal } = {}) {
   const orders = []
   let cursor = null
   for (;;) {
+    if (signal?.aborted) throw Object.assign(new Error('Order load cancelled'), { name: 'AbortError' })
     const snapshot = await getDocsFromServer(pagedOrderQuery(filters, cursor, 250))
     orders.push(...snapshot.docs.map((item) => ({ id: item.id, ...item.data() })))
+    onProgress?.(orders.length)
     if (snapshot.docs.length < 250) return orders
     cursor = snapshot.docs.at(-1)
   }
@@ -212,6 +201,22 @@ export async function fetchOrderSummary(filters = {}) {
     orderCount: booked.orderCount, bookedAmount: booked.amount,
     paidAmount: fixed('paid', paid).amount, deliveredOrderCount: fixed('delivered', delivered).orderCount
   }
+}
+
+// How many orders each status tab holds under the other filters:
+// { [tabId]: count } for tabs [{ id, paid, delivered }] (null = either)
+export async function fetchStatusCounts(filters = {}, tabs = []) {
+  const counts = await Promise.all(tabs.map(async (tab) => {
+    const extra = {
+      ...(typeof tab.paid === 'boolean' ? { paid: tab.paid } : {}),
+      ...(typeof tab.delivered === 'boolean' ? { delivered: tab.delivered } : {})
+    }
+    const snapshot = await getAggregateFromServer(
+      query(collection(db, 'orders'), ...orderFilters({ ...filters, ...extra })), { orderCount: count() }
+    )
+    return [tab.id, snapshot.data().orderCount]
+  }))
+  return Object.fromEntries(counts)
 }
 
 function normalizeMetadata(data) {

@@ -1,14 +1,21 @@
-import { ref, computed, watch, onScopeDispose } from 'vue'
+import { ref, reactive, computed, watch, onScopeDispose } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { SCHOOLS, STREET_SCHOOL } from 'src/data/schools'
 import { formatDateTime } from 'src/utils/datetime'
 import { getBuyerTypeLabel, STUDENT_DECLARATION_REASONS } from 'src/utils/buyerIdentity'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
 import { EMAIL_STATUS } from 'src/utils/orderBackup'
+import { createOrderFilter, createOrderMatcher } from 'src/utils/orderSearch'
 import {
+  LOCAL_FILTER_KEYS, STATUS_TABS, criteriaFromQuery, criteriaToQuery, emptyCriteria,
+  localFilterCount, summarizeOrders, tabOf
+} from 'src/utils/adminOrderFilters'
+import {
+  ORDER_PAGE_SIZE,
   fetchAllOrders,
-  fetchOrderSearchPage,
   subscribeOrderPage,
   fetchOrderSummary,
+  fetchStatusCounts,
   updateOrderPayment,
   deleteOrder as deleteOrderDoc
 } from 'src/services/orderService'
@@ -172,33 +179,43 @@ function buildSchoolSheets(exportOrders) {
   })
 }
 
-// The order list tabs. The last two find orders whose payment and pickup
-// disagree: paid but not collected yet, or handed over but never marked paid.
-export const ORDER_TABS = [
-  { id: 'all', label: '全部訂單', heading: '所有訂單', filters: {} },
-  { id: 'delivered', label: '已領票', heading: '已領票訂單', filters: { delivered: true } },
-  { id: 'paidNotDelivered', label: '已付款未領票', heading: '已付款、未領票的訂單', filters: { paid: true, delivered: false } },
-  { id: 'deliveredNotPaid', label: '已領票未付款', heading: '已領票、未付款的訂單', filters: { delivered: true, paid: false } }
-]
 
+const normalizeSearch = (text) => text.normalize('NFKC').trim().toLowerCase()
+
+// The admin order list. Two modes:
+//   live   only the filters Firestore indexes (學校, 確認信, 付款, 領票): one
+//          live page at a time, totals from server aggregates
+//   local  a search or a finer filter (票種, 身分, 日期…): every order of the
+//          school / 確認信 filters is read once (fetchAllOrders) and filtered,
+//          counted and paged in the browser, so changing them is instant
+// The filters live in the query string (src/utils/adminOrderFilters.js).
 export function useAdminOrders({ showToast }) {
-  const orders = ref([])
+  const route = useRoute()
+  const router = useRouter()
+  const initial = criteriaFromQuery(route.query)
+  const criteria = reactive(initial.criteria)
+  const searchInput = ref(initial.search)
+  const searchText = ref(initial.search)
+  const searchQuery = computed(() => normalizeSearch(searchText.value))
+
+  const liveOrders = ref([])
   const loading = ref(true)
   const loadError = ref('')
   const fromCache = ref(false)
-  const activeTab = ref('all')
-  const selectedSchool = ref('all')
-  const customerSearchInput = ref('')
-  const emailFilter = ref('all')
-  const debouncedCustomerSearch = ref('')
   const pageNumber = ref(1)
-  const hasNext = ref(false)
+  const liveHasNext = ref(false)
   const pendingPaymentIds = ref(new Set())
   const exporting = ref(false)
-  const summary = ref(null)
+  const liveSummary = ref(null)
+  const liveCounts = ref(null)
   const summaryError = ref('')
   const summaryLoading = ref(false)
-  const summaryUpdatedAt = ref(null)
+  // every order under the school / 確認信 filters, in local mode
+  const pool = ref(null)
+  const poolProgress = ref(0)
+  const poolUpdatedAt = ref(null)
+  let poolKey = ''
+  let poolController = null
   let unsubscribe = null
   let displayedQueryKey = ''
   let pageCursor = null
@@ -209,38 +226,93 @@ export function useAdminOrders({ showToast }) {
   let summaryFilterKey = ''
   let summaryTimer
   let searchTimer
-  let searchController = null
 
-  const currentTab = computed(() => ORDER_TABS.find((tab) => tab.id === activeTab.value) || ORDER_TABS[0])
-  const filters = computed(() => ({
-    school: selectedSchool.value,
-    emailStatus: emailFilter.value,
-    ...currentTab.value.filters
+  const currentTab = computed(() => tabOf(criteria))
+  const activeTab = computed(() => currentTab.value?.id || '')
+  const baseFilters = computed(() => ({ school: criteria.school, emailStatus: criteria.emailStatus }))
+  const serverFilters = computed(() => ({
+    ...baseFilters.value,
+    ...(typeof criteria.paid === 'boolean' ? { paid: criteria.paid } : {}),
+    ...(typeof criteria.delivered === 'boolean' ? { delivered: criteria.delivered } : {})
   }))
-  // the tabs that list only collected orders, with 領票人員統計
-  const deliveredOnly = computed(() => currentTab.value.filters.delivered === true)
-
-  watch(customerSearchInput, (val) => {
-    clearTimeout(searchTimer)
-    // Clearing search immediately returns to the live list.
-    if (!val.trim()) debouncedCustomerSearch.value = ''
-    else searchTimer = setTimeout(() => {
-      debouncedCustomerSearch.value = val.normalize('NFKC').trim().toLowerCase()
-    }, 400)
+  const isSearching = computed(() => Boolean(searchQuery.value))
+  const localMode = computed(() => isSearching.value || localFilterCount(criteria) > 0)
+  // the filters in the 篩選 panel (the tabs and search show by themselves)
+  const activeFilterCount = computed(() =>
+    localFilterCount(criteria) + (criteria.school !== 'all') + (criteria.emailStatus !== 'all'))
+  const deliveredOnly = computed(() => criteria.delivered === true)
+  const heading = computed(() => {
+    if (isSearching.value) return '搜尋結果'
+    return currentTab.value?.heading || '篩選結果'
   })
-  const isSearching = computed(() => Boolean(debouncedCustomerSearch.value))
-  const currentOrders = computed(() => orders.value)
-  const currentStats = computed(() => calculateStatistics(currentOrders.value))
+
+  /* ---------- local mode ---------- */
+
+  const localBase = computed(() => {
+    if (!localMode.value || !pool.value) return []
+    const fine = createOrderFilter(Object.fromEntries(LOCAL_FILTER_KEYS.map((key) => [key, criteria[key]])))
+    const matchesText = createOrderMatcher(searchQuery.value)
+    return pool.value.filter((order) => fine(order) && matchesText(order))
+  })
+  const localMatches = computed(() => {
+    const status = createOrderFilter({ paid: criteria.paid, delivered: criteria.delivered })
+    return localBase.value.filter(status)
+  })
+  const localCounts = computed(() => Object.fromEntries(STATUS_TABS.map((tab) => {
+    const status = createOrderFilter({ paid: tab.paid, delivered: tab.delivered })
+    return [tab.id, localBase.value.filter(status).length]
+  })))
+
+  async function loadPool({ force = false } = {}) {
+    const key = JSON.stringify(baseFilters.value)
+    if (!force && pool.value && poolKey === key) {
+      loading.value = false
+      return
+    }
+    poolController?.abort()
+    const controller = new AbortController()
+    poolController = controller
+    if (poolKey !== key) pool.value = null
+    loading.value = true
+    loadError.value = ''
+    fromCache.value = false
+    poolProgress.value = 0
+    try {
+      const orders = await fetchAllOrders(baseFilters.value, {
+        signal: controller.signal,
+        onProgress: (count) => { if (poolController === controller) poolProgress.value = count }
+      })
+      if (controller.signal.aborted) return
+      pool.value = orders
+      poolKey = key
+      poolUpdatedAt.value = new Date()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      loadError.value = '訂單載入失敗，請重試。'
+      console.error(error)
+    } finally {
+      if (poolController === controller) {
+        poolController = null
+        loading.value = false
+      }
+    }
+  }
+
+  /* ---------- live mode ---------- */
 
   async function refreshSummary() {
+    if (localMode.value) return
     const sequence = ++summarySequence
     summaryLoading.value = true
     summaryError.value = ''
     try {
-      const result = await fetchOrderSummary(filters.value)
+      const [result, counts] = await Promise.all([
+        fetchOrderSummary(serverFilters.value),
+        fetchStatusCounts(baseFilters.value, STATUS_TABS)
+      ])
       if (sequence === summarySequence) {
-        summary.value = result
-        summaryUpdatedAt.value = new Date()
+        liveSummary.value = result
+        liveCounts.value = counts
       }
     } catch (error) {
       if (sequence === summarySequence) {
@@ -257,69 +329,48 @@ export function useAdminOrders({ showToast }) {
     summaryTimer = setTimeout(refreshSummary, 400)
   }
 
-  function fetchOrders({ reset = false } = {}) {
+  function fetchOrders({ reset = false, reload = false } = {}) {
     started = true
-    const filterKey = JSON.stringify(filters.value)
-    const summaryFiltersChanged = summaryFilterKey !== filterKey
-    if (summaryFiltersChanged) {
-      summaryFilterKey = filterKey
-      summary.value = null
-      summaryUpdatedAt.value = null
-      ++summarySequence
-      clearTimeout(summaryTimer)
-    }
     if (reset) {
       pageNumber.value = 1
       cursors = [null]
     }
     unsubscribe?.()
     unsubscribe = null
-    searchController?.abort()
-    searchController = null
     const sequence = ++pageSequence
-    const queryKey = JSON.stringify({
-      filters: filters.value, search: debouncedCustomerSearch.value, page: pageNumber.value
-    })
-    if (displayedQueryKey && displayedQueryKey !== queryKey) orders.value = []
-    loading.value = true
-    loadError.value = ''
-    hasNext.value = false
-    if (isSearching.value) {
-      const controller = new AbortController()
-      searchController = controller
-      fromCache.value = false
-      fetchOrderSearchPage({
-        filters: filters.value,
-        searchText: debouncedCustomerSearch.value,
-        cursor: cursors[pageNumber.value - 1],
-        signal: controller.signal
-      }).then((result) => {
-        if (sequence !== pageSequence) return
-        orders.value = result.orders
-        displayedQueryKey = queryKey
-        pageCursor = result.cursor
-        hasNext.value = result.hasNext
-      }).catch((error) => {
-        if (sequence !== pageSequence || controller.signal.aborted) return
-        loadError.value = '訂單搜尋失敗，請重試。'
-        console.error(error)
-      }).finally(() => {
-        if (sequence === pageSequence) loading.value = false
-      })
-      if (summaryFiltersChanged) refreshSummary()
+    if (localMode.value) {
+      summaryFilterKey = ''
+      ++summarySequence
+      clearTimeout(summaryTimer)
+      loadPool({ force: reload })
       return
     }
+    poolController?.abort()
+    const filters = serverFilters.value
+    const filterKey = JSON.stringify(filters)
+    const summaryFiltersChanged = summaryFilterKey !== filterKey
+    if (summaryFiltersChanged) {
+      summaryFilterKey = filterKey
+      liveSummary.value = null
+      ++summarySequence
+      clearTimeout(summaryTimer)
+    }
+    const queryKey = JSON.stringify({ filters, page: pageNumber.value })
+    if (displayedQueryKey && displayedQueryKey !== queryKey) liveOrders.value = []
+    loading.value = true
+    loadError.value = ''
+    liveHasNext.value = false
     unsubscribe = subscribeOrderPage({
-      filters: filters.value,
+      filters,
       cursor: cursors[pageNumber.value - 1],
       onData: (result) => {
         if (sequence !== pageSequence) return
         if (!result.fromCache || result.orders.length || displayedQueryKey !== queryKey) {
-          orders.value = result.orders
+          liveOrders.value = result.orders
           displayedQueryKey = queryKey
         }
         pageCursor = result.cursor
-        hasNext.value = result.hasNext
+        liveHasNext.value = result.hasNext
         fromCache.value = result.fromCache
         loading.value = false
         loadError.value = ''
@@ -332,13 +383,92 @@ export function useAdminOrders({ showToast }) {
         console.error(error)
       }
     })
-    refreshSummary()
+    if (summaryFiltersChanged) refreshSummary()
   }
 
-  watch([filters, debouncedCustomerSearch], () => { if (started) fetchOrders({ reset: true }) })
+  /* ---------- what the page shows ---------- */
+
+  const currentOrders = computed(() => {
+    if (!localMode.value) return liveOrders.value
+    const start = (pageNumber.value - 1) * ORDER_PAGE_SIZE
+    return localMatches.value.slice(start, start + ORDER_PAGE_SIZE)
+  })
+  const hasNext = computed(() => (localMode.value
+    ? localMatches.value.length > pageNumber.value * ORDER_PAGE_SIZE
+    : liveHasNext.value))
+  const pageCount = computed(() => (localMode.value
+    ? Math.max(1, Math.ceil(localMatches.value.length / ORDER_PAGE_SIZE))
+    : null))
+  const matchCount = computed(() => (localMode.value && pool.value ? localMatches.value.length : null))
+  const summary = computed(() => {
+    if (!localMode.value) return liveSummary.value
+    return pool.value ? summarizeOrders(localMatches.value) : null
+  })
+  const statusCounts = computed(() => {
+    if (!localMode.value) return liveCounts.value
+    return pool.value ? localCounts.value : null
+  })
+  const currentStats = computed(() => calculateStatistics(currentOrders.value))
+
+  /* ---------- filters, search and the query string ---------- */
+
+  function setActiveTab(id) {
+    const tab = STATUS_TABS.find((item) => item.id === id)
+    if (!tab) return
+    criteria.paid = tab.paid
+    criteria.delivered = tab.delivered
+  }
+
+  function setCriteria(next) {
+    Object.assign(criteria, next)
+  }
+
+  function clearFilters() {
+    const { paid, delivered } = criteria
+    Object.assign(criteria, emptyCriteria(), { paid, delivered })
+    clearSearch()
+  }
+
+  function clearSearch() {
+    clearTimeout(searchTimer)
+    searchInput.value = ''
+    searchText.value = ''
+  }
+
+  watch(searchInput, (value) => {
+    clearTimeout(searchTimer)
+    // clearing returns at once; typing waits for a pause
+    if (!value.trim()) searchText.value = ''
+    else searchTimer = setTimeout(() => { searchText.value = value.trim() }, 250)
+  })
+
+  watch([serverFilters, localMode], () => { if (started) fetchOrders({ reset: true }) })
+  // the browser-side filters only page back to the start
+  watch(
+    () => [searchQuery.value, ...LOCAL_FILTER_KEYS.map((key) => JSON.stringify(criteria[key]))],
+    () => { if (localMode.value) pageNumber.value = 1 }
+  )
+
+  const queryOf = () => criteriaToQuery(criteria, searchText.value)
+  const sameQuery = (a, b) => JSON.stringify(a) === JSON.stringify(Object.fromEntries(
+    Object.entries(b).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])
+  ))
+  watch(queryOf, (query) => {
+    if (!sameQuery(query, route.query)) router.replace({ query }).catch(() => {})
+  }, { deep: true })
+  // back / forward to another filtered list
+  watch(() => route.query, (query) => {
+    if (sameQuery(queryOf(), query)) return
+    const next = criteriaFromQuery(query)
+    Object.assign(criteria, next.criteria)
+    clearTimeout(searchTimer)
+    searchInput.value = next.search
+    searchText.value = next.search
+  })
+
   onScopeDispose(() => {
     unsubscribe?.()
-    searchController?.abort()
+    poolController?.abort()
     clearTimeout(searchTimer)
     clearTimeout(summaryTimer)
     ++pageSequence
@@ -346,24 +476,31 @@ export function useAdminOrders({ showToast }) {
   })
 
   function nextPage() {
-    if (loading.value || !hasNext.value || !pageCursor) return
-    cursors[pageNumber.value] = pageCursor
+    if (loading.value || !hasNext.value) return
+    if (!localMode.value) {
+      if (!pageCursor) return
+      cursors[pageNumber.value] = pageCursor
+    }
     pageNumber.value += 1
-    fetchOrders()
+    if (!localMode.value) fetchOrders()
   }
 
   function previousPage() {
     if (loading.value || pageNumber.value === 1) return
     pageNumber.value -= 1
-    fetchOrders()
+    if (!localMode.value) fetchOrders()
   }
 
+  /* ---------- changes to orders ---------- */
+
   function patchOrder(orderId, patch) {
-    orders.value = orders.value.map((order) => order.id === orderId ? { ...order, ...patch } : order)
+    const apply = (list) => list.map((order) => (order.id === orderId ? { ...order, ...patch } : order))
+    liveOrders.value = apply(liveOrders.value)
+    if (pool.value) pool.value = apply(pool.value)
   }
 
   async function updatePaymentStatus(orderId, paid) {
-    const order = orders.value.find((item) => item.id === orderId)
+    const order = currentOrders.value.find((item) => item.id === orderId)
     if (!order || pendingPaymentIds.value.has(orderId) || Boolean(order.paid) === paid) return
     if (!window.confirm(`確定將訂單 ${orderId} 標記為${paid ? '已付款' : '未付款'}嗎？`)) return
     pendingPaymentIds.value = new Set([...pendingPaymentIds.value, orderId])
@@ -380,10 +517,11 @@ export function useAdminOrders({ showToast }) {
   }
 
   // gone from `orders` (deleted or cancelled); a live page drops it by
-  // itself, a page of search results does not
+  // itself, the orders read for local mode do not
   function dropOrder(orderIds) {
     const gone = new Set([].concat(orderIds))
-    orders.value = orders.value.filter((order) => !gone.has(order.id))
+    liveOrders.value = liveOrders.value.filter((order) => !gone.has(order.id))
+    if (pool.value) pool.value = pool.value.filter((order) => !gone.has(order.id))
     refreshSummary()
   }
 
@@ -396,14 +534,16 @@ export function useAdminOrders({ showToast }) {
   async function exportToExcel() {
     if (exporting.value) return
     exporting.value = true
-    // Freeze filters before awaiting imports/reads. The export and dashboard
-    // summary cover these filters; the search keyword only narrows the list.
-    const exportFilters = { ...filters.value }
-    const exportTab = currentTab.value
+    // Freeze what is exported before awaiting imports/reads: in local mode
+    // every match (all pages), otherwise everything the filters select
+    const exportFilters = { ...serverFilters.value }
+    const localOrders = localMode.value ? [...localMatches.value] : null
+    const tab = currentTab.value
     const onlyDelivered = exportFilters.delivered === true
+    const label = localOrders || !tab ? '篩選結果' : tab.id === 'all' ? '' : tab.label
     try {
       const [exportOrders, excelModule, saverModule] = await Promise.all([
-        fetchAllOrders(exportFilters), import('exceljs'), import('file-saver')
+        localOrders || fetchAllOrders(exportFilters), import('exceljs'), import('file-saver')
       ])
       const ExcelJS = excelModule.default
       const saveAs = saverModule.saveAs || saverModule.default.saveAs || saverModule.default
@@ -421,7 +561,7 @@ export function useAdminOrders({ showToast }) {
           summaryRows.push({ 項目名稱: updater, 總數量: `${count} 筆訂單`, 訂單金額: totalAmount })
         })
       }
-      const sheetPrefix = exportTab.id === 'all' ? '全部' : exportTab.label
+      const sheetPrefix = label || '全部'
       const { rows, merges } = buildOrderRows(exportOrders)
       const workbook = new ExcelJS.Workbook()
       appendJsonWorksheet(workbook, `${sheetPrefix}票券統計`, summaryRows)
@@ -431,7 +571,7 @@ export function useAdminOrders({ showToast }) {
       })
       const schoolPrefix = exportFilters.school !== 'all' ? `${exportFilters.school}_` : ''
       const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date())
-      const filename = `${schoolPrefix}${exportTab.id === 'all' ? '' : exportTab.label}訂單統計_${date}.xlsx`
+      const filename = `${schoolPrefix}${label}訂單統計_${date}.xlsx`
       const excelBuffer = await workbook.xlsx.writeBuffer()
       saveAs(new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), filename)
       showToast('Excel 已匯出')
@@ -445,14 +585,14 @@ export function useAdminOrders({ showToast }) {
 
   return {
     // 路宣 sales sit under STREET_SCHOOL, for the list filter and notices alike
-    schools: [...SCHOOLS, STREET_SCHOOL], orders, loading, loadError, fromCache, activeTab,
-    orderTabs: ORDER_TABS, currentTab, deliveredOnly,
-    selectedSchool, customerSearchInput, searchQuery: debouncedCustomerSearch,
-    isSearching, emailFilter, patchOrder, currentOrders,
-    currentStats, summary, summaryError, summaryLoading, summaryUpdatedAt, pageNumber, hasNext,
-    pendingPaymentIds, exporting, nextPage, previousPage, refreshSummary,
-    setActiveTab: (tab) => { activeTab.value = tab }, fetchOrders,
-    updatePaymentStatus, deleteOrder, dropOrder, exportToExcel, calculateDeliveryStats,
-    formatDate: formatDateTime
+    schools: [...SCHOOLS, STREET_SCHOOL],
+    criteria, searchInput, searchQuery, isSearching, localMode, activeFilterCount,
+    statusTabs: STATUS_TABS, activeTab, currentTab, heading, statusCounts, deliveredOnly,
+    setActiveTab, setCriteria, clearFilters, clearSearch,
+    currentOrders, currentStats, loading, loadError, fromCache, poolProgress, poolUpdatedAt, matchCount,
+    summary, summaryError, summaryLoading, refreshSummary,
+    pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,
+    pendingPaymentIds, exporting, patchOrder, updatePaymentStatus, deleteOrder, dropOrder,
+    exportToExcel, calculateDeliveryStats, formatDate: formatDateTime
   }
 }
