@@ -11,7 +11,7 @@ import {
 } from '../../lib/stockGate.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
-assert.ok(hasRedisServer(), 'the stock gate tests need redis-server (e.g. apt install redis-server)')
+assert.ok(hasRedisServer(), 'the stock gate tests need redis-server (e.g. apt install redis-server) or REDIS_PORT')
 
 const callCreate = ((wrapped) => (data, context = {}) => wrapped({ data: asOwnPerson(data, context), ...context }))(fft.wrap(functions.createOrder))
 const callRelease = fft.wrap(functions.releaseOrderStock)

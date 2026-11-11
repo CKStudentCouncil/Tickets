@@ -1,7 +1,8 @@
 // A local stand-in for Upstash, for the stock gate tests: a real redis-server
 // (so the gate's Lua scripts run as they would on Upstash) behind a small
 // HTTP server that speaks Upstash's REST protocol (POST a JSON command array,
-// get { result } or { error }). Needs `redis-server` on the PATH.
+// get { result } or { error }). Needs `redis-server` on the PATH, or
+// REDIS_PORT naming a Redis already listening on 127.0.0.1 (CI's container).
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
@@ -73,12 +74,17 @@ async function freePort() {
   return port
 }
 
-export const hasRedisServer = () => spawnSync('redis-server', ['--version']).status === 0
+const runningPort = process.env.REDIS_PORT ? Number(process.env.REDIS_PORT) : null
 
-// Starts redis-server and the REST front. Returns { url, token, redis, stop }.
+export const hasRedisServer = () => runningPort !== null || spawnSync('redis-server', ['--version']).status === 0
+
+// Starts redis-server (unless REDIS_PORT names a running one) and the REST
+// front. Returns { url, token, redis, stop }.
 export async function startUpstash() {
-  const port = await freePort()
-  const server = spawn('redis-server', ['--port', String(port), '--save', '', '--appendonly', 'no'], { stdio: 'ignore' })
+  const port = runningPort ?? await freePort()
+  const server = runningPort === null
+    ? spawn('redis-server', ['--port', String(port), '--save', '', '--appendonly', 'no'], { stdio: 'ignore' })
+    : null
   let redis
   for (let i = 0; !redis; i++) {
     try {
@@ -116,7 +122,7 @@ export async function startUpstash() {
     async stop() {
       redis.close()
       http.close()
-      server.kill()
+      server?.kill()
     }
   }
 }

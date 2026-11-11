@@ -20,6 +20,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    # the stock gate's emulator tests need a Redis; a container from Docker
+    # Hub, since the runner's Ubuntu apt mirrors have failed to resolve
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+
+    env:
+      REDIS_PORT: 6379
+
     steps:
       - uses: actions/checkout@v4
 
@@ -36,18 +47,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-
-      # the stock gate's emulator tests run a local Redis; retried because the
-      # runner's Ubuntu mirrors sometimes fail to resolve for a few minutes
-      - name: Install redis-server
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update -o Acquire::Retries=3 &&
-              sudo apt-get install -y -o Acquire::Retries=3 redis-server && exit 0
-            echo "apt attempt $attempt failed; retrying in 60s"
-            sleep 60
-          done
-          exit 1
 
       - run: yarn global add firebase-tools && echo "$(yarn global bin)" >> "$GITHUB_PATH"
 
