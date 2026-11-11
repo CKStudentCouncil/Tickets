@@ -4,7 +4,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { hasRedisServer, startUpstash } from '../redis/upstash.js'
 import {
   COUNT_TTL_S, admitToStock, gateKey, gateSlack, giveBackToStock, holdKey, resetStockGate, seedStockGate
@@ -13,7 +13,7 @@ import {
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 assert.ok(hasRedisServer(), 'the stock gate tests need redis-server (e.g. apt install redis-server)')
 
-const callCreate = ((wrapped) => (data, context = {}) => wrapped({ data, ...context }))(fft.wrap(functions.createOrder))
+const callCreate = ((wrapped) => (data, context = {}) => wrapped({ data: asOwnPerson(data, context), ...context }))(fft.wrap(functions.createOrder))
 const callRelease = fft.wrap(functions.releaseOrderStock)
 const callPlan = fft.wrap(functions.planStockShards)
 

@@ -7,11 +7,16 @@
         :card="cameraMode !== 'qr'"
         :qr="cameraMode !== 'card'"
         :lookup="false"
-        title="QR Code 和學生證都可以掃"
+        title="QR Code、學生證、身分證和健保卡都可以掃"
         compact
         :expect="expectedCard"
         :scanned="scannedOne"
+        :id-card="expectedIdCard"
+        :id-cards="readsIdCards"
+        any-card
         @read="({ studentId }) => handleCard(studentId)"
+        @id-card="handleIdCard"
+        @id-card-found="handleIdCardFound"
         @qr="handleQr"
         @camera="saveCamera"
       />
@@ -34,7 +39,7 @@
       <!-- a 學號 with several orders -->
       <div v-else-if="prompt?.kind === 'choose'" class="station-prompt" role="dialog" aria-label="選擇訂單">
         <p class="prompt-title">{{ prompt.title }}</p>
-        <p class="prompt-text">點選要領的那一筆，或直接掃那一筆的 QR Code{{ prompt.scans?.studentId ? '；學生證不用再掃，每一筆掃 QR Code 就好' : '' }}</p>
+        <p class="prompt-text">點選要領的那一筆，或直接掃那一筆的 QR Code{{ prompt.scans?.studentId ? '；學生證不用再掃，每一筆掃 QR Code 就好' : prompt.scans?.idCard ? '；證件不用再掃' : '' }}</p>
         <div class="choose-list">
           <button v-for="item in prompt.orders" :key="item.id" type="button" class="choose-row" @click="choose(item)">
             <strong>{{ item.customerName || '（未填姓名）' }}</strong>
@@ -164,6 +169,7 @@ import { fetchCancelledOrder, fetchOrder, findStudentOrders, lookupOrders, updat
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { useAuthStore } from 'src/stores/auth'
 import { amountText, cardMatches, pickupChecks } from 'src/utils/pickupChecks'
+import { lineHasName } from 'src/utils/idCardOcr'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
 import { parseTicketQr } from 'src/utils/ticketQr'
 import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest, stackOf } from 'src/utils/ticketSerials'
@@ -224,7 +230,7 @@ const CAMERA_KEY = 'cksc.scanCamera'
 const SERIAL_KEY = 'cksc.ticketSerials'
 
 const ticketTypes = ref([])
-// { order, scans: { code, studentId }, exceptions: { qr, id },
+// { order, scans: { code, studentId }, exceptions: { qr, id, idcard },
 //   serials: { [stack]: numbers typed for this order }, duplicates }
 const current = ref(null)
 const loading = ref(false)
@@ -378,11 +384,41 @@ const checks = computed(() => current.value && pickupChecks(current.value.order,
   ticketTypes: ticketTypes.value,
   scans: current.value.scans,
   exceptions: current.value.exceptions,
-  isAdmin: auth.isAdmin
+  isAdmin: auth.isAdmin,
+  idCardCamera: props.camera && props.cameraMode !== 'qr'
 }))
 
-const idleTitle = computed(() => (props.camera ? '掃 QR Code 或學生證開始' : '等待掃描'))
-const idleText = computed(() => props.idleHint || '先掃哪一個都可以，相機會一直開著，等你掃下一樣')
+// 身分證／健保卡: the name and birthday the camera looks for on the card held
+// up, until it has read both or staff looked at the card themselves
+const expectedIdCard = computed(() => {
+  const entry = current.value
+  if (!entry || entry.order.delivered || !checks.value?.needsIdCard) return null
+  const checked = entry.exceptions.idcard
+  if (checked && checked.read !== 'birthday') return null
+  return { name: entry.order.customerName || '', birthday: entry.order.customerBirthday || '' }
+})
+
+// the camera read the order's name or birthday off the card: the row is
+// ticked, and a later frame with the name too says so
+function handleIdCard({ read }) {
+  const entry = current.value
+  if (!entry || !expectedIdCard.value || panel.value?.dialogOpen?.()) return
+  const first = !entry.exceptions.idcard
+  entry.exceptions = { ...entry.exceptions, idcard: { checked: true, read } }
+  panelError.value = ''
+  if (first) feedback('ok')
+}
+
+// some ticket type is collected with an ID card or NHI card (票種管理): this
+// desk's camera reads them too
+// (unless the server cannot look orders up by birthday: findsByIdCard)
+const readsIdCards = computed(() => props.camera && findsByIdCard.value && ticketTypes.value.some((type) => type?.requireIdCard === true))
+const idleTitle = computed(() => (props.camera ? '掃 QR Code 或證件開始' : '等待掃描'))
+// a card scanned before the QR code finds its order only when readsIdCards;
+// otherwise an ID card or NHI card is checked after it
+const idleText = computed(() => props.idleHint || (readsIdCards.value
+  ? '學生證、身分證、健保卡都可以掃；先掃哪一個都可以，相機會一直開著，等你掃下一樣'
+  : 'QR Code 和學生證先掃哪一個都可以；身分證、健保卡請在掃完 QR Code 後再放進框內'))
 
 let loadSequence = 0
 // the order load in progress: a card or a search waits for it, so neither
@@ -468,7 +504,7 @@ function say(text, tone = 'bad', duration = NOTICE_MS) {
 
 // ---------- scans ----------
 // a card carried over from the student's last order is not work done here
-const hasProgress = (entry) => !!(entry && (entry.scans.code || (entry.scans.studentId && !entry.scans.cardCarried) || entry.exceptions.qr || entry.exceptions.id))
+const hasProgress = (entry) => !!(entry && (entry.scans.code || (entry.scans.studentId && !entry.scans.cardCarried) || entry.exceptions.qr || entry.exceptions.id || entry.exceptions.idcard))
 const blank = () => ({ code: '', studentId: '', cardCarried: false })
 
 // { studentId, at }: the last student card read at this station
@@ -545,6 +581,102 @@ async function handleCard(value, hintOrderId = '') {
   feedback('ok')
   const list = waiting.length ? waiting : orders
   prompt.value = { kind: 'choose', title: `學號 ${studentId} 有 ${list.length} 筆訂單`, orders: list, scans: { studentId } }
+}
+
+// An ID card or NHI card with no order waiting for one. The camera sends
+// every frame's dates and text while the card is in view: the orders of
+// buyers born on those dates are asked for once, and the one whose name the
+// frames have is opened with its 身分證／健保卡 row ticked (the QR code is
+// still scanned). A name is not always read at once, so only a card held up
+// for ID_CARD_GIVE_UP_MS without one is said to have no order
+const ID_CARD_VIEW_MS = 5000
+const ID_CARD_GIVE_UP_MS = 4000
+const BIRTHDAY_KEEP_MS = 30000
+// 民國 date → { at, orders: Promise<[order summaries]> }
+const bornOn = new Map()
+// false once findStudentOrders refused a lookup by birthday: the functions
+// deployed are older than this page. A card then only ticks the row of the
+// order shown, after its QR code
+const findsByIdCard = ref(true)
+
+function idCardLookupError(error) {
+  const code = String(error?.code || '').replace('functions/', '')
+  if (code === 'permission-denied') return '這個帳號不能查訂單，請用工作人員帳號登入'
+  if (code === 'unavailable' || code === 'deadline-exceeded' || !navigator.onLine) return '網路不穩，證件查不到訂單；請再掃一次，或改掃 QR Code'
+  return `用證件查訂單失敗（${code || 'unknown'}）；請改掃 QR Code`
+}
+// the card in view: { since, at, lines } of its frames so far
+let cardInView = null
+
+function ordersBornOn(dates) {
+  const now = Date.now()
+  const missing = dates.filter((date) => !(bornOn.get(date)?.at > now - BIRTHDAY_KEEP_MS))
+  if (missing.length) {
+    const asked = lookupOrders({ kind: 'birthdays', birthdays: missing }).then((found) => found.orders || [])
+    // a failed lookup is asked again with the next frame
+    asked.catch(() => missing.forEach((date) => bornOn.delete(date)))
+    missing.forEach((date) => bornOn.set(date, { at: now, orders: asked.then((orders) => orders.filter((order) => order.customerBirthday === date)) }))
+  }
+  return Promise.all(dates.map((date) => bornOn.get(date).orders)).then((lists) => lists.flat())
+}
+
+async function handleIdCardFound({ dates, lines }) {
+  if (panel.value?.dialogOpen?.() || !dates?.length || !findsByIdCard.value) return
+  const now = Date.now()
+  if (!cardInView || now - cardInView.at > ID_CARD_VIEW_MS) cardInView = { since: now, at: now, lines: [] }
+  const card = cardInView
+  card.at = now
+  card.lines.push(...lines)
+  const named = (order) => card.lines.some((line) => lineHasName(line, order.customerName))
+  // the buyer shown, whose card is still in view
+  const shown = current.value
+  if (shown && !shown.order.delivered && dates.includes(shown.order.customerBirthday) && named(shown.order)) return
+  if (loading.value || prompt.value) return
+
+  let born
+  try {
+    born = await ordersBornOn(dates)
+  } catch (error) {
+    console.error('ID card order lookup failed', error)
+    // functions from before the lookup by birthday take it for a bad 學號
+    if (String(error?.code || '').includes('invalid-argument')) {
+      findsByIdCard.value = false
+      feedback('bad')
+      say('身分證、健保卡還不能用來找訂單（伺服器尚未更新）：請先掃 QR Code，再把證件放進框內核對', 'bad', 8000)
+    } else if (card === cardInView && isNew('idcard:failed')) {
+      feedback('bad')
+      say(idCardLookupError(error))
+    }
+    return
+  }
+  // an earlier frame of this card opened its order meanwhile
+  if (card !== cardInView || loading.value || prompt.value) return
+  const orders = born.filter(named)
+  if (!orders.length) {
+    if (now - card.since < ID_CARD_GIVE_UP_MS) {
+      say('讀到身分證或健保卡，核對姓名中…', 'info', 2000)
+    } else if (isNew(`idcard:none:${dates.join(',')}`)) {
+      feedback('bad')
+      say('這張證件的姓名和生日找不到訂單：請對方出示 QR Code，或用姓名查詢', 'bad', 6000)
+    }
+    return
+  }
+  const scans = { idCard: 'name_birthday' }
+  const waiting = orders.filter((order) => !order.delivered)
+  const pick = waiting.length === 1 ? waiting[0] : orders.length === 1 ? orders[0] : null
+  // a card left in view counts once, like a student card: not again for the
+  // order just collected or cleared from the list
+  if (!isNew(`idcard:${pick ? pick.id : dates.join(',')}`)) return
+  cardInView = null
+  done.value = null
+  notice.value = null
+  if (pick) {
+    route(pick.id, scans)
+    return
+  }
+  feedback('ok')
+  const list = waiting.length ? waiting : orders
+  prompt.value = { kind: 'choose', title: `${list[0].customerName} 有 ${list.length} 筆訂單`, orders: list, scans }
 }
 
 function searchError(error) {
@@ -640,6 +772,11 @@ function addScans(scans) {
     next.cardCarried = false
     changed = true
   }
+  // the buyer's ID card or NHI card, read for the order already shown
+  if (scans.idCard && !entry.exceptions.idcard) {
+    entry.exceptions = { ...entry.exceptions, idcard: { checked: true, read: scans.idCard } }
+    changed = true
+  }
   if (!changed) return
   entry.scans = next
   panelError.value = ''
@@ -692,10 +829,12 @@ async function loadOrder(orderId, scans, known) {
       return
     }
     const carried = !scans.studentId && !order.delivered ? carriedCard(order) : ''
+    // found by the buyer's ID card or NHI card: its row is ticked already
+    const { idCard = '', ...scanned } = scans
     current.value = {
       order: { ...order, delivered: !!order.delivered },
-      scans: { ...blank(), ...scans, ...(carried ? { studentId: carried, cardCarried: true } : {}) },
-      exceptions: { qr: null, id: null },
+      scans: { ...blank(), ...scanned, ...(carried ? { studentId: carried, cardCarried: true } : {}) },
+      exceptions: { qr: null, id: null, idcard: idCard ? { checked: true, read: idCard } : null },
       serials: {},
       duplicates: []
     }
@@ -744,11 +883,16 @@ function setException({ key, value }) {
 // 撤銷 on either exception starts the order's checks over: the QR Code and
 // the student card are both scanned again, and both exceptions are dropped.
 // A card carried from the student's last order does not come back either
-function undoException() {
+function undoException(key) {
   const entry = current.value
   if (!entry) return
+  // 已核對證件 is taken back alone: nothing was scanned for it
+  if (key === 'idcard') {
+    entry.exceptions = { ...entry.exceptions, idcard: null }
+    return
+  }
   entry.scans = blank()
-  entry.exceptions = { qr: null, id: null }
+  entry.exceptions = { qr: null, id: null, idcard: null }
   cardOnFile = null
   autoSkip.value = ''
   panelError.value = ''
@@ -778,13 +922,15 @@ async function collect(forceReason = '') {
     emit('collected', collected)
     // the same student's next order takes the card from here
     if (state.cardOk) rememberCard(state.request.studentId)
+    // an ID card finds this buyer's orders as they are now
+    bornOn.clear()
     feedback('ok')
     // paid at the desk in the same step (an admin's 強制領票 too)
     const paidHere = !!state.request.markPaid
     const numbers = recordedSerialsText(collected)
     const way = forceReason
       ? '管理員強制領票'
-      : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : state.cardOk ? 'QR＋學生證' : 'QR Code'
+      : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : state.cardOk ? 'QR＋學生證' : state.needsIdCard ? (state.request.idCardRead ? 'QR＋掃描證件' : 'QR＋證件') : 'QR Code'
     const how = `${way}${paidHere ? `・現場收款${state.money}` : ''}${numbers ? `・No. ${numbers}` : ''}`
     recent.value = [{ id: order.id, name: order.customerName || order.id, at: Date.now(), time: clock(new Date()), how }, ...recent.value].slice(0, RECENT_LIMIT)
     if (props.fixed) {

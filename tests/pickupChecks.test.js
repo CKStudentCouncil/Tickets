@@ -223,6 +223,82 @@ test('an admin\'s 強制領票 lists what it skips', () => {
   assert.deepEqual(unfinishedRows(check(early)).map((row) => row.key), ['qr', 'id'])
 })
 
+test('身分證／健保卡: staff compare the card with the order and say so, before anything collects', () => {
+  const idTypes = [...types, { id: 'resale', name: '一般二售票', eligibleBuyerIdentity: 'all_users', requireIdCard: true }]
+  const resale = {
+    ...base, customerEmail: 'guest@gmail.com', buyerType: 'public', customerName: '王小明', customerBirthday: '095/08/17',
+    items: [{ ticketTypeId: 'resale', name: '一般二售票', quantity: 2 }]
+  }
+  const at = (options) => pickupChecks(resale, { ticketTypes: idTypes, ...options })
+
+  const waiting = at({ scans: { code: 'code-1' } })
+  assert.deepEqual(states(waiting), { qr: 'done', idcard: 'wait' })
+  assert.equal(waiting.canCollect, false)
+  assert.equal(waiting.label, '等待核對身分證或健保卡')
+  const row = waiting.rows.find((entry) => entry.key === 'idcard')
+  assert.equal(row.text, '請對方出示身分證或健保卡，核對姓名 王小明、生日 095/08/17')
+  assert.deepEqual(row.action, { kind: 'idcard', label: '已核對證件', allowed: true })
+  assert.equal(waiting.request.idCardChecked, undefined)
+
+  const checked = at({ scans: { code: 'code-1' }, exceptions: { idcard: { checked: true } } })
+  assert.deepEqual(states(checked), { qr: 'done', idcard: 'done' })
+  assert.equal(checked.canCollect, true)
+  assert.equal(checked.label, '領票')
+  assert.equal(checked.auto, false)
+  assert.deepEqual(checked.request, { ticketCode: 'code-1', expectedDelivered: false, idCardChecked: true })
+  assert.equal(checked.rows.find((entry) => entry.key === 'idcard').undo, true)
+
+  // the card alone never stands in for the QR code
+  assert.equal(at({ exceptions: { idcard: { checked: true } } }).canCollect, false)
+  // an admin's 強制領票 names it among what it skips
+  assert.deepEqual(unfinishedRows(at()).map((entry) => entry.key), ['qr', 'idcard'])
+  // an order placed before birthdays were asked for
+  const old = pickupChecks({ ...resale, customerBirthday: undefined }, { ticketTypes: idTypes })
+  assert.match(old.rows.find((entry) => entry.key === 'idcard').text, /姓名 王小明（這筆訂單沒有生日）/)
+})
+
+test('身分證／健保卡 read by the camera ticks the row and says what it read', () => {
+  const idTypes = [{ id: 'resale', name: '一般二售票', requireIdCard: true }]
+  const resale = {
+    ...base, customerEmail: 'guest@gmail.com', customerName: '王小明', customerBirthday: '095/08/17',
+    items: [{ ticketTypeId: 'resale', name: '一般二售票', quantity: 1 }]
+  }
+  const at = (idcard, extra = {}) => pickupChecks(resale, { ticketTypes: idTypes, scans: { code: 'code-1' }, exceptions: { idcard }, ...extra })
+  const row = (checks) => checks.rows.find((entry) => entry.key === 'idcard')
+
+  // a desk with a camera says the card can be held up to it
+  assert.match(row(at(null, { idCardCamera: true })).hint, /放進相機框內會自動核對/)
+  assert.doesNotMatch(row(at(null)).hint, /相機/)
+
+  const both = at({ checked: true, read: 'name_birthday' })
+  assert.equal(row(both).state, 'done')
+  assert.equal(row(both).text, '相機讀到證件，姓名 王小明、生日 095/08/17 相符')
+  assert.equal(both.label, '領票')
+  assert.deepEqual(both.request, { ticketCode: 'code-1', expectedDelivered: false, idCardChecked: true, idCardRead: 'name_birthday' })
+
+  // the birthday alone: staff are told to look at the name, and the button says they did
+  const birthday = at({ checked: true, read: 'birthday' })
+  assert.equal(row(birthday).state, 'done')
+  assert.match(row(birthday).text, /生日 095\/08\/17 相符；姓名沒讀到，請目視核對是 王小明/)
+  assert.equal(birthday.canCollect, true)
+  assert.equal(birthday.label, '已看過證件姓名，領票')
+  assert.equal(birthday.request.idCardRead, 'birthday')
+
+  // anything else the page might send is a tick by hand
+  assert.equal(at({ checked: true, read: 'photo' }).request.idCardRead, undefined)
+  assert.equal(at({ read: 'name_birthday' }).canCollect, false)
+})
+
+test('身分證／健保卡 is only for the types ticked, and never for 公關票 or 路宣', () => {
+  const idTypes = [{ id: 'general', name: '一般票', requireIdCard: true }]
+  assert.deepEqual(states(pickupChecks(general, { ticketTypes: idTypes })), { qr: 'wait', idcard: 'wait' })
+  assert.deepEqual(states(check(general)), { qr: 'wait' })
+  assert.deepEqual(states(pickupChecks({ ...general, complimentary: true }, { ticketTypes: idTypes })), { qr: 'wait' })
+  assert.deepEqual(states(pickupChecks({ ...general, streetSale: true }, { ticketTypes: idTypes })), { qr: 'wait' })
+  // a tick left over from another setting is not sent
+  assert.equal(check(general, { scans: { code: 'code-1' }, exceptions: { idcard: { checked: true } } }).request.idCardChecked, undefined)
+})
+
 test('a collected order cannot be collected again', () => {
   const done = check({ ...general, delivered: true }, { scans: { code: 'code-1' } })
   assert.equal(done.canCollect, false)

@@ -173,7 +173,9 @@ async function run({ label, buyers, stock }) {
           const result = await callCreate(
             {
               orderPayload: {
-                customerName: '壓測', customerPhone: '0900000000', school: '北一女中', class: '101', number: '1',
+                // every buyer is another person (一人一帳號 goes by name and birthday)
+                customerName: `壓測${runId}n${i}`, customerBirthday: '095/08/17',
+                customerPhone: '0900000000', school: '北一女中', class: '101', number: '1',
                 items: [{ id: typeId, quantity: 1 }]
               },
               requestId: `load-${runId}-${i}-0123456789`

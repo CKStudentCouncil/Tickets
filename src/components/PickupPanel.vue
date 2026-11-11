@@ -5,7 +5,8 @@
         <p class="buyer-name">{{ order.customerName || '（未填姓名）' }}</p>
         <p class="buyer-meta">
           <span v-if="buyerType">{{ buyerType }}・</span>
-          <span v-if="studentIdText">{{ studentIdText }}・</span>{{ itemsText }}
+          <span v-if="studentIdText">{{ studentIdText }}・</span>
+          <span v-if="order.customerBirthday">生日 {{ order.customerBirthday }}・</span>{{ itemsText }}
           <span class="mono">・{{ order.id }}</span>
         </p>
       </div>
@@ -48,6 +49,10 @@
           {{ row.action.label }}<span v-if="!row.action.allowed" class="need-admin">需管理員</span>
         </button>
         <button v-else-if="row.state === 'excepted'" type="button" class="row-undo" :disabled="busy" title="撤銷後 QR Code 和學生證都要重掃" @click="$emit('undo', row.key)">
+          撤銷
+        </button>
+        <!-- a tick staff gave themselves (已核對證件): taken back alone -->
+        <button v-else-if="row.undo" type="button" class="row-undo" :disabled="busy" @click="$emit('undo', row.key)">
           撤銷
         </button>
       </li>
@@ -212,7 +217,7 @@ const props = defineProps({
   serialError: { type: String, default: '' },
   serialWarning: { type: String, default: '' }
 })
-// collect | clear | exception({ key: 'qr' | 'id', value }) |
+// collect | clear | exception({ key: 'qr' | 'id' | 'idcard', value }) |
 // undo(key) | force(reason) | stop-auto (back to the button) |
 // serials({ stack, name, serials }) | serial-editing(boolean)
 const emit = defineEmits(['collect', 'clear', 'exception', 'undo', 'force', 'stop-auto', 'serials', 'serial-editing'])
@@ -256,6 +261,11 @@ function toDate(value) {
 }
 
 function openAction(kind) {
+  // 已核對證件: no dialog, the row says what was compared
+  if (kind === 'idcard') {
+    emit('exception', { key: 'idcard', value: { checked: true } })
+    return
+  }
   if (kind === 'qr') qrReason.value = ''
   if (kind === 'id') {
     idMethod.value = ''

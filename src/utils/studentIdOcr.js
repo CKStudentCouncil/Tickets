@@ -912,8 +912,11 @@ export function createStudentIdReader(userOptions = {}) {
     return out
   }
 
-  // `quick` (camera frames): fewer passes; the next frame votes instead
-  async function recognize(source, { idLength = options.idLength, quick = false, onStatus = () => {} } = {}) {
+  // `quick` (camera frames): fewer passes; the next frame votes instead.
+  // `onCard(card)`: called with the flattened card as soon as it is found,
+  // before its number is read (the ID card reader starts on it meanwhile);
+  // `cardOnly`: stop there, reading no number
+  async function recognize(source, { idLength = options.idLength, quick = false, onStatus = () => {}, onCard = null, cardOnly = false } = {}) {
     const started = performance.now()
     const timing = []
     const mark = (label) => timing.push([label, Math.round(performance.now() - started)])
@@ -954,6 +957,15 @@ export function createStudentIdReader(userOptions = {}) {
       }
     }
     mark('card')
+    if (card) onCard?.(card)
+    if (cardOnly) {
+      return {
+        id: null, confidence: 0, votes: 0, lowConfidence: true, cardFound: !!card, numberSeen: false,
+        cardFit: found?.kind || null, quad: found?.quad || null, candidates: [],
+        elapsedMs: Math.round(performance.now() - started),
+        debug: { timing, work, card, view: null, bbox: null, quads: found?.tried || [] }
+      }
+    }
     const scheduler = await schedulerReady
 
     const binarise = (canvas, radius = 0) => {

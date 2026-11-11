@@ -11,6 +11,18 @@ import { generateOrderNotificationHTML } from '../../templates/notification.js'
 
 const srcFile = (path) => new URL(`../../../src/${path}`, import.meta.url)
 
+test('birthdays and names are read alike at checkout and by createOrder (src/utils/birthday.js)', async () => {
+  const page = await import(srcFile('utils/birthday.js'))
+  const server = await import('../../lib/orderValidation.js')
+  const now = new Date('2026-11-11T12:00:00+08:00')
+  for (const value of ['095/08/17', '95/8/17', '0950817', '95-8-17', '０９５／０８／１７', '097/02/29', '098/02/29', '115/11/11', '115/11/12', '2006/08/17', '095/13/01', '', null, 'abc']) {
+    assert.equal(page.cleanBirthday(value, now), server.cleanBirthday(value, now), String(value))
+  }
+  for (const name of [' 王 小明 ', '王小明.', 'Ｊｏｈｎ　Ｓｍｉｔｈ', 'John-Smith', '．．', '']) {
+    assert.equal(page.nameKeyOf(name), server.nameKeyOf(name), name)
+  }
+})
+
 test('SITE_URL and the default opening time match src/config/app.js', async () => {
   const app = await import(srcFile('config/app.js'))
   assert.equal(app.SITE_URL, SITE_URL)

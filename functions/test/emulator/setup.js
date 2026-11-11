@@ -4,6 +4,7 @@
 // real test project's Firestore with LOADTEST_PROJECT=<project id>; the
 // functions still run on this machine, and the production project (the
 // default in .firebaserc) is refused.
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import functionsTest from 'firebase-functions-test'
 
@@ -28,6 +29,20 @@ process.env.FIREBASE_CONFIG = JSON.stringify({
 export const fft = functionsTest({ projectId: PROJECT_ID })
 export const functions = await import('../../index.js')
 export const { db } = await import('../../lib/common.js')
+
+// createOrder asks for a birthday, and the same name and birthday is one
+// person who buys with one account (一人一帳號). A checkout sent without a
+// birthday gets one, and a name of its account's own, so the tests' accounts
+// are different people unless a test names the person itself.
+export function asOwnPerson(data, context) {
+  const payload = data?.orderPayload
+  if (!payload || typeof payload !== 'object' || payload.customerBirthday !== undefined) return data
+  const tag = createHash('sha256').update(String(context?.auth?.uid || '')).digest('hex').slice(0, 12)
+  return {
+    ...data,
+    orderPayload: { ...payload, customerName: `${payload.customerName || ''}${tag}`, customerBirthday: '095/08/17' }
+  }
+}
 
 export const HOUR = 60 * 60 * 1000
 export const iso = (offsetMs) => new Date(Date.now() + offsetMs).toISOString()

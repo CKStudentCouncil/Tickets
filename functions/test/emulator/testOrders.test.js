@@ -3,7 +3,7 @@
 import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getBuyerKey } from '../../lib/orderValidation.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
@@ -11,7 +11,7 @@ assert.ok(isEmulator, 'these tests clear the database: emulator only')
 const callDelete = fft.wrap(functions.deleteTestOrders)
 // createOrder is a 2nd gen callable: one request carries the data and the auth
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 const callRelease = fft.wrap(functions.releaseOrderStock)
 
 const TICKET_TYPES = [

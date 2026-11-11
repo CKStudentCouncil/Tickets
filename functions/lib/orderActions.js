@@ -4,7 +4,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { ORDER_ID_PATTERN } from './orderValidation.js'
-import { cardMatchesEmail, cleanStudentId, requiresStudentCard, ticketTypeMap } from './studentCards.js'
+import { cardMatchesEmail, cleanStudentId, requiresIdCard, requiresStudentCard, ticketTypeMap } from './studentCards.js'
 import { sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
 
 function actionInput(data, field, expectedField) {
@@ -118,11 +118,33 @@ function idCheckException(data) {
   return { idVerification: check.method, ...(note ? { idNote: note } : {}) }
 }
 
+// what the desk's camera read of the order off the card (src/utils/idCardOcr.js)
+const ID_CARD_READS = new Set(['name_birthday', 'birthday', 'name'])
+
+// 領票須查驗身分證或健保卡 (requiresIdCard): staff compared the buyer's ID
+// card or NHI card with the order's name and birthday and said so
+// (idCardChecked; with idCardRead when the desk's camera read them off the
+// card, which is kept as scanned_…), or an admin overrides it. {} for other
+// orders. The reading happens in the staff member's browser, so it is their
+// word like the tick itself
+function idCardCheck({ data, order, override }, ticketTypes) {
+  if (!requiresIdCard(order, ticketTypes)) return {}
+  if (data.idCardChecked === true) {
+    return { idCardVerification: ID_CARD_READS.has(data.idCardRead) ? `scanned_${data.idCardRead}` : 'checked' }
+  }
+  if (override) return { idCardVerification: 'admin_override', overrideReason: requireOverrideReason(data) }
+  throw new HttpsError(
+    'failed-precondition',
+    '此訂單的票種領票須查驗身分證或健保卡：請核對證件上的姓名與生日，再按「已核對證件」'
+  )
+}
+
 // Collecting checks two things. The ticket: its QR code, or an admin's
 // override. Who collects, for orders with a 限建中在學學生 type: the buyer's
 // student card (學號 = the order's school account, photo checked by staff),
-// another check staff record (酷課雲, another ID), or an admin's override.
-// Either may come first at the desk; both arrive together here.
+// another check staff record (酷課雲, another ID), or an admin's override;
+// for orders with a 須查驗身分證或健保卡 type: that card, looked at by staff
+// (idCardCheck). Either may come first at the desk; all arrive together here.
 function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   if (!input.value) {
     if (rank < ROLE_RANK.admin) throw new HttpsError('permission-denied', '只有管理員可以重設領票狀態')
@@ -163,12 +185,13 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
     throw new HttpsError('permission-denied', '請掃描有效的票券 QR Code；購票人忘了 QR Code 或驗證不符需由管理員處理')
   }
 
-  const card = cardOk ? { idVerification: 'student_card', studentId } : null
-  if (card) return { ...code, ...card, ...paid }
-  if (!requiresStudentCard(order, ticketTypes)) return { ...code, ...paid }
+  const idCard = idCardCheck({ data, order, override }, ticketTypes)
+  const verified = (id = {}) => ({ ...code, ...id, ...idCard, ...paid })
+  if (cardOk) return verified({ idVerification: 'student_card', studentId })
+  if (!requiresStudentCard(order, ticketTypes)) return verified()
   const exception = idCheckException(data)
-  if (exception) return { ...code, ...exception, ...paid }
-  if (override) return { ...code, idVerification: 'admin_override', overrideReason: requireOverrideReason(data), ...paid }
+  if (exception) return verified(exception)
+  if (override) return verified({ idVerification: 'admin_override', overrideReason: requireOverrideReason(data) })
   throw new HttpsError('failed-precondition', '此訂單含限建中在學學生的票種：請掃描購票人的學生證，或選擇其他查驗方式')
 }
 
@@ -180,7 +203,7 @@ function requireOverrideReason(data) {
 }
 
 export const updateOrderDelivery = functions.region(REGION).https.onCall(async (data, context) => {
-  // which ticket types need the student card; read once, outside the
+  // which ticket types need the student card or an ID card; read once, outside the
   // transaction, as createOrder's stock transactions read it too
   const ticketTypes = data?.delivered === true && context.auth?.uid
     ? ticketTypeMap((await db.doc('settings/ticketTypes').get()).data())

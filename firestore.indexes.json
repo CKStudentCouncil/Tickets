@@ -664,6 +664,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "personPurchases",
+      "fieldPath": "updatedAt",
+      "ttl": false,
+      "indexes": []
+    },
+    {
       "collectionGroup": "turnstilePasses",
       "fieldPath": "expiresAt",
       "ttl": false,

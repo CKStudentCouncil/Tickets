@@ -51,6 +51,10 @@
 
         <p v-if="notice" class="ticket-limit ticket-notice">{{ notice }}</p>
 
+        <p v-if="ticketType.requireIdCard" class="ticket-limit">
+          領票時須出示購票人的身分證或健保卡，核對姓名與生日；證件與訂單不符者不得領票
+        </p>
+
         <template v-if="studentOnlyUntil">
           <p v-if="isStudentPhase" class="ticket-limit">
             目前僅開放學生以學校帳號（Email 結尾為 edu.tw）登入購買，{{ formatDateTime(studentOnlyUntil) }} 起開放所有人
@@ -178,6 +182,18 @@
             </label>
 
             <label>
+              生日（民國年/月/日）
+              <input :value="buyer.customerBirthday" inputmode="numeric" autocomplete="off" placeholder="例：095/08/17" maxlength="9"
+                :aria-invalid="validationAttempted && !!fieldErrors.customerBirthday" aria-describedby="birthday-error birthday-note" required
+                @input="onBirthdayInput">
+              <span id="birthday-error" v-if="validationAttempted && fieldErrors.customerBirthday" class="field-error">{{ fieldErrors.customerBirthday }}</span>
+            </label>
+
+            <p id="birthday-note" class="account-row">
+              姓名與生日請與身分證件相同；每人限用一個帳號購票，系統會以姓名與生日比對是否已用其他帳號購買，領票時核對證件
+            </p>
+
+            <label>
               電話
               <input v-model="buyer.customerPhone" type="tel" autocomplete="tel" maxlength="30"
                 :aria-invalid="validationAttempted && !!fieldErrors.customerPhone" aria-describedby="phone-error" required>
@@ -279,6 +295,7 @@ import { defaultTicketNotice, excludedTypesOf } from 'src/data/ticketTypes'
 import { useAuthStore } from 'src/stores/auth'
 import { useNow } from 'src/composables/useNow'
 import { formatCountdown, formatDateTime, parseDate } from 'src/utils/datetime'
+import { cleanBirthday, formatBirthdayInput, nameKeyOf } from 'src/utils/birthday'
 
 const MAX_TICKETS_PER_ORDER = 20 // same cap as functions/lib/orderValidation.js
 
@@ -363,8 +380,18 @@ const buyer = ref({
   number: '',
   office: '',
   customerName: '',
+  // 民國 yyy/mm/dd: with the name, createOrder tells whether this person
+  // already bought with another account (一人一帳號)
+  customerBirthday: '',
   customerPhone: ''
 })
+
+// slashes go in as the digits are typed (a phone's number pad has none)
+function onBirthdayInput(event) {
+  const text = formatBirthdayInput(event.target.value)
+  buyer.value.customerBirthday = text
+  event.target.value = text
+}
 
 // 本校學生 tickets can only be bought by 建國中學 students signed in with a
 // school account (checked again by createOrder)
@@ -468,7 +495,10 @@ const fieldErrors = computed(() => {
   if (!schoolOptions.value.includes(buyer.value.school)) errors.school = '請選擇學校或身分'
   if (needsClass.value && !buyer.value.class.trim()) errors.class = '請填寫班級'
   if (needsClass.value && !buyer.value.number.trim()) errors.number = '請填寫座號'
-  if (!buyer.value.customerName.trim()) errors.customerName = '請填寫購票人姓名'
+  if (!nameKeyOf(buyer.value.customerName)) errors.customerName = '請填寫購票人姓名'
+  if (!cleanBirthday(buyer.value.customerBirthday)) {
+    errors.customerBirthday = '請填寫民國年/月/日，例如 2006 年 8 月 17 日填 095/08/17'
+  }
   if (!buyer.value.customerPhone.trim()) errors.customerPhone = '請填寫聯絡電話'
   if (!acceptedTerms.value) errors.terms = '請閱讀並同意銷售與使用者條款'
   if (needsStudentConfirm.value && !studentConfirmed.value) errors.student = '請確認你是在學學生'
@@ -521,6 +551,7 @@ async function submitDirectOrder() {
   await sendOrder({
     school,
     customerName: customerName.trim(),
+    customerBirthday: cleanBirthday(buyer.value.customerBirthday),
     customerPhone: customerPhone.trim(),
     class: needsClass.value ? buyer.value.class.trim() : '',
     number: needsClass.value ? buyer.value.number.trim() : '',

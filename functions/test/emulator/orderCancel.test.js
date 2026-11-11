@@ -4,7 +4,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Timestamp } from 'firebase-admin/firestore'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getTaiwanYear } from '../../lib/time.js'
 import { createMailQueue } from '../../lib/mailQueueCore.js'
 import { buildMessage, enqueueOrderConfirmation } from '../../lib/mailQueue.js'
@@ -18,7 +18,7 @@ const callRecord = fft.wrap(functions.recordOrderNotices)
 const prepare = fft.wrap(functions.prepareOrderNotification)
 const send = fft.wrap(functions.sendOrderNotification)
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 
 const TICKET_TYPES = [
   { id: 'open', name: '一階票', price: 900, eligibleBuyerIdentity: 'all_users', salesStartTime: iso(-HOUR), salesEndTime: iso(HOUR), totalTicketQuantity: 300, purchaseLimitPerPerson: 4 }

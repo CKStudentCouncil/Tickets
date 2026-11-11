@@ -203,6 +203,9 @@ describe('orders (PARTY-2)', () => {
     await assertFails(getDoc(doc(as(staff.superAdmin), 'ticketSales', 'campus_ticket', 'shards', '0')))
     await assertFails(setDoc(doc(as(staff.superAdmin), 'ticketSales', 'campus_ticket', 'shards', '0'), { sold: 0 }))
     await assertFails(setDoc(doc(anon(), 'buyerPurchases', 'x'), { quantities: {} }))
+    // 一人一帳號: who bought under which name and birthday
+    await assertFails(getDoc(doc(as(staff.superAdmin), 'personPurchases', 'x')))
+    await assertFails(setDoc(doc(as(buyer), 'personPurchases', 'x'), { accounts: {} }))
   })
 })
 

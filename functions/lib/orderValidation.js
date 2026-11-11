@@ -12,7 +12,7 @@ import {
   BUYER_TYPES,
   ROLE_RANK
 } from './constants.js'
-import { parseTaipeiDateTime } from './time.js'
+import { getTaiwanDateKey, parseTaipeiDateTime } from './time.js'
 
 const { HttpsError } = https
 
@@ -47,6 +47,39 @@ function cleanString(value, maxLength) {
 // Per-person limits are counted per normalised account email
 export function getBuyerKey(email) {
   return createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex')
+}
+
+// 生日 as buyers type it at checkout, 民國年/月/日: 095/08/17 (95/8/17 and
+// 0950817 are taken too). Returns it as yyy/mm/dd, or '' when it is not a
+// real date from 民國 1 年 to today in Taiwan (`now`). Keep in sync with
+// src/utils/birthday.js
+export function cleanBirthday(value, now = new Date()) {
+  const text = String(value ?? '').normalize('NFKC').trim()
+  const match = /^(\d{1,3})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(text) || /^(\d{3})(\d{2})(\d{2})$/.exec(text)
+  if (!match) return ''
+
+  const [year, month, day] = match.slice(1).map(Number)
+  if (year < 1 || month < 1 || month > 12 || day < 1) return ''
+  // 2/30 and the like roll over into the next month
+  const date = new Date(Date.UTC(year + 1911, month - 1, day))
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return ''
+  if ((year + 1911) * 10000 + month * 100 + day > Number(getTaiwanDateKey(now))) return ''
+
+  return `${String(year).padStart(3, '0')}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
+}
+
+// A buyer's name as compared between orders: its letters and digits only,
+// so spaces, dots and capitals do not make another person. Keep in sync
+// with src/utils/birthday.js
+export function nameKeyOf(name) {
+  return String(name ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+}
+
+// 一人一帳號 is counted per 姓名 and 生日 (`birthday` as cleanBirthday gives
+// it); '' when either is missing, as on orders placed before birthdays
+export function getPersonKey(name, birthday) {
+  const nameKey = nameKeyOf(name)
+  return nameKey && birthday ? createHash('sha256').update(`${nameKey}|${birthday}`).digest('hex') : ''
 }
 
 export function isCampusSchool(school) {
@@ -112,6 +145,9 @@ export function sanitizeOrderInput(payload, accountEmail) {
     customerName: cleanString(payload.customerName, 50),
     customerEmail: cleanString(accountEmail, 254).toLowerCase(),
     customerPhone: cleanString(payload.customerPhone, 30),
+    // 民國 yyy/mm/dd; with the name it tells one person's accounts apart
+    // (checkPersonAccounts), and door staff compare both with an ID
+    customerBirthday: cleanBirthday(payload.customerBirthday),
     school: cleanString(payload.school, 30),
     class: cleanString(payload.class, 20),
     number: cleanString(payload.number, 10),
@@ -140,8 +176,13 @@ export function sanitizeOrderInput(payload, accountEmail) {
     order.studentDeclaration = details
   }
 
-  if (!order.customerName || !order.customerPhone) {
+  // a name of punctuation alone would be nobody's
+  if (!nameKeyOf(order.customerName) || !order.customerPhone) {
     throw new HttpsError('invalid-argument', '請填寫姓名與電話')
+  }
+
+  if (!order.customerBirthday) {
+    throw new HttpsError('invalid-argument', '請填寫生日（民國年/月/日，例如 095/08/17）')
   }
 
   if (!EMAIL_PATTERN.test(order.customerEmail)) {
@@ -231,6 +272,33 @@ export function checkExcludedTypes(ticketType, { ticketTypes, bought, quantities
   throw new HttpsError(
     'failed-precondition',
     `已購買${names.length > 0 ? names.join('、') : '其他票種'}者不得購買${ticketType.name}`
+  )
+}
+
+// 一人一帳號: the same 姓名 and 生日 buys a type with one account only, so a
+// second account does not get around 每人限購. Throws when another account
+// holds tickets of `ticketType` under this name and birthday (types without
+// a per-person limit have nothing to get around), or of a type it excludes
+// (排斥票種). `accounts`: personPurchases' { [buyerKey]: { [ticketTypeId]: n } },
+// which cancelled orders give back; `buyerKey`: this account's.
+export function checkPersonAccounts(ticketType, { accounts, buyerKey, ticketTypes }) {
+  const heldElsewhere = (id) =>
+    Object.entries(accounts || {}).some(([key, bought]) => key !== buyerKey && (Number(bought?.[id]) || 0) > 0)
+
+  if (getPurchaseLimit(ticketType) !== null && heldElsewhere(String(ticketType.id))) {
+    throw new HttpsError(
+      'failed-precondition',
+      `此姓名與生日已用其他帳號購買${ticketType.name}；每人限用一個帳號購買，請改用原購票帳號`
+    )
+  }
+
+  const held = getExcludedTypeIds(ticketType).filter(heldElsewhere)
+  if (held.length === 0) return
+
+  const names = held.map((id) => String(ticketTypes.get(id)?.name || '')).filter(Boolean)
+  throw new HttpsError(
+    'failed-precondition',
+    `此姓名與生日已用其他帳號購買${names.length > 0 ? names.join('、') : '其他票種'}，不得購買${ticketType.name}`
   )
 }
 

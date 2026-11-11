@@ -5,7 +5,7 @@
         <div class="title-row">
           <div>
             <p class="eyebrow">領票服務 <span>／ CHECK-IN</span></p>
-            <h1>{{ remoteLink ? '手機掃描' : '掃描 QR Code 或學生證' }}</h1>
+            <h1>{{ remoteLink ? '手機掃描' : '掃描 QR Code 與證件' }}</h1>
           </div>
           <button type="button" class="help-button" aria-label="使用教學" title="使用教學" @click="openGuide">
             <CircleQuestionMark :size="20" :stroke-width="1.75" aria-hidden="true" />
@@ -128,9 +128,10 @@ const auth = useAuthStore()
 const GUIDE_STEPS = [
   {
     icon: markRaw(ScanLine),
-    title: '1. 掃 QR Code 和學生證',
+    title: '1. 掃 QR Code 和證件（學生證、身分證、健保卡）',
     lines: [
       '把購票人的票券 QR Code 放進相機框內；建中和友校學生再放學生證，一售票、早鳥票一定要建中學生證。先掃哪個都可以。',
+      '要查驗身分證或健保卡的票種（例如一般二售票）：把證件正面放進相機框內，和 QR Code 先掃哪個都可以。先掃證件會用上面的姓名和生日找到訂單；讀到與訂單相符就會打勾。讀不到就目視核對姓名、生日，按「已核對證件」。照片是不是本人一律要自己看',
       '相機一直開著：掃完一樣，清單那一列會打勾，然後繼續等下一樣。',
       '同一位有好幾筆訂單：學生證掃一次就好，接著每一筆掃 QR Code；換下一位或超過一分鐘沒掃才要再掃學生證',
       '第一次使用時瀏覽器會問能不能用相機，請按「允許」。'
@@ -162,6 +163,7 @@ const GUIDE_STEPS = [
     lines: [
       '紅色＝不能領：QR Code 不符、尚未付款、已經領過。黃色＝用例外方式完成。',
       '沒帶學生證：按那一列的「沒帶學生證？」，選酷課雲或其他證件。',
+      '要查驗身分證或健保卡卻都沒帶：不能領票；確有必要時由管理員按「管理員強制領票」並寫原因',
       '沒帶 QR Code：管理員按「沒帶 QR Code？」，可用學生證代替或寫原因。真的都不行，管理員按「管理員強制領票」並寫原因。',
       '按「撤銷」取消例外：QR Code 和學生證都會清掉，兩個都要重掃'
     ]
@@ -193,9 +195,10 @@ const PHONE_GUIDE = [
 const REPEAT_GAP_MS = 2000
 // how long a send may take before the phone says the computer may not have it
 const SLOW_SEND_MS = 5000
-// What the camera reads: both, or one kind. 只掃 QR Code skips the student
-// card reader altogether, which slow phones need
-const MODE_LABELS = { auto: '自動辨識', qr: '只掃 QR Code', card: '只掃學生證' }
+// What the camera reads: both, or one kind. 只掃 QR Code skips the card
+// readers (student cards, ID cards and NHI cards) altogether, which slow
+// phones need
+const MODE_LABELS = { auto: '自動辨識', qr: '只掃 QR Code', card: '只掃證件' }
 const MODES = Object.keys(MODE_LABELS)
 const MODE_KEY = 'cksc.scanMode3'
 const ModeSwitch = defineComponent({
@@ -229,7 +232,8 @@ watch(mode, (next) => {
   }
 })
 
-const GUIDE_SEEN_KEY = 'cksc.scanGuideSeen4'
+// a new number shows the guide again: 5 for the ID card and NHI card steps
+const GUIDE_SEEN_KEY = 'cksc.scanGuideSeen5'
 const CAMERA_KEY = 'cksc.scanCamera'
 
 function savedCamera() {

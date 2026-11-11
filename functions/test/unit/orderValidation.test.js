@@ -20,6 +20,10 @@ import {
   accountSchoolOf,
   getBuyerType,
   checkExcludedTypes,
+  checkPersonAccounts,
+  cleanBirthday,
+  getPersonKey,
+  nameKeyOf,
   getExcludedTypeIds,
   MAX_TICKETS_PER_ORDER
 } from '../../lib/orderValidation.js'
@@ -30,6 +34,7 @@ const ACCOUNT_EMAIL = ' Buyer@Example.com '
 
 const BUYER = {
   customerName: '王小明',
+  customerBirthday: '095/08/17',
   customerPhone: '0912345678',
   school: '建國中學',
   class: '329',
@@ -107,7 +112,20 @@ describe('sanitizeOrderInput', () => {
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }]), 'nope'), 'invalid-argument')
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { school: 'Hogwarts' })), 'invalid-argument')
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerName: ' ' })), 'invalid-argument')
+    expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerName: '．．' })), 'invalid-argument')
     expectHttpsError(() => sanitize(null), 'invalid-argument')
+  })
+
+  test('takes the birthday as 民國 yyy/mm/dd and refuses an order without a real one', () => {
+    const { order } = sanitize(withItems([{ id: 'a', quantity: 1 }], { customerBirthday: ' 95/8/17 ' }))
+    assert.equal(order.customerBirthday, '095/08/17')
+    for (const customerBirthday of [undefined, '', '2006/08/17', '095/02/30', '999/01/01', 950817]) {
+      assert.throws(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerBirthday })), (error) => {
+        assert.equal(error.code, 'invalid-argument')
+        assert.match(error.message, /生日/)
+        return true
+      }, String(customerBirthday))
+    }
   })
 
   test('drops every field that is not whitelisted (prices, totals, flags, userId)', () => {
@@ -127,7 +145,7 @@ describe('sanitizeOrderInput', () => {
       })
     )
     assert.deepEqual(Object.keys(order).sort(), [
-      'class', 'customerEmail', 'customerName', 'customerPhone', 'number', 'office', 'school', 'studentConfirmed', 'studentDeclared'
+      'class', 'customerBirthday', 'customerEmail', 'customerName', 'customerPhone', 'number', 'office', 'school', 'studentConfirmed', 'studentDeclared'
     ])
     assert.equal(order.studentConfirmed, false)
     assert.equal(order.studentDeclared, false)
@@ -369,6 +387,68 @@ describe('排斥票種', () => {
       () => checkExcludedTypes(types.get('general'), { ticketTypes: only, bought: { friend: 1 }, quantities: new Map() }),
       /已購買其他票種者不得購買一般二售票/
     )
+  })
+})
+
+describe('一人一帳號 (姓名與生日)', () => {
+  const NOW = new Date('2026-11-11T12:00:00+08:00')
+  const types = new Map([
+    ['general', { id: 'general', name: '一般二售票', purchaseLimitPerPerson: 2, excludedTicketTypeIds: ['friend'] }],
+    ['friend', { id: 'friend', name: '友校二售票', purchaseLimitPerPerson: 2 }],
+    ['free', { id: 'free', name: '加購票', unlimited: true }]
+  ])
+  const check = (id, accounts, buyerKey = 'mine') =>
+    checkPersonAccounts(types.get(id), { accounts, buyerKey, ticketTypes: types })
+
+  test('cleanBirthday: 民國 yyy/mm/dd, a real date, not after today in Taiwan', () => {
+    assert.equal(cleanBirthday('095/08/17', NOW), '095/08/17')
+    assert.equal(cleanBirthday('95/8/17', NOW), '095/08/17')
+    assert.equal(cleanBirthday('0950817', NOW), '095/08/17')
+    assert.equal(cleanBirthday('097/02/29', NOW), '097/02/29')
+    assert.equal(cleanBirthday('098/02/29', NOW), '')
+    assert.equal(cleanBirthday('115/11/11', NOW), '115/11/11')
+    assert.equal(cleanBirthday('115/11/12', NOW), '')
+    assert.equal(cleanBirthday('2006/08/17', NOW), '')
+    assert.equal(cleanBirthday({}, NOW), '')
+  })
+
+  test('the same name and birthday is one person, however the name is typed', () => {
+    const key = getPersonKey('王小明', '095/08/17')
+    assert.match(key, /^[0-9a-f]{64}$/)
+    assert.equal(getPersonKey(' 王 小明. ', '095/08/17'), key)
+    assert.equal(getPersonKey('John Smith', '095/08/17'), getPersonKey('john-smith', '095/08/17'))
+    assert.notEqual(getPersonKey('王小明', '095/08/18'), key)
+    assert.notEqual(getPersonKey('王大明', '095/08/17'), key)
+    assert.equal(getPersonKey('王小明', ''), '')
+    assert.equal(getPersonKey('…', '095/08/17'), '')
+    assert.equal(nameKeyOf('Ｊｏｈｎ'), 'john')
+  })
+
+  test('tickets of the type under another account stop this one', () => {
+    assert.throws(() => check('general', { other: { general: 1 } }), (error) => {
+      assert.equal(error.code, 'failed-precondition')
+      assert.equal(error.message, '此姓名與生日已用其他帳號購買一般二售票；每人限用一個帳號購買，請改用原購票帳號')
+      return true
+    })
+  })
+
+  test('the same account buys on (its own limit is checkTicketType’s), and nobody is stopped by nothing', () => {
+    assert.doesNotThrow(() => check('general', { mine: { general: 1 } }))
+    assert.doesNotThrow(() => check('general', {}))
+    assert.doesNotThrow(() => check('general', undefined))
+  })
+
+  test('a cancelled order (back to 0) frees the name and birthday for another account', () => {
+    assert.doesNotThrow(() => check('general', { other: { general: 0 } }))
+  })
+
+  test('another type under another account does not stop this one, unless it is excluded', () => {
+    assert.doesNotThrow(() => check('friend', { other: { general: 2 } }))
+    assert.throws(() => check('general', { other: { friend: 1 } }), /此姓名與生日已用其他帳號購買友校二售票，不得購買一般二售票/)
+  })
+
+  test('a type without a per-person limit has nothing to get around', () => {
+    assert.doesNotThrow(() => check('free', { other: { free: 5 } }))
   })
 })
 

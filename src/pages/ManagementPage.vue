@@ -485,6 +485,27 @@
                 只有單向：要雙向互斥，對方票種也要勾選這個票種
               </p>
             </div>
+
+            <div class="field">
+              <span>十、領票身分查驗</span>
+
+              <label class="hide-until-sale">
+                <input
+                  v-model="ticketType.requireIdCard"
+                  type="checkbox"
+                >
+
+                <span>領票須查驗身分證或健保卡</span>
+              </label>
+
+              <p class="time-summary">
+                {{
+                  ticketType.requireIdCard
+                    ? '領票時工作人員要核對購票人的身分證或健保卡（姓名、生日與訂單相同，照片是本人），按「已核對證件」才能領票；票種頁會提醒購票人攜帶證件，已成立的訂單也適用'
+                    : '不勾：領票時不必查驗身分證或健保卡'
+                }}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -638,7 +659,9 @@ function createEmptyTicketType() {
     // 僅限建中及友校學生購買
     friendSchoolsOnly: false,
     // 排斥票種: buyers who have any of these may not buy this one
-    excludedTicketTypeIds: []
+    excludedTicketTypeIds: [],
+    // 領票須查驗身分證或健保卡
+    requireIdCard: false
   }
 
   // shown on the product page; '' = none
@@ -923,6 +946,7 @@ async function saveTicketTypeSettings() {
         friendSchoolsOnly:
           ticketType.eligibleBuyerIdentity !== 'campus_students' && ticketType.friendSchoolsOnly === true,
         notice: (ticketType.notice || '').trim(),
+        requireIdCard: ticketType.requireIdCard === true,
         // only types still in the list
         excludedTicketTypeIds: getExcludedTypeIds(ticketType).filter((id) =>
           ticketTypeForm.value.some((type) => type.id === id)

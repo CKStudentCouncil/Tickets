@@ -24,7 +24,7 @@ import { planPurgeCommits } from './orderPurge.js'
 const PAGE_SIZE = 500
 // the fields a test order is told by, plus what stockReleaseOf and the
 // preview need
-const ORDER_FIELDS = ['items', 'stockCounted', 'stockShards', 'customerEmail', 'paid', 'delivered']
+const ORDER_FIELDS = ['items', 'stockCounted', 'stockShards', 'customerEmail', 'personKey', 'paid', 'delivered']
 
 const orderRef = (orderId) => db.doc(`orders/${orderId}`)
 const historyOf = (orderId) => db.collection(`orders/${orderId}/history`)

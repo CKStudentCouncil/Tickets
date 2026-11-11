@@ -310,6 +310,10 @@
             <dt>購票人</dt>
             <dd>{{ order.customerName }}</dd>
           </div>
+          <div v-if="order.customerBirthday">
+            <dt>生日（民國）</dt>
+            <dd class="num">{{ order.customerBirthday }}</dd>
+          </div>
           <div v-if="order.customerEmail">
             <dt>Email</dt>
             <dd class="mono">{{ order.customerEmail }}</dd>

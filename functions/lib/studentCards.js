@@ -6,6 +6,7 @@
 import * as functions from 'firebase-functions/v1'
 
 import { assertRole, db, HttpsError } from './common.js'
+import { cleanBirthday } from './orderValidation.js'
 import {
   ELIGIBLE_IDENTITIES,
   FRIEND_SCHOOL_DOMAINS,
@@ -18,6 +19,9 @@ import {
 
 // how many orders one account can have is small; this only bounds the read
 const ORDER_LIMIT = 20
+// dates one card may be looked up by, and the orders of everyone born on them
+const MAX_BIRTHDAYS = 4
+const BIRTHDAY_ORDER_LIMIT = 60
 
 export function cleanStudentId(value) {
   if (typeof value !== 'string') return ''
@@ -70,6 +74,18 @@ export function requiresStudentCard(order, ticketTypes) {
   })
 }
 
+// 領票須查驗身分證或健保卡 (settings/ticketTypes[].requireIdCard, ticked in
+// 票種管理): collecting an order with a ticket of such a type needs staff to
+// compare the buyer's ID card or NHI card with the order's name and birthday.
+// As the ticket types are set now, like requiresStudentCard, so ticking it
+// covers the orders already placed. Same rule as requiresIdCard in
+// src/utils/buyerIdentity.js
+export function requiresIdCard(order, ticketTypes) {
+  if (order?.complimentary || order?.streetSale) return false
+  const items = Array.isArray(order?.items) ? order.items : []
+  return items.some((item) => ticketTypes.get(String(item?.ticketTypeId || item?.id || ''))?.requireIdCard === true)
+}
+
 // What staff need to pick the right order; the order page shows the rest
 export function orderSummary(id, order) {
   const createdAt = order.createdAt
@@ -78,6 +94,8 @@ export function orderSummary(id, order) {
     customerName: typeof order.customerName === 'string' ? order.customerName : '',
     // tells two buyers with the same name apart
     school: typeof order.school === 'string' ? order.school : '',
+    // 民國 yyy/mm/dd, with the name what an ID card or NHI card is matched by
+    ...(typeof order.customerBirthday === 'string' && order.customerBirthday ? { customerBirthday: order.customerBirthday } : {}),
     delivered: order.delivered === true,
     paid: order.paid === true,
     items: (Array.isArray(order.items) ? order.items : []).map((item) => ({
@@ -113,11 +131,20 @@ function summaries(snapshot) {
 // card read at the desk, or a 學號 typed); a 學號 may be at two schools, and
 // each order shows its school. { name } / { email }: the orders with exactly
 // that buyer name or email, when the buyer has neither QR code nor card at
-// hand
+// hand. { birthdays }: the orders of buyers born on one of up to
+// MAX_BIRTHDAYS 民國 dates read off an ID card or NHI card (a 身分證 has its
+// date of issue too); the desk keeps those whose name is on the card
+// (src/utils/idCardOcr.js)
 export async function findOrdersByStudentId(data, context) {
   // managers may open single orders, not search them (firestore.rules); this
   // looks up one account, or one exact name, only
   await assertRole(context, 'manager')
+  if (data?.birthdays !== undefined) {
+    const birthdays = [...new Set((Array.isArray(data.birthdays) ? data.birthdays : []).map((value) => cleanBirthday(value)).filter(Boolean))]
+    if (birthdays.length === 0 || birthdays.length > MAX_BIRTHDAYS) throw new HttpsError('invalid-argument', '生日格式不正確')
+    const snapshot = await db.collection('orders').where('customerBirthday', 'in', birthdays).limit(BIRTHDAY_ORDER_LIMIT).get()
+    return { birthdays, orders: summaries(snapshot) }
+  }
   if (data?.email !== undefined) {
     const email = cleanEmail(data.email)
     if (!email) throw new HttpsError('invalid-argument', 'Email 格式不正確')

@@ -10,5 +10,7 @@ dist/
 .pnp.*
 .yarn/
 .xlsx
+.ID_CARD_SAMPLE.JPG
+.NHI_CARD_SAMPLE.JPG
 # deploy-time function settings (not secrets) are shared
 !functions/.env

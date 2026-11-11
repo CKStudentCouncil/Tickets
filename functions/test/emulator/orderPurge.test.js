@@ -4,7 +4,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Timestamp } from 'firebase-admin/firestore'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getBuyerKey } from '../../lib/orderValidation.js'
 import { getTaiwanYear } from '../../lib/time.js'
 import { PURGE_CONFIRM_PHRASE } from '../../lib/orderPurge.js'
@@ -14,7 +14,7 @@ assert.ok(isEmulator, 'these tests clear the database: emulator only')
 const callPurge = fft.wrap(functions.purgeOrders)
 // createOrder is a 2nd gen callable: one request carries the data and the auth
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 const callRelease = fft.wrap(functions.releaseOrderStock)
 
 const TICKET_TYPES = [

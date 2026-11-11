@@ -97,6 +97,8 @@ function buildOrderRows(exportOrders) {
       // the paper tickets handed over (src/utils/ticketSerials.js)
       票號: recordedSerialsText(order),
       客戶姓名: order.customerName || '',
+      // 民國 yyy/mm/dd, asked for at checkout (一人一帳號)
+      生日: order.customerBirthday || '',
       電話: order.customerPhone || '',
       Email: order.customerEmail || '',
       確認信: EMAIL_STATUS[order.emailStatus] || order.emailStatus || '',

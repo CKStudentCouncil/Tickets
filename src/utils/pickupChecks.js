@@ -15,9 +15,20 @@
 // marked paid on its own: a buyer was otherwise left paid but not collected
 // when staff stopped after marking the payment. Any staff when the QR code
 // and the buyer's own card both match; otherwise only an admin.
+//
+// 身分證／健保卡 (ticket types ticked 領票須查驗身分證或健保卡): staff compare the
+// card's name, birthday and photo with the order and the person, then press
+// 已核對證件 in that row; nothing collects before that, except an admin's
+// 強制領票. A camera at the desk reads the card too (src/utils/idCardOcr.js):
+// the order's birthday on it ticks the row, and says whether the name was
+// read as well.
 import { ID_CHECK_METHODS } from '../data/pickup.js'
 import { STUDENT_ACCOUNT_SCHOOLS, accountStudentId, cleanStudentId, studentAccountEmail } from '../data/schools.js'
-import { getIdCheck, requiresStudentCard } from './buyerIdentity.js'
+import { getIdCheck, requiresIdCard, requiresStudentCard } from './buyerIdentity.js'
+
+// what a camera's read of an ID card or NHI card found (src/utils/idCardOcr.js);
+// ID_CARD_READS in functions/lib/orderActions.js
+const ID_CARD_READS = ['name_birthday', 'birthday', 'name']
 
 // complimentary tickets (guests) cost nothing and are never marked paid
 export const isUnpaid = (order) => !!order && order.paid !== true && order.complimentary !== true
@@ -41,10 +52,13 @@ export function amountText(order) {
 // `scans`: { code, studentId, cardCarried } read at the desk for this order;
 // cardCarried: the card was read for the same student's last order (several
 // orders, one card), not again for this one
-// `exceptions`: { qr: null | { byCard: true } | { reason }, id: null | { method, note } }
+// `exceptions`: { qr: null | { byCard: true } | { reason }, id: null | { method, note },
+//   idcard: null | { checked: true, read? } (staff looked at the ID card or NHI
+//   card; `read`: the camera read it, 'name_birthday' | 'birthday' | 'name') }
+// `idCardCamera`: this desk's camera reads ID cards (the row says so)
 // row.state: wait (still to scan) | look (staff look at an ID, confirmed by
 // the button) | done | excepted | bad
-export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions = {}, isAdmin = false } = {}) {
+export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions = {}, isAdmin = false, idCardCamera = false } = {}) {
   if (!order) return null
   const code = String(scans.code || '')
   const studentId = cleanStudentId(scans.studentId)
@@ -109,11 +123,47 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
     rows.push(id)
   }
 
+  // the ID card or NHI card, looked at by staff
+  const needsIdCard = requiresIdCard(order, ticketTypes)
+  const idCardChecked = needsIdCard && exceptions.idcard?.checked === true
+  const idCardRead = idCardChecked && ID_CARD_READS.includes(exceptions.idcard.read) ? exceptions.idcard.read : ''
+  if (needsIdCard) {
+    const who = [
+      order.customerName ? `姓名 ${order.customerName}` : '',
+      order.customerBirthday ? `生日 ${order.customerBirthday}` : ''
+    ].filter(Boolean).join('、')
+    // orders placed before birthdays were asked for have the name only
+    const noBirthday = order.customerBirthday ? '' : '（這筆訂單沒有生日）'
+    const card = { key: 'idcard', title: '身分證／健保卡' }
+    if (idCardRead) {
+      Object.assign(card, {
+        state: 'done',
+        text: idCardRead === 'birthday'
+          ? `相機讀到證件生日 ${order.customerBirthday} 相符；姓名沒讀到，請目視核對是 ${order.customerName || '訂單上的姓名'}`
+          : `相機讀到證件，${who} 相符${noBirthday}`,
+        hint: '請再看證件照片是不是本人',
+        undo: true
+      })
+    } else if (idCardChecked) Object.assign(card, { state: 'done', text: `已核對證件：${who}${noBirthday}`, undo: true })
+    else {
+      Object.assign(card, {
+        state: 'wait',
+        text: `請對方出示身分證或健保卡，核對${who}${noBirthday}`,
+        hint: idCardCamera
+          ? '證件放進相機框內會自動核對；讀不到就目視核對姓名、生日和照片，再按「已核對證件」'
+          : '證件上的姓名、生日要和訂單相同，照片要是本人；不符不得領票',
+        action: { kind: 'idcard', label: '已核對證件', allowed: true }
+      })
+    }
+    rows.push(card)
+  }
+
   const qrOk = qr.state === 'done' || qr.state === 'excepted'
   const idRow = rows.find((row) => row.key === 'id')
   const idOk = !idRow || idRow.state !== 'wait'
   const waitingPay = unpaid && !autoPay
-  const canCollect = !order.delivered && !waitingPay && qrOk && idOk
+  const idCardOk = !needsIdCard || idCardChecked
+  const canCollect = !order.delivered && !waitingPay && qrOk && idOk && idCardOk
   // collected by itself, no button
   const auto = canCollect && codeOk && cardOk
 
@@ -123,10 +173,12 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
   else if (!qrOk) label = qr.state === 'bad' && code ? 'QR Code 不符，不能領票' : '等待掃描 QR Code'
   else if (waitingPay) label = cardOk ? '等待收款' : '等待掃描學生證'
   else if (!idOk) label = '等待掃描學生證'
+  else if (!idCardOk) label = '等待核對身分證或健保卡'
   else {
     // one button: the money (if any) and the tickets together
     const action = autoPay ? `收款${money}，領票` : '領票'
-    if (idRow?.state === 'excepted') label = `已用${methodShort(idException.method)}查驗，${action}`
+    if (idCardRead === 'birthday') label = `已看過證件姓名，${action}`
+    else if (idRow?.state === 'excepted') label = `已用${methodShort(idException.method)}查驗，${action}`
     else if (idRow?.state === 'look') label = `已看過學生證，${action}`
     else label = action
   }
@@ -149,10 +201,11 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
     ...(cardOk ? { studentId, studentCardChecked: true } : {}),
     ...(qrException?.byCard ? { skipQr: true } : {}),
     ...(idException ? { idCheck: { method: idException.method, note: idException.note || '' } } : {}),
+    ...(idCardChecked ? { idCardChecked: true, ...(idCardRead ? { idCardRead } : {}) } : {}),
     ...(autoPay ? { markPaid: true } : {})
   }
 
-  return { rows, needsCard, cardOk, unpaid, autoPay, auto, money, canCollect, label, need, request }
+  return { rows, needsCard, needsIdCard, cardOk, unpaid, autoPay, auto, money, canCollect, label, need, request }
 }
 
 // rows an admin's 強制領票 skips (listed in its dialog)

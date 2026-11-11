@@ -117,6 +117,27 @@ describe('掃描學生證', () => {
     await assert.rejects(findByCard({ name: '  ' }, as('manager1')), { code: 'invalid-argument' })
   })
 
+  test('staff find the orders of buyers born on the dates of an ID card or NHI card', async () => {
+    await ref().update({ customerBirthday: '057/06/05' })
+    await db.doc('orders/CKS20261105ABC235').set({ customerName: '陳小華', customerBirthday: '094/07/01', delivered: false, paid: true, items: [] })
+    await db.doc('orders/CKS20261105ABC236').set({ customerName: '林大同', customerBirthday: '095/08/17', delivered: false, paid: true, items: [] })
+
+    // a 身分證: its birthday and its date of issue, as the reader gives them
+    const found = await findByCard({ birthdays: ['057/06/05', '94/7/1', '057/06/05'] }, as('manager1'))
+    assert.deepEqual(found.birthdays, ['057/06/05', '094/07/01'])
+    assert.deepEqual(found.orders.map((order) => [order.id, order.customerName, order.customerBirthday]).sort(), [
+      [ORDER_ID, '王小明', '057/06/05'],
+      ['CKS20261105ABC235', '陳小華', '094/07/01']
+    ])
+    assert.equal(found.orders[0].ticketCode, undefined)
+    assert.deepEqual((await findByCard({ birthdays: ['060/01/01'] }, as('manager1'))).orders, [])
+
+    await assert.rejects(findByCard({ birthdays: ['057/06/05'] }, as('buyer')), { code: 'permission-denied' })
+    for (const birthdays of [[], ['2006/08/17'], 'x', ['050/01/01', '050/01/02', '050/01/03', '050/01/04', '050/01/05']]) {
+      await assert.rejects(findByCard({ birthdays }, as('manager1')), { code: 'invalid-argument' }, JSON.stringify(birthdays))
+    }
+  })
+
   test('staff find a buyer\'s orders by their email, in any case', async () => {
     const found = await findByCard({ email: ' CK1130524@gl.ck.tp.edu.tw ' }, as('manager1'))
     assert.deepEqual(found.orders.map((order) => order.id), [ORDER_ID])
@@ -186,6 +207,67 @@ describe('掃描學生證', () => {
     const event = (await ref().collection('history').get()).docs[0].data()
     assert.equal(event.codeVerification, 'verified')
     assert.equal(event.idVerification, undefined)
+  })
+})
+
+describe('領票須查驗身分證或健保卡', () => {
+  beforeEach(async () => {
+    await db.doc('settings/ticketTypes').set({
+      types: [
+        { id: 'resale', name: '一般二售票', eligibleBuyerIdentity: 'all_users', requireIdCard: true },
+        { id: 'open', name: '一階票', eligibleBuyerIdentity: 'all_users' }
+      ]
+    })
+    await ref().update({
+      customerEmail: 'guest@gmail.com', customerBirthday: '095/08/17',
+      items: [{ id: 'resale', ticketTypeId: 'resale', name: '一般二售票', quantity: 1 }]
+    })
+  })
+
+  test('the QR code alone is not enough: staff say they compared the card', async () => {
+    for (const extra of [{}, { idCardChecked: 'yes' }, { idCardChecked: false }, { overrideReason: 'manager cannot' }]) {
+      await assert.rejects(deliver(collect(extra), as('manager1')), { code: 'failed-precondition', message: /身分證或健保卡/ }, JSON.stringify(extra))
+    }
+    assert.equal((await ref().get()).data().delivered, false)
+
+    await deliver(collect({ idCardChecked: true }), as('manager1'))
+    const event = (await ref().collection('history').get()).docs[0].data()
+    assert.equal(event.codeVerification, 'verified')
+    assert.equal(event.idCardVerification, 'checked')
+    assert.equal(event.actorName, 'Door One')
+  })
+
+  test('a card read by the desk camera is kept as scanned, with what it read', async () => {
+    await deliver(collect({ idCardChecked: true, idCardRead: 'name_birthday' }), as('manager1'))
+    assert.equal((await ref().collection('history').get()).docs[0].data().idCardVerification, 'scanned_name_birthday')
+
+    // what it read is no check on its own, and anything else is a tick by hand
+    await ref().update({ delivered: false })
+    await assert.rejects(deliver(collect({ idCardRead: 'name_birthday' }), as('manager2')), { code: 'failed-precondition' })
+    await deliver(collect({ idCardChecked: true, idCardRead: 'photo' }), as('manager2'))
+    const events = (await ref().collection('history').orderBy('occurredAt').get()).docs.map((doc) => doc.data().idCardVerification)
+    assert.deepEqual(events, ['scanned_name_birthday', 'checked'])
+  })
+
+  test('the card never stands in for the QR code', async () => {
+    await assert.rejects(deliver(collect({ ticketCode: '', idCardChecked: true }), as('manager1')), { code: 'permission-denied' })
+  })
+
+  test('an admin may override it, with a reason kept on the order', async () => {
+    await assert.rejects(deliver(collect(), as('admin')), { code: 'failed-precondition' })
+    await deliver(collect({ overrideReason: '證件遺失，核對學生證與訂單 Email' }), as('admin'))
+    const event = (await ref().collection('history').get()).docs[0].data()
+    assert.equal(event.idCardVerification, 'admin_override')
+    assert.equal(event.overrideReason, '證件遺失，核對學生證與訂單 Email')
+  })
+
+  test('types not ticked, 公關票 and 路宣 need no card', async () => {
+    await ref().update({ items: [{ id: 'open', ticketTypeId: 'open', name: '一階票', quantity: 1 }] })
+    await deliver(collect(), as('manager1'))
+    assert.equal((await ref().collection('history').get()).docs[0].data().idCardVerification, undefined)
+
+    await ref().update({ delivered: false, complimentary: true, items: [{ id: 'resale', ticketTypeId: 'resale', name: '一般二售票', quantity: 1 }] })
+    await assert.doesNotReject(deliver(collect(), as('manager2')))
   })
 })
 

@@ -127,9 +127,12 @@ import { CARD_ID_CORNER, CARD_ID_PATTERN, cleanStudentId, repairCardId } from 's
 import { acquireCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, createDecoder, listCameras } from 'src/utils/qrScanner'
 import { createStudentIdReader } from 'src/utils/studentIdOcr'
+import { createIdCardReader, framedCard, idCardRead } from 'src/utils/idCardOcr'
 
 // The check-in camera: reads 建中 student cards (`card`), ticket QR codes
-// (`qr`), or both at once, so staff can scan either first.
+// (`qr`), or both at once, so staff can scan either first. While the order
+// shown needs an ID card or NHI card looked at (`idCard`), it also looks for
+// that order's name and birthday on the card held up (src/utils/idCardOcr.js).
 const props = defineProps({
   deviceId: { type: String, default: '' },
   // paired with a computer: an order found is sent there, and this page
@@ -151,12 +154,26 @@ const props = defineProps({
   // at once, since a misread is never exactly that number
   expect: { type: String, default: '' },
   // 'card' | 'qr': that one was scanned for the order, the other is wanted
-  scanned: { type: String, default: '' }
+  scanned: { type: String, default: '' },
+  // { name, birthday } of the order shown, while its 身分證／健保卡 is still
+  // to be read: the card held up is checked for them (`id-card`)
+  idCard: { type: Object, default: null },
+  // some ticket type is collected with an ID card or NHI card: a card that
+  // is no student card is read for the dates on it, which find its buyer's
+  // orders (`id-card-found`)
+  idCards: { type: Boolean, default: false },
+  // the desk's camera (PickupStation): its hints say 證件, as it reads
+  // student cards and, for the orders that need one, ID cards and NHI cards
+  anyCard: { type: Boolean, default: false }
 })
 // `open({ orderId, studentId })`: found by lookup | `read({ studentId, candidates })`:
 // lookup off | `qr(text)`: every QR code in view (the page decides) |
-// `camera(deviceId)`: the one picked, so the page reuses it next time
-const emit = defineEmits(['open', 'read', 'qr', 'camera'])
+// `camera(deviceId)`: the one picked, so the page reuses it next time |
+// `id-card({ read })`: the ID card or NHI card in view has the order's
+// 'birthday', or 'name_birthday', or (orders without a birthday) 'name' |
+// `id-card-found({ dates, lines })`: an ID card or NHI card in view with no
+// order waiting for one: the 民國 dates and the text read off it
+const emit = defineEmits(['open', 'read', 'qr', 'camera', 'id-card', 'id-card-found'])
 
 // a pause between camera frames, so the phone stays responsive
 const FRAME_GAP_MS = 150
@@ -192,10 +209,13 @@ const cameras = ref([])
 const currentCamera = ref('')
 
 const lookupEnabled = computed(() => props.lookup)
+// 證件: a student card, an ID card or an NHI card, where the desk reads all three
 function idleHint() {
+  if (props.idCard && props.card) return props.scanned === 'qr' || !props.qr ? '把身分證或健保卡放進框內' : '把 QR Code、身分證或健保卡放進框內'
   if (props.scanned === 'card' && props.qr) return '學生證掃描成功，請掃描 QR Code'
   if (props.scanned === 'qr' && props.card) return 'QR Code 掃描成功，請掃描學生證'
-  return props.card && props.qr ? '把 QR Code 或學生證放進框內' : props.card ? '把學生證放進框內' : '把票券 QR Code 放進框內'
+  const cards = props.anyCard || props.idCards ? '證件' : '學生證'
+  return props.card && props.qr ? `把 QR Code 或${cards}放進框內` : props.card ? `把${cards}放進框內` : '把票券 QR Code 放進框內'
 }
 
 let reader = null
@@ -296,6 +316,76 @@ function snapshot() {
   return canvas
 }
 
+// ---------- 身分證／健保卡 ----------
+// idle | loading | ready | failed: its reader, loaded when an order first needs it
+let idEngine = 'idle'
+let idReader = null
+// what the frames so far had of the order's name and birthday, and what was
+// last handed over for it
+let idSeen = { name: false, birthday: false }
+let idSent = ''
+const idKey = () => (props.idCard ? `${props.idCard.name}|${props.idCard.birthday}` : '')
+
+function loadIdReader() {
+  if (idEngine !== 'idle') return
+  idEngine = 'loading'
+  idReader = createIdCardReader()
+  idReader.ready().then(
+    () => { idEngine = 'ready' },
+    (error) => {
+      console.error('ID card reader failed to load', error)
+      idEngine = 'failed'
+    }
+  )
+}
+
+// Looks for the order's name and birthday on the card in this frame
+// (`card`: flattened by the student card reader, or null). True when the
+// frame had some of them: it is an ID card, not a student card
+async function checkIdCard(frame, card, run) {
+  const key = idKey()
+  if (idEngine === 'idle') loadIdReader()
+  if (idEngine !== 'ready') return false
+  let found
+  try {
+    found = await idReader.check({ card, framed: () => framedCard(frame) }, props.idCard)
+  } catch (error) {
+    console.error('ID card OCR failed', error)
+    return false
+  }
+  if (run !== sequence || unmounted || key !== idKey()) return false
+  idSeen = { name: idSeen.name || found.name, birthday: idSeen.birthday || found.birthday }
+  const worth = idCardRead(idSeen, props.idCard)
+  if (worth && worth !== idSent) {
+    idSent = worth
+    navigator.vibrate?.(60)
+    emit('id-card', { read: worth })
+  }
+  if (!found.name && !found.birthday) return false
+  hint.value = worth === 'birthday' ? '證件生日相符，讀取姓名中…' : worth ? '證件與訂單相符' : '找到證件，核對中…'
+  return true
+}
+
+// No order waits for an ID card. True when this frame's card has a date on
+// it: an ID card or NHI card, whose dates and text go to the page with every
+// frame (it finds the buyer's orders once, and looks for their names in the
+// text as the frames come)
+async function findIdCard(frame, card, run) {
+  if (idEngine === 'idle') loadIdReader()
+  if (idEngine !== 'ready') return false
+  let seen
+  try {
+    seen = await idReader.read({ card, framed: () => framedCard(frame) })
+  } catch (error) {
+    console.error('ID card OCR failed', error)
+    return false
+  }
+  if (run !== sequence || unmounted || props.idCard || !seen.dates.length) return false
+  hint.value = '讀到身分證或健保卡，查詢訂單中…'
+  emit('id-card-found', seen)
+  return true
+}
+
 function getReader() {
   reader ||= createStudentIdReader({
     idLength: [8, 8],
@@ -316,12 +406,39 @@ async function loop(run) {
     while (run === sequence && !unmounted && props.card) {
       const frame = snapshot()
       if (frame) {
-        const read = await reader.recognize(frame, { quick: true })
+        // An ID card or NHI card is read while the student card reader is
+        // still at the card's number (or instead of it, when the order
+        // shown waits for an ID card and no student card): `idWork` is that
+        // read, started the moment the card is flattened
+        const wantsIdCard = !!props.idCard
+        const readsStudentCard = !wantsIdCard || !!props.expect
+        let idWork = null
+        const read = await reader.recognize(frame, {
+          quick: true,
+          cardOnly: !readsStudentCard,
+          onCard: (card) => {
+            if (wantsIdCard) idWork = checkIdCard(frame, card, run)
+            else if (props.idCards) idWork = findIdCard(frame, card, run)
+          }
+        })
+        // no outline found: the middle of the frame is still looked at for
+        // the card the order waits for
+        if (wantsIdCard && !idWork) idWork = checkIdCard(frame, null, run)
+        const isIdCard = idWork ? await idWork : false
         if (run !== sequence || unmounted) return
+        // it is one, with a name or a date on it: no student card, so the
+        // number in its corner is not a 學號
+        if (isIdCard) {
+          cardSeen.value = true
+          await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MS))
+          continue
+        }
         // a phone held up with its QR code is card-shaped too: only a card
         // with a row of digits in its corner slows the QR checks
         cardSeen.value = read.cardFound && read.numberSeen
-        if (read.id) {
+        // while an ID card is wanted, only the student card the order waits
+        // for counts: an ID card's own number can look like a 學號
+        if (read.id && (!wantsIdCard || expectedRead(read))) {
           const expected = expectedRead(read)
           // a card still in view after it was handed over (or sent) is not
           // read again: before, each pair of frames handed it once more and
@@ -344,7 +461,9 @@ async function loop(run) {
           hint.value = `讀到 ${read.id}，確認中…`
           continue
         }
-        hint.value = cardSeen.value ? '找到學生證，讀取學號中…' : idleHint()
+        hint.value = wantsIdCard && read.cardFound
+          ? '核對證件中…讀不到就目視核對'
+          : cardSeen.value ? (props.anyCard || props.idCards ? '找到證件，讀取中…' : '找到學生證，讀取學號中…') : idleHint()
       }
       await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MS))
     }
@@ -533,9 +652,22 @@ async function editId() {
 }
 
 // one of the two scanned (or a new order): say what is wanted next
-const IDLE_HINTS = ['把 QR Code 或學生證放進框內', '把學生證放進框內', '把票券 QR Code 放進框內', '學生證掃描成功，請掃描 QR Code', 'QR Code 掃描成功，請掃描學生證']
-watch(() => props.scanned, () => {
+const IDLE_HINTS = ['把 QR Code 或學生證放進框內', '把學生證放進框內', '把 QR Code 或證件放進框內', '把證件放進框內', '把票券 QR Code 放進框內', '學生證掃描成功，請掃描 QR Code', 'QR Code 掃描成功，請掃描學生證', '把身分證或健保卡放進框內', '把 QR Code、身分證或健保卡放進框內']
+watch(() => [props.scanned, props.idCards], () => {
   if (phase.value === 'scanning' && IDLE_HINTS.includes(hint.value)) hint.value = idleHint()
+})
+
+// the desk reads ID cards and NHI cards: their reader is loaded ahead, so
+// the first card does not wait for it
+watch(() => (props.idCards || !!props.idCard) && props.card, (wanted) => {
+  if (wanted) loadIdReader()
+}, { immediate: true })
+
+// another order's card to read (or none any more): what was seen is forgotten
+watch(idKey, () => {
+  idSeen = { name: false, birthday: false }
+  idSent = ''
+  if (phase.value === 'scanning') hint.value = idleHint()
 })
 
 // what to read changed (the page got one of the two): read the rest
@@ -568,6 +700,7 @@ onBeforeUnmount(() => {
   pauseReading()
   dropStream()
   reader?.terminate()
+  idReader?.terminate()
 })
 
 // the page restarts reading after it handled a QR code it could not use;

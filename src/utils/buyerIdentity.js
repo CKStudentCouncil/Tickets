@@ -35,6 +35,19 @@ export function getIdCheck(order) {
   return { student: order.buyerType === BUYER_TYPES.STUDENT }
 }
 
+// 領票須查驗身分證或健保卡 (settings/ticketTypes[].requireIdCard, ticked in
+// 票種管理): collecting an order with a ticket of such a type needs staff to
+// compare the buyer's ID card or NHI card with the order's name and birthday.
+// As the types are set now, so it covers the orders already placed. Same
+// rule as functions/lib/studentCards.js
+export function requiresIdCard(order, ticketTypes = []) {
+  if (!order || order.complimentary || order.streetSale) return false
+  const types = new Map(ticketTypes.filter((type) => type?.id).map((type) => [String(type.id), type]))
+  return (Array.isArray(order.items) ? order.items : []).some(
+    (item) => types.get(String(item?.ticketTypeId || item?.id || ''))?.requireIdCard === true
+  )
+}
+
 // Collecting needs the buyer's student card when the order has a ticket of a
 // 限建中在學學生 type (一售票、早鳥票), as the types are set now. A type since
 // removed counts when a 建中 student bought with their school account.

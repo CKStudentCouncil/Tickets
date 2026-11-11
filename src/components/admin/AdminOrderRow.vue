@@ -210,6 +210,7 @@ const detailFields = computed(() => {
   const emailError = ['failed', 'uncertain'].includes(order.emailStatus) && order.emailError ? `（${order.emailError}）` : ''
   return [
     { label: '電話', value: order.customerPhone, mono: true, search: true },
+    order.customerBirthday && { label: '生日（民國）', value: order.customerBirthday, mono: true },
     { label: 'Email', value: order.customerEmail, mono: true, search: true },
     { label: '購票身分', value: buyerLabel.value },
     { label: '學校', value: placeText.value, search: true },

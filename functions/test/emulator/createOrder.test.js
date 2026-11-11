@@ -3,14 +3,14 @@
 import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getBuyerKey } from '../../lib/orderValidation.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 // createOrder is a 2nd gen callable: one request carries the data and the auth
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 const callRelease = fft.wrap(functions.releaseOrderStock)
 const callPlan = fft.wrap(functions.planStockShards)
 
@@ -483,6 +483,106 @@ describe('createOrder', () => {
       callCreate(order([{ id: 'open', quantity: 1 }]), as('case@example.com')),
       { code: 'failed-precondition' }
     )
+  })
+})
+
+describe('一人一帳號: the same name and birthday buys with one account', () => {
+  const person = (extra = {}) => ({ customerName: '王小明', customerBirthday: '095/08/17', ...extra })
+  const buyAs = (email, extra, items = [{ id: 'open', quantity: 1 }]) => callCreate(order(items, person(extra)), as(email))
+
+  test('every order needs a birthday, kept on it as 民國 yyy/mm/dd', async () => {
+    await assert.rejects(
+      callCreate(order([{ id: 'open', quantity: 1 }], { customerBirthday: '' }), as('nobirthday@example.com')),
+      { code: 'invalid-argument', message: /生日/ }
+    )
+    const { id } = await buyAs('first@example.com', { customerBirthday: '95/8/17' })
+    const saved = (await db.doc(`orders/${id}`).get()).data()
+    assert.equal(saved.customerBirthday, '095/08/17')
+    assert.match(saved.personKey, /^[0-9a-f]{64}$/)
+  })
+
+  test('a second account is refused the type the first one bought; the first buys on to its limit', async () => {
+    await buyAs('first@example.com')
+    await assert.rejects(buyAs('second@example.com'), {
+      code: 'failed-precondition',
+      message: '此姓名與生日已用其他帳號購買一階票；每人限用一個帳號購買，請改用原購票帳號'
+    })
+    // typed otherwise, the same person still
+    await assert.rejects(buyAs('second@example.com', { customerName: ' 王 小明 ', customerBirthday: '0950817' }), { code: 'failed-precondition' })
+    assert.equal(await soldOf('open'), 1)
+
+    await assert.doesNotReject(buyAs('first@example.com', {}, [{ id: 'open', quantity: 3 }]))
+    await assert.rejects(buyAs('first@example.com'), { code: 'failed-precondition', message: /每人限購 4 張/ })
+    assert.equal(await soldOf('open'), 4)
+  })
+
+  test('another birthday or another name is another person', async () => {
+    await buyAs('first@example.com')
+    await assert.doesNotReject(buyAs('twin@example.com', { customerBirthday: '095/08/18' }))
+    await assert.doesNotReject(buyAs('friend@example.com', { customerName: '王大明' }))
+  })
+
+  test('another type is not refused, unless the type excludes it; types without a limit are open', async () => {
+    await setTypes({ campus: { eligibleBuyerIdentity: 'all_users', excludedTicketTypeIds: ['open'] } })
+    await buyAs('first@example.com')
+    await assert.doesNotReject(buyAs('second@example.com', {}, [{ id: 'small', quantity: 1 }]))
+    await assert.doesNotReject(buyAs('third@example.com', {}, [{ id: 'small', quantity: 1 }]))
+    await assert.rejects(buyAs('second@example.com', {}, [{ id: 'campus', quantity: 1 }]), {
+      code: 'failed-precondition',
+      message: '此姓名與生日已用其他帳號購買一階票，不得購買校內票'
+    })
+  })
+
+  test('友校二售票 and 一般二售票 that exclude each other count as one for a person', async () => {
+    // as the two are set in 票種管理: each lists the other under 排斥票種
+    await setTypes({
+      open: { name: '友校二售票', purchaseLimitPerPerson: 2, excludedTicketTypeIds: ['campus'] },
+      campus: { name: '一般二售票', eligibleBuyerIdentity: 'all_users', purchaseLimitPerPerson: 2, excludedTicketTypeIds: ['open'] }
+    })
+    const friend = [{ id: 'open', quantity: 1 }]
+    const general = [{ id: 'campus', quantity: 1 }]
+
+    await buyAs('school@example.com', {}, friend)
+    // another account: neither type
+    await assert.rejects(buyAs('gmail@example.com', {}, general), {
+      code: 'failed-precondition', message: '此姓名與生日已用其他帳號購買友校二售票，不得購買一般二售票'
+    })
+    await assert.rejects(buyAs('gmail@example.com', {}, friend), { code: 'failed-precondition' })
+    // the same account: one more of the type it has, never the other
+    await assert.rejects(buyAs('school@example.com', {}, general), { code: 'failed-precondition' })
+    await assert.doesNotReject(buyAs('school@example.com', {}, friend))
+    await assert.rejects(buyAs('school@example.com', {}, friend), { code: 'failed-precondition', message: /每人限購 2 張/ })
+
+    // and the other way round, for another person
+    const other = { customerName: '陳小華' }
+    await buyAs('gmail2@example.com', other, general)
+    await assert.rejects(buyAs('school2@example.com', other, friend), {
+      code: 'failed-precondition', message: '此姓名與生日已用其他帳號購買一般二售票，不得購買友校二售票'
+    })
+    assert.equal(await soldOf('open'), 2)
+    assert.equal(await soldOf('campus'), 1)
+  })
+
+  test('two accounts at once: one gets the tickets', async () => {
+    const results = await Promise.allSettled([buyAs('race1@example.com'), buyAs('race2@example.com')])
+    assert.deepEqual(results.map((result) => result.status).sort(), ['fulfilled', 'rejected'])
+    assert.equal(results.find((result) => result.status === 'rejected').reason.code, 'failed-precondition')
+    assert.equal(await soldOf('open'), 1)
+  })
+
+  test('a deleted order frees the name and birthday for another account', async () => {
+    const { id } = await buyAs('first@example.com', {}, [{ id: 'open', quantity: 2 }])
+    await assert.rejects(buyAs('second@example.com'), { code: 'failed-precondition' })
+
+    const snap = await db.doc(`orders/${id}`).get()
+    await db.doc(`orders/${id}`).delete()
+    await callRelease(snap, { params: { orderId: id }, eventId: 'person-1' })
+    await callRelease(snap, { params: { orderId: id }, eventId: 'person-2' }) // duplicate delivery
+
+    const accounts = (await db.doc(`personPurchases/${snap.data().personKey}`).get()).data().accounts
+    assert.deepEqual(Object.values(accounts), [{ open: 0 }])
+    await assert.doesNotReject(buyAs('second@example.com'))
+    await assert.rejects(buyAs('first@example.com'), { code: 'failed-precondition' })
   })
 })
 

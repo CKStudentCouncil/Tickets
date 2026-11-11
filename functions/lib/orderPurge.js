@@ -101,6 +101,7 @@ export function purgeWriteKeys(orderId, order) {
 
   keys.push(`marker/${orderId}`)
   if (release.buyerKey) keys.push(`buyer/${release.buyerKey}`)
+  if (release.personKey) keys.push(`person/${release.personKey}`)
   if (release.stockShards) {
     Object.entries(release.stockShards).forEach(([id, allocation]) => {
       keys.push(`legacy/${id}`)
