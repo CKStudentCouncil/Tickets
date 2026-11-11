@@ -813,7 +813,10 @@ textarea::placeholder {
 .modal {
   width: min(100%, 680px);
 
-  max-height: calc(100vh - 40px);
+  max-height: calc(100vh - 48px);
+  /* iOS: 100vh counts the space under the browser toolbar, so the
+     bottom buttons sat behind it and the scroll bounced back */
+  max-height: calc(var(--q-dialog-viewport-height, 100dvh) - 48px);
 
   overflow-y: auto;
 

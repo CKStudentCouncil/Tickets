@@ -230,6 +230,7 @@
     top: calc(100% + 7px); right: 0;
     min-width: 220px;
     max-height: calc(100vh - 96px);
+    max-height: calc(100dvh - 96px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     background: rgba(10, 12, 16, 0.94);

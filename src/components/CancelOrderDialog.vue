@@ -265,7 +265,8 @@ async function submit() {
   --danger: #c97878;
 
   width: min(100%, 560px);
-  max-height: calc(100vh - 40px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(var(--q-dialog-viewport-height, 100dvh) - 48px);
   overflow-y: auto;
   padding: 28px;
   background: #0d1015;

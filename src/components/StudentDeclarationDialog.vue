@@ -137,6 +137,7 @@ function agree() {
 
   width: min(100vw - 32px, 520px);
   max-height: 90vh;
+  max-height: calc(var(--q-dialog-viewport-height, 100dvh) - 48px);
   overflow-y: auto;
   padding: 28px 24px 24px;
   border: 1px solid var(--line);
