@@ -127,7 +127,7 @@ import { CARD_ID_CORNER, CARD_ID_PATTERN, cleanStudentId, repairCardId } from 's
 import { acquireCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, createDecoder, listCameras } from 'src/utils/qrScanner'
 import { createStudentIdReader } from 'src/utils/studentIdOcr'
-import { createIdCardReader, framedCard, idCardRead } from 'src/utils/idCardOcr'
+import { createIdCardReader, framedCard, idCardRead, nameCanBeRead } from 'src/utils/idCardOcr'
 
 // The check-in camera: reads 建中 student cards (`card`), ticket QR codes
 // (`qr`), or both at once, so staff can scan either first. While the order
@@ -362,7 +362,9 @@ async function checkIdCard(frame, card, run) {
     emit('id-card', { read: worth })
   }
   if (!found.name && !found.birthday) return false
-  hint.value = worth === 'birthday' ? '證件生日相符，讀取姓名中…' : worth ? '證件與訂單相符' : '找到證件，核對中…'
+  // a name of letters the reader cannot read (睿, 宥, 喆…) will not be found: say so
+  const nameHint = nameCanBeRead(props.idCard.name) ? '證件生日相符，讀取姓名中…' : '證件生日相符，姓名請目視核對'
+  hint.value = worth === 'birthday' ? nameHint : worth ? '證件與訂單相符' : '找到證件，核對中…'
   return true
 }
 
