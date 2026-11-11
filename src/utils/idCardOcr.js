@@ -67,6 +67,24 @@ export function lineHasName(text, name) {
   return wanted.length >= 2 && nameKeyOf(text).includes(wanted)
 }
 
+// Which letters of the name (their places in it, 0-based) a read of the name
+// line got right: the read is laid over the name where all but one letter at
+// most agree, so the read of 筱 as 答 still counts 陳 and 玲. Over a few
+// frames every letter is read right once (createIdCardReader's votes). A
+// name of two letters needs both in one read
+export function nameLettersIn(text, name) {
+  const wanted = [...nameKeyOf(name)]
+  const read = [...nameKeyOf(text)]
+  const hits = new Set()
+  if (wanted.length < 2) return hits
+  const slack = wanted.length >= 3 ? 1 : 0
+  for (let start = -slack; start + wanted.length <= read.length + slack; start++) {
+    const right = wanted.map((letter, k) => read[start + k] === letter)
+    if (right.filter(Boolean).length >= wanted.length - slack) right.forEach((ok, k) => ok && hits.add(k))
+  }
+  return hits
+}
+
 // { name, birthday }: what of the order's name and birthday the lines of a
 // card have. `birthday` '' (orders placed before it was asked for): never
 export function matchIdCard(lines, { name = '', birthday = '' } = {}) {
@@ -132,6 +150,159 @@ function cardView(card, { width, turn, grey }) {
   return canvas
 }
 
+// ---------- the name line ----------
+// Read with the whole card, the name is often lost in the background
+// pattern, the 姓名 label and the photo, and Tesseract misreads characters
+// much larger or smaller than ~30 px. So the name line is also cut out and
+// read alone, as one line, at that size: from the sample cards, enlarged to
+// 700–1400 px, this read the name 34 times out of 36 (the whole card: 2 of 12)
+//
+// Where the name is on the upright card (0–1 of its width and height), with
+// room around it: the line is found inside by its ink
+export const NAME_BANDS = [
+  [0.12, 0.30, 0.55, 0.70], // 身分證: right of 姓名, left of the photo
+  [0.25, 0.35, 0.70, 0.62] //  健保卡: right of the chip, above the ID number
+]
+const NAME_HEIGHT = 32 // px of the line as read
+
+// Otsu's threshold of a 256-bin histogram: the grey that best splits it in two
+export function otsuThreshold(histogram) {
+  let total = 0
+  let sum = 0
+  for (let v = 0; v < 256; v++) {
+    total += histogram[v]
+    sum += v * histogram[v]
+  }
+  let best = 127
+  let bestSpread = -1
+  let below = 0
+  let belowSum = 0
+  for (let v = 0; v < 256; v++) {
+    below += histogram[v]
+    if (!below) continue
+    if (below === total) break
+    belowSum += v * histogram[v]
+    const meanBelow = belowSum / below
+    const meanAbove = (sum - belowSum) / (total - below)
+    const spread = below * (total - below) * (meanBelow - meanAbove) ** 2
+    if (spread > bestSpread) {
+      bestSpread = spread
+      best = v
+    }
+  }
+  return best
+}
+
+// [top, bottom) of the name in a band, from how much of each row is ink
+// (0–1): the rows clearly inked (the photo's edge inks a little of every
+// row) joined across thin gaps, and of those runs the one of a name's height
+// with the most ink. null: none
+export function nameRowOf(ink, cardHeight) {
+  const most = Math.max(0, ...ink)
+  const inked = (value) => value > Math.max(0.02, most * 0.15)
+  const runs = []
+  let start = -1
+  for (let y = 0; y <= ink.length; y++) {
+    const on = y < ink.length && inked(ink[y])
+    if (on && start < 0) start = y
+    if (!on && start >= 0) {
+      const last = runs[runs.length - 1]
+      if (last && start - last[1] < cardHeight * 0.015) last[1] = y
+      else runs.push([start, y])
+      start = -1
+    }
+  }
+  let best = null
+  let bestInk = 0
+  for (const [top, bottom] of runs) {
+    const height = bottom - top
+    if (height < cardHeight * 0.05 || height > cardHeight * 0.2) continue
+    let total = 0
+    for (let y = top; y < bottom; y++) total += ink[y]
+    if (total > bestInk) {
+      bestInk = total
+      best = [top, bottom]
+    }
+  }
+  return best
+}
+
+// The name line of a card (upright, any width) in each NAME_BANDS: black on
+// white, NAME_HEIGHT tall, or none where no line was found
+export function nameStrips(card) {
+  const context = card.getContext('2d', { willReadFrequently: true })
+  const strips = []
+  for (const [x0, y0, x1, y1] of NAME_BANDS) {
+    const left = Math.round(x0 * card.width)
+    const top = Math.round(y0 * card.height)
+    const width = Math.round((x1 - x0) * card.width)
+    const height = Math.round((y1 - y0) * card.height)
+    const image = context.getImageData(left, top, width, height)
+    const d = image.data
+    // coloured print (the pattern, red 樣本, the photo's skin) white; the
+    // rest by its brightest channel, so only black-ish print stays dark
+    const grey = new Uint8Array(width * height)
+    const histogram = new Array(256).fill(0)
+    for (let i = 0, p = 0; i < grey.length; i++, p += 4) {
+      const max = Math.max(d[p], d[p + 1], d[p + 2])
+      const spread = max - Math.min(d[p], d[p + 1], d[p + 2])
+      grey[i] = max > 60 && spread > max * 0.275 ? 255 : max
+      histogram[grey[i]]++
+    }
+    const threshold = otsuThreshold(histogram)
+    const ink = new Array(height).fill(0)
+    for (let y = 0; y < height; y++) {
+      let count = 0
+      for (let x = 0; x < width; x++) if (grey[y * width + x] <= threshold) count++
+      ink[y] = count / width
+    }
+    const row = nameRowOf(ink, card.height)
+    if (!row) continue
+    const rowTop = Math.max(0, row[0] - 3)
+    const rowBottom = Math.min(height, row[1] + 3)
+    let first = width
+    let last = -1
+    for (let y = rowTop; y < rowBottom; y++) {
+      for (let x = 0; x < width; x++) {
+        if (grey[y * width + x] > threshold) continue
+        if (x < first) first = x
+        if (x > last) last = x
+      }
+    }
+    if (last < first) continue
+    first = Math.max(0, first - 5)
+    last = Math.min(width - 1, last + 5)
+    // black and white, cut to the line
+    const line = document.createElement('canvas')
+    line.width = last - first + 1
+    line.height = rowBottom - rowTop
+    const lineContext = line.getContext('2d')
+    const out = lineContext.createImageData(line.width, line.height)
+    for (let y = 0; y < line.height; y++) {
+      for (let x = 0; x < line.width; x++) {
+        const v = grey[(rowTop + y) * width + first + x] <= threshold ? 0 : 255
+        const q = (y * line.width + x) * 4
+        out.data[q] = out.data[q + 1] = out.data[q + 2] = v
+        out.data[q + 3] = 255
+      }
+    }
+    lineContext.putImageData(out, 0, 0)
+    // NAME_HEIGHT tall, with a white margin
+    const scale = NAME_HEIGHT / line.height
+    const pad = 12
+    const strip = document.createElement('canvas')
+    strip.width = Math.round(line.width * scale) + pad * 2
+    strip.height = NAME_HEIGHT + pad * 2
+    const stripContext = strip.getContext('2d')
+    stripContext.fillStyle = '#fff'
+    stripContext.fillRect(0, 0, strip.width, strip.height)
+    stripContext.imageSmoothingQuality = 'high'
+    stripContext.drawImage(line, pad, pad, strip.width - pad * 2, NAME_HEIGHT)
+    strips.push(strip)
+  }
+  return strips
+}
+
 // Two readings of the card, which between them gave the name and the
 // birthday of both sample cards: grey as one column of text (身分證: both;
 // 健保卡: the birthday), and in colour as scattered words (健保卡: the large
@@ -140,6 +311,9 @@ const PASSES = [
   { grey: true, layout: '4' },
   { grey: false, layout: '11' }
 ]
+// the name lines (nameStrips), read as one line each by a third worker
+const NAME_LAYOUT = '7'
+const NAME_CARD_WIDTH = 1000
 
 // Reads cards with Tesseract's Traditional Chinese model (1.7 MB, cached by
 // the browser), loaded when the desk first needs it
@@ -156,12 +330,15 @@ export function createIdCardReader({
   let attempt = -1
   let known = false
   let calls = 0
+  // the letters of the order's name read right so far (nameLettersIn), for
+  // the order they were read for
+  let votes = { key: '', hits: new Set() }
 
   function getWorkers() {
     workersPromise ||= loadTesseract()
-      .then((Tesseract) => Promise.all(PASSES.map(async (pass) => {
+      .then((Tesseract) => Promise.all([...PASSES.map((pass) => pass.layout), NAME_LAYOUT].map(async (layout) => {
         const worker = await Tesseract.createWorker('chi_tra', 1)
-        await worker.setParameters({ tessedit_pageseg_mode: pass.layout })
+        await worker.setParameters({ tessedit_pageseg_mode: layout })
         return worker
       })))
       .catch((error) => {
@@ -171,7 +348,20 @@ export function createIdCardReader({
     return workersPromise
   }
 
-  // One camera frame read: its lines of text, from both readings. `card`:
+  // the name lines of the picture, upright or turned half round, each read
+  // as one line
+  async function readNames(worker, picture, turn) {
+    const texts = []
+    for (const strip of nameStrips(cardView(picture, { width: NAME_CARD_WIDTH, turn, grey: false }))) {
+      const { data } = await worker.recognize(strip)
+      const text = String(data.text || '').trim()
+      if (text) texts.push(text)
+    }
+    return texts
+  }
+
+  // One camera frame read: { lines, names }, its lines of text from both
+  // readings and the name lines (also among the lines). `card`:
   // the card flattened by the student card reader (landscape, either way
   // up), or null when it found no outline, or a wrong one (a light card on a
   // light desk: the photo alone); `framed()`: the middle of the frame, where
@@ -189,25 +379,34 @@ export function createIdCardReader({
     const way = ways[attempt % ways.length]
     const picture = way.source()
     const width = widths[calls++ % widths.length]
-    const readings = await Promise.all(PASSES.map((pass, k) =>
-      workers[k].recognize(cardView(picture, { width, turn: way.turn, grey: pass.grey }))
-    ))
-    const lines = readings.flatMap(({ data }) => data.lines.map((line) => line.text.trim()).filter(Boolean))
+    const [names, ...readings] = await Promise.all([
+      readNames(workers[PASSES.length], picture, way.turn),
+      ...PASSES.map((pass, k) => workers[k].recognize(cardView(picture, { width, turn: way.turn, grey: pass.grey })))
+    ])
+    const lines = [...readings.flatMap(({ data }) => data.lines.map((line) => line.text.trim()).filter(Boolean)), ...names]
     known = hit(lines)
-    return lines
+    return { lines, names }
   }
 
   // `expected`: { name, birthday } of the order shown. Resolves
-  // { name, birthday }: what of them this frame's card has
+  // { name, birthday }: what of them this frame's card has. The name counts
+  // too once every letter of it was read right in some frame's name line
   async function check(sources, expected) {
     const match = (lines) => matchIdCard(lines, expected)
-    return match(await look(sources, (lines) => match(lines).name || match(lines).birthday))
+    const key = nameKeyOf(expected?.name)
+    if (votes.key !== key) votes = { key, hits: new Set() }
+    const { lines, names } = await look(sources, (seen) => match(seen).name || match(seen).birthday)
+    const found = match(lines)
+    if (votes.key !== key) return found
+    for (const text of names) for (const k of nameLettersIn(text, expected.name)) votes.hits.add(k)
+    const voted = key.length >= 2 && votes.hits.size === [...key].length
+    return { ...found, name: found.name || voted }
   }
 
   // No order shown: { lines, dates } of this frame's card, the dates on it
   // (datesIn) for finding its buyer's orders
   async function read(sources) {
-    const lines = await look(sources, (seen) => datesIn(seen).length > 0)
+    const { lines } = await look(sources, (seen) => datesIn(seen).length > 0)
     return { lines, dates: datesIn(lines) }
   }
 

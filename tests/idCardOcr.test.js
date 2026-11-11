@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { birthdayParts, datesIn, idCardRead, lineHasBirthday, lineHasName, matchIdCard } from '../src/utils/idCardOcr.js'
+import { birthdayParts, datesIn, idCardRead, lineHasBirthday, lineHasName, matchIdCard, nameLettersIn, nameRowOf, otsuThreshold } from '../src/utils/idCardOcr.js'
 
 // what the reader gave for the two sample cards (chi_tra, sparse text)
 const ID_CARD = ['站 名', '玲', '翊 別 女', '生 中 民國 57 生 6 月 5 日', '只 當 8 民國 94 年 7 月 1 日 (北市 ) 換 發', 'AA2345607890']
@@ -81,4 +81,46 @@ test('a read counts when the card has the birthday; orders without one go by the
   assert.equal(idCardRead({ name: false, birthday: false }, order), '')
   assert.equal(idCardRead({ name: true, birthday: false }, { birthday: '' }), 'name')
   assert.equal(idCardRead({ name: false, birthday: false }, {}), '')
+})
+
+test('a read of the name line counts the letters it got right, when all but one agree', () => {
+  const letters = (text, name) => [...nameLettersIn(text, name)].sort()
+  assert.deepEqual(letters('陳 筱 玲', '陳筱玲'), [0, 1, 2])
+  // the 姓名 label's 名 read with it, and one letter misread
+  assert.deepEqual(letters('名 陳 答 玲', '陳筱玲'), [0, 2])
+  assert.deepEqual(letters('陳 筱 玥', '陳筱玲'), [0, 1])
+  // the first or the last letter not read at all
+  assert.deepEqual(letters('筱 玲', '陳筱玲'), [1, 2])
+  assert.deepEqual(letters('陳 筱', '陳筱玲'), [0, 1])
+  // only one letter of three: someone else
+  assert.deepEqual(letters('王 筱 明', '陳筱玲'), [])
+  assert.deepEqual(letters('', '陳筱玲'), [])
+  // a name of two letters needs both in one read
+  assert.deepEqual(letters('王 明', '王明'), [0, 1])
+  assert.deepEqual(letters('王 朋', '王明'), [])
+  assert.deepEqual(letters('陳', '陳'), [])
+})
+
+test('Otsu splits dark print from a light background', () => {
+  const histogram = new Array(256).fill(0)
+  histogram[20] = 100
+  histogram[30] = 50
+  histogram[220] = 800
+  histogram[235] = 400
+  const threshold = otsuThreshold(histogram)
+  assert.ok(threshold >= 30 && threshold < 220, String(threshold))
+})
+
+test('the name line: the run of inked rows of a name\'s height with the most ink', () => {
+  const row = (count, value) => new Array(count).fill(value)
+  // a band of a 300-row card: a little of the label above, the name, then
+  // the top of the next line, and the photo's edge inking every row a little
+  const ink = [...row(10, 0.03), ...row(5, 0.2), ...row(20, 0.03), ...row(40, 0.35), ...row(25, 0.03), ...row(12, 0.3)]
+  assert.deepEqual(nameRowOf(ink, 300), [35, 75])
+  // a stroke gap inside the characters is bridged
+  const gapped = [...row(10, 0), ...row(20, 0.3), ...row(3, 0), ...row(20, 0.3), ...row(10, 0)]
+  assert.deepEqual(nameRowOf(gapped, 300), [10, 53])
+  // nothing of a name's height
+  assert.equal(nameRowOf(row(50, 0), 300), null)
+  assert.equal(nameRowOf([...row(10, 0), ...row(4, 0.5), ...row(10, 0)], 300), null)
 })
