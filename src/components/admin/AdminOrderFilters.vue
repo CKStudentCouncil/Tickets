@@ -80,8 +80,8 @@
     </fieldset>
     <p v-else-if="ticketTypesError" class="filter-hint" role="alert">{{ ticketTypesError }}</p>
 
-    <details class="search-help">
-      <summary>搜尋小技巧</summary>
+    <details class="search-help" open>
+      <summary><ChevronDown class="summary-icon" :size="15" :stroke-width="2" aria-hidden="true" />搜尋小技巧</summary>
       <p>空格分開的每個字都要符合，可以分別出現在不同欄位，例如「王小明 205」。</p>
       <p>
         在字前面加上欄位名稱和冒號，就只找那個欄位：
@@ -99,6 +99,7 @@
 // The 篩選 panel of the admin order list. It changes nothing itself: each
 // choice is emitted as `change` with the filters to update (useAdminOrders).
 import { computed } from 'vue'
+import { ChevronDown } from 'lucide-vue-next'
 import { BUYER_FILTERS, EMAIL_FILTERS, KIND_FILTERS, SERIAL_FILTERS } from 'src/utils/adminOrderFilters'
 import { SEARCH_FIELDS } from 'src/utils/orderSearch'
 
@@ -249,9 +250,30 @@ function toggleType(id) {
 }
 
 .search-help summary {
-  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
   color: var(--lunar);
+  list-style: none;
   cursor: pointer;
+}
+
+.search-help summary::-webkit-details-marker {
+  display: none;
+}
+
+.search-help summary:hover {
+  color: var(--ember);
+}
+
+/* points down while open, right while closed */
+.summary-icon {
+  transition: transform .2s ease;
+}
+
+.search-help:not([open]) .summary-icon {
+  transform: rotate(-90deg);
 }
 
 .search-help p {

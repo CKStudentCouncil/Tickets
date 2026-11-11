@@ -429,7 +429,7 @@
     </section>
 
     <details v-if="canManageOrders || canPurge" class="tools" :open="toolsOpen" @toggle="toolsOpen = $event.target.open">
-      <summary>其他工具與統計</summary>
+      <summary><ChevronDown class="summary-icon" :size="16" :stroke-width="2" aria-hidden="true" />其他工具與統計</summary>
 
       <div v-if="canManageOrders" class="panel">
         <h2>本頁票券數量（<span class="num">{{ currentStats.ticketCount }}</span> 張）</h2>
@@ -626,7 +626,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, LoaderCircle, Search, SlidersHorizontal, X
+  ChevronDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, LoaderCircle, Search, SlidersHorizontal, X
 } from 'lucide-vue-next'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -1159,8 +1159,10 @@ async function resendEmail(order) {
   backdrop-filter: blur(10px);
 }
 
+/* static, not relative: relative would keep the sticky `top` as an offset
+   and draw the open panel 60 px over the list below */
 .order-toolbar.unpinned {
-  position: relative;
+  position: static;
 }
 
 .toolbar-row {
@@ -1433,7 +1435,10 @@ async function resendEmail(order) {
 }
 
 .tools > summary {
-  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
   padding: 18px 0;
   color: var(--lunar);
   font-size: 13px;
@@ -1441,8 +1446,21 @@ async function resendEmail(order) {
   cursor: pointer;
 }
 
+.tools > summary::-webkit-details-marker {
+  display: none;
+}
+
 .tools > summary:hover {
   color: var(--ember);
+}
+
+/* points down while open, right while closed */
+.tools .summary-icon {
+  transition: transform .2s ease;
+}
+
+.tools:not([open]) .summary-icon {
+  transform: rotate(-90deg);
 }
 
 .tools > .panel:first-of-type {
