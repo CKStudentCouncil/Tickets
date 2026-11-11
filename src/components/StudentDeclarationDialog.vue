@@ -28,10 +28,7 @@
           <label for="declaration-reason">無法使用 .edu.tw 信箱之原因 *</label>
           <select id="declaration-reason" v-model="formData.reason" required>
             <option value="" disabled>請選擇原因</option>
-            <option value="school_no_edu">學校未提供 .edu.tw 電子信箱</option>
-            <option value="email_disabled">信箱尚未開通或無法正常收信</option>
-            <option value="freshman">應屆錄取生/轉學生尚無校園信箱</option>
-            <option value="other">其他原因</option>
+            <option v-for="(label, value) in STUDENT_DECLARATION_REASONS" :key="value" :value="value">{{ label }}</option>
           </select>
         </div>
       </div>
@@ -80,6 +77,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
+import { STUDENT_DECLARATION_REASONS } from 'src/utils/buyerIdentity'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false }

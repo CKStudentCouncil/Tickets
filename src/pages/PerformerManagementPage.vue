@@ -2052,6 +2052,7 @@ function formatFileSize(size) {
 <style scoped>
 
 @import 'src/css/app.scss';
+@import 'src/css/admin-buttons.scss';
 @import 'src/css/adminpage.scss';
 @import 'src/css/performermanagementpage.scss';
 </style>

@@ -328,6 +328,7 @@ onMounted(loadCancelled)
 </script>
 
 <style scoped>
+@import 'src/css/admin-buttons.scss';
 @import 'src/css/adminpage.scss';
 @import 'src/css/ordercancelpage.scss';
 </style>
