@@ -254,17 +254,30 @@ service cloud.firestore {
     // Ticket types & public content
     // =========================
 
-    // Every settings document is public. Writes are granted only by the
-    // per-document matches below, so a new settings document stays read-only
-    // until it gets its own rule.
+    // Settings documents are public, except the ticket configuration and
+    // the sold-out marks below. Writes are granted only by the per-document
+    // matches below, so a new settings document stays read-only until it
+    // gets its own rule.
     match /settings/{settingId} {
-      allow read: if true;
+      allow read: if !(settingId in ['ticketTypes', 'ticketSoldOut']);
     }
 
     // Ticket configuration (src/services/ticketTypeService.js), also read by
-    // createOrder
+    // createOrder. Staff only: it holds each type's stock, 測試票 and the
+    // types hidden until their sale opens (price and opening time included).
+    // The public storefront reads settings/storefront instead, which
+    // functions/lib/storefront.js makes from it.
     match /settings/ticketTypes {
+      allow read: if isManager();
       allow write: if isSuperAdmin();
+    }
+
+    // { [ticketTypeId]: stock } of the limited types createOrder found sold
+    // out (functions/lib/orders.js). Staff only, since it gives the stock;
+    // settings/storefront says which types are sold out. Written only by the
+    // functions, as is settings/storefront (public, by the match above).
+    match /settings/ticketSoldOut {
+      allow read: if isManager();
     }
 
     // Site opening time (src/services/shopService.js), also checked by
@@ -369,6 +382,13 @@ service cloud.firestore {
 
     // Tickets registered by everyone, for the goal progress
     match /sellerStats/summary {
+      allow get: if isAdmin() || isSeller();
+    }
+
+    // { id, name, price } of the type sellers take from, for the seller page,
+    // which cannot read settings/ticketTypes; written only by
+    // functions/lib/storefront.js
+    match /sellerStats/ticketType {
       allow get: if isAdmin() || isSeller();
     }
 

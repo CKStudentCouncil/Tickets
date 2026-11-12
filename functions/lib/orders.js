@@ -70,9 +70,10 @@ const DEFINITE_ORDER_ERRORS = new Set(['invalid-argument', 'failed-precondition'
 //   rateLimits/{uid}_{slot}         { count }  — only when ORDER_LIMIT_PER_ACCOUNT > 0
 //   turnstilePasses/{requestId}     { uid } — only when ENFORCE_TURNSTILE is on
 //   stockReleases/{orderId}         marks a deleted order as already released
-//   settings/ticketSoldOut          { [ticketTypeId]: stock } — public (settings/*),
+//   settings/ticketSoldOut          { [ticketTypeId]: stock } — staff only,
 //                                   the limited types found sold out at that stock,
-//                                   for the storefront's 售罄 label; a release
+//                                   for the 售罄 label (settings/storefront has it
+//                                   for the public, storefront.js); a release
 //                                   clears its types, a stock change makes the
 //                                   entry stale
 
