@@ -1,0 +1,111 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  getDocsFromServer,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where
+} from 'firebase/firestore'
+import { db } from 'src/boot/firebase'
+import { parseDate } from 'src/utils/datetime'
+import { SHARED_STACK } from 'src/utils/ticketSerials'
+import { fetchTicketTypes } from 'src/services/ticketTypeService'
+
+// 黃牛紀錄 (/super_admin/scalpers): super admins and developers note down
+// orders and paper ticket numbers they suspect were bought to be resold.
+// Only notes: nothing here changes or cancels an order (取消與退款 does).
+//   scalperReports/{id}  { orderId, serials, customerName, customerEmail,
+//                          source, note, status, created… / updated… }
+// The buyer's name and email are copied in when an order is linked, so the
+// note still says who it was after the order is cancelled or purged.
+
+// Keep in sync with firestore.rules (scalperReports)
+export const SCALPER_STATUSES = {
+  suspected: '疑似黃牛',
+  confirmed: '確認黃牛',
+  cleared: '已排除'
+}
+export const SCALPER_LIMITS = {
+  orderId: 40,
+  serials: 20,
+  customerName: 50,
+  customerEmail: 120,
+  source: 300,
+  note: 1000,
+  actorName: 80
+}
+
+const reportsRef = () => collection(db, 'scalperReports')
+
+const byCreatedAtDesc = (a, b) => (parseDate(b.createdAt)?.getTime() || 0) - (parseDate(a.createdAt)?.getTime() || 0)
+
+// every note, newest first
+export async function fetchScalperReports() {
+  const snapshot = await getDocsFromServer(reportsRef())
+  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() })).sort(byCreatedAtDesc)
+}
+
+const clip = (value, max) => String(value ?? '').trim().slice(0, max)
+
+// the stored fields of what the form holds
+function fieldsOf(report) {
+  return {
+    orderId: clip(report.orderId, SCALPER_LIMITS.orderId),
+    serials: [...new Set(report.serials || [])].slice(0, SCALPER_LIMITS.serials),
+    customerName: clip(report.customerName, SCALPER_LIMITS.customerName),
+    customerEmail: clip(report.customerEmail, SCALPER_LIMITS.customerEmail).toLowerCase(),
+    source: clip(report.source, SCALPER_LIMITS.source),
+    note: clip(report.note, SCALPER_LIMITS.note),
+    status: Object.hasOwn(SCALPER_STATUSES, report.status) ? report.status : 'suspected'
+  }
+}
+
+export async function createScalperReport(report, actor) {
+  const ref = await addDoc(reportsRef(), {
+    ...fieldsOf(report),
+    createdAt: serverTimestamp(),
+    createdByUid: actor.uid,
+    createdByName: clip(actor.name, SCALPER_LIMITS.actorName),
+    updatedAt: serverTimestamp(),
+    updatedByUid: actor.uid,
+    updatedByName: clip(actor.name, SCALPER_LIMITS.actorName)
+  })
+  return ref.id
+}
+
+export function updateScalperReport(id, report, actor) {
+  return updateDoc(doc(db, 'scalperReports', id), {
+    ...fieldsOf(report),
+    updatedAt: serverTimestamp(),
+    updatedByUid: actor.uid,
+    updatedByName: clip(actor.name, SCALPER_LIMITS.actorName)
+  })
+}
+
+export function deleteScalperReport(id) {
+  return deleteDoc(doc(db, 'scalperReports', id))
+}
+
+// The orders these paper ticket numbers are recorded on (orders.serialKeys,
+// '{stack}#{serial}'). The stack is not known from the number alone, so
+// each number is asked for on every ticket type's stack and the shared
+// 二售票 one. Deleted or purged orders are not found.
+export async function findOrdersBySerials(serials) {
+  if (!serials.length) return []
+  const types = await fetchTicketTypes()
+  const stacks = [...new Set([SHARED_STACK, ...types.map((type) => String(type.id))])]
+  const keys = serials.flatMap((serial) => stacks.map((stack) => `${stack}#${serial}`))
+
+  const found = new Map()
+  // array-contains-any takes at most 30 values
+  for (let start = 0; start < keys.length; start += 30) {
+    const part = keys.slice(start, start + 30)
+    const snapshot = await getDocs(query(collection(db, 'orders'), where('serialKeys', 'array-contains-any', part)))
+    for (const item of snapshot.docs) found.set(item.id, { id: item.id, ...item.data() })
+  }
+  return [...found.values()]
+}

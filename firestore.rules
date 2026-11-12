@@ -577,6 +577,49 @@ service cloud.firestore {
     // 報帳 (functions/lib/reimbursements.js)
     // =========================
 
+    // =========================
+    // 黃牛紀錄
+    // =========================
+
+    // Super admins' and developers' notes on orders and paper ticket
+    // numbers they suspect were bought to be resold
+    // (/super_admin/scalpers, src/services/scalperService.js). Notes only:
+    // they hold a copy of the buyer's name and email, never change an
+    // order, and nobody else reads them. Limits match SCALPER_LIMITS.
+    function isScalperReport(data) {
+      return data.keys().hasOnly([
+          'orderId', 'serials', 'customerName', 'customerEmail', 'source', 'note', 'status',
+          'createdAt', 'createdByUid', 'createdByName', 'updatedAt', 'updatedByUid', 'updatedByName'
+        ])
+        && isShortString(data.orderId, 40)
+        && data.serials is list && data.serials.size() <= 20
+        && (data.orderId.size() > 0 || data.serials.size() > 0)
+        && isShortString(data.customerName, 50)
+        && isShortString(data.customerEmail, 120)
+        && isShortString(data.source, 300)
+        && isShortString(data.note, 1000)
+        && data.status in ['suspected', 'confirmed', 'cleared']
+        && data.updatedAt == request.time
+        && data.updatedByUid == request.auth.uid
+        && isShortString(data.updatedByName, 80);
+    }
+
+    match /scalperReports/{reportId} {
+      allow read, delete: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isScalperReport(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdByUid == request.auth.uid
+        && isShortString(request.resource.data.createdByName, 80);
+
+      // who wrote it first stays as it was
+      allow update: if isSuperAdmin()
+        && isScalperReport(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['createdAt', 'createdByUid', 'createdByName']);
+    }
+
     // Admins claim back what they spent on the party; super admins approve,
     // pay out or reject the claims and count the approved ones against the
     // takings (/super_admin/reimbursements). Claims are created only by

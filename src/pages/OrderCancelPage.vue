@@ -9,16 +9,16 @@
       <router-link :to="{ name: 'admin' }" class="btn-outline back-link">回後台管理</router-link>
     </div>
 
-    <!-- ---------- 逾期處理 ---------- -->
+    <!-- ---------- 逾期處理與搜尋 ---------- -->
     <section class="panel first-panel" aria-labelledby="overdue-title">
-      <h2 id="overdue-title">逾期處理</h2>
+      <h2 id="overdue-title">找出要取消的訂單</h2>
       <p class="panel-copy">
-        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知
+        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知；填錯姓名或資料的訂單用「搜尋訂單」找出來
       </p>
 
-      <div class="tabs" role="tablist" aria-label="逾期類型">
+      <div class="tabs" role="tablist" aria-label="找訂單的方式">
         <button
-          v-for="(label, key) in OVERDUE_KINDS"
+          v-for="(label, key) in TABS"
           :key="key"
           type="button"
           role="tab"
@@ -26,61 +26,94 @@
           :aria-selected="kind === key"
           @click="setKind(key)"
         >
-          {{ label }}<span v-if="allOrders" class="num tab-count">{{ overdueOf(key).length }}</span>
+          {{ label }}<span v-if="allOrders && key in OVERDUE_KINDS" class="num tab-count">{{ overdueOf(key).length }}</span>
         </button>
+      </div>
+
+      <div v-if="isSearch" class="filter-block order-search">
+        <label for="order-search">搜尋：</label>
+        <input
+          id="order-search"
+          v-model="orderSearch"
+          type="search"
+          placeholder="姓名、電話、Email、學校班級、訂單編號"
+          autocomplete="off"
+          enterkeyhint="search"
+          @keydown.esc="orderSearch = ''"
+        >
       </div>
 
       <div class="toolbar">
         <button type="button" class="btn-outline" :disabled="loadingOrders" @click="loadOrders">
           {{ loadingOrders ? '載入中…' : allOrders ? '重新整理' : '載入訂單' }}
         </button>
-        <button v-if="overdue.length" type="button" class="btn-outline" @click="toggleAllOverdue">
-          {{ allOverdueSelected ? '全部不選' : `全選（${overdue.length}）` }}
+        <button v-if="selectable.length" type="button" class="btn-outline" @click="toggleAllListed">
+          {{ allListedSelected ? '全部不選' : `全選（${selectable.length}）` }}
         </button>
         <span v-if="ordersLoadedAt" class="toolbar-meta">
           {{ formatDateTime(ordersLoadedAt) }} 載入・共 <span class="num">{{ allOrders.length }}</span> 筆訂單
+          <template v-if="isSearch && searchMatches.length">・找到 <span class="num">{{ searchMatches.length }}</span> 筆</template>
         </span>
       </div>
 
       <p v-if="ordersError" class="error-line" role="alert">{{ ordersError }}</p>
-      <p v-else-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出{{ OVERDUE_KINDS[kind] }}的訂單（會讀取全部訂單一次）</p>
-      <p v-else-if="allOrders && !overdue.length" class="empty">目前沒有{{ OVERDUE_KINDS[kind] }}的訂單</p>
+      <template v-else-if="isSearch">
+        <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」或直接輸入關鍵字開始搜尋（會讀取全部訂單一次）</p>
+        <p v-else-if="allOrders && !orderSearch.trim()" class="empty">
+          輸入姓名、電話、Email 等找出訂單；可用「欄位:值」只找一個欄位，例如 姓名:王 或 班級:205
+        </p>
+        <p v-else-if="allOrders && !searchMatches.length" class="empty">找不到符合的訂單；已取消的訂單在下方「已取消訂單」</p>
+      </template>
+      <template v-else>
+        <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出{{ OVERDUE_KINDS[kind] }}的訂單（會讀取全部訂單一次）</p>
+        <p v-else-if="allOrders && !overdue.length" class="empty">目前沒有{{ OVERDUE_KINDS[kind] }}的訂單</p>
+      </template>
 
-      <ul v-if="overdue.length" class="row-list">
+      <ul v-if="listed.length" class="row-list">
         <li
-          v-for="order in overdue"
+          v-for="order in listed"
           :key="order.id"
-          class="row selectable"
-          :class="{ selected: selectedIds.has(order.id) }"
-          @click="rowClick($event, order.id)"
+          class="row"
+          :class="{ selectable: !cancelBlockOf(order), selected: selectedIds.has(order.id) }"
+          @click="rowClick($event, order)"
         >
-          <label class="row-check">
+          <label v-if="!cancelBlockOf(order)" class="row-check">
             <input type="checkbox" :checked="selectedIds.has(order.id)" @change="toggleSelected(order.id)">
             <span class="sr-only">選取 {{ order.id }}</span>
           </label>
+          <span v-else class="row-check" aria-hidden="true"></span>
           <div class="row-main">
             <p class="row-title">
-              <router-link class="mono" :to="{ name: 'admin-order-detail', params: { id: order.id } }">{{ order.id }}</router-link>
-              <span>{{ order.customerName || '—' }}</span>
+              <router-link class="mono" :to="{ name: 'admin-order-detail', params: { id: order.id } }">
+                <SearchMark :text="order.id" :query="markQuery" />
+              </router-link>
+              <SearchMark :text="order.customerName || '—'" :query="markQuery" />
             </p>
-            <p class="row-meta">{{ buyerLine(order) }}</p>
+            <p class="row-meta"><SearchMark :text="buyerLine(order)" :query="markQuery" /></p>
+            <p v-if="isSearch && order.createdAt" class="row-meta">{{ formatDateTime(order.createdAt) }} 下單</p>
           </div>
           <div class="row-side">
             <p class="num">NT$ {{ Number(order.finalTotal || 0).toLocaleString() }}・{{ order.paid ? '已付款' : '未付款' }}</p>
-            <p class="row-meta">
-              繳費通知 {{ noticeCountsOf(order).payment }} 次・領票通知 {{ noticeCountsOf(order).pickup }} 次
-            </p>
-            <p v-if="lastNotice(order)" class="row-meta">最後通知 {{ formatDateTime(lastNotice(order)) }}</p>
+            <p v-if="cancelBlockOf(order)" class="row-meta">{{ cancelBlockOf(order) }}</p>
+            <template v-else>
+              <p class="row-meta">
+                繳費通知 {{ noticeCountsOf(order).payment }} 次・領票通知 {{ noticeCountsOf(order).pickup }} 次
+              </p>
+              <p v-if="!isSearch && lastNotice(order)" class="row-meta">最後通知 {{ formatDateTime(lastNotice(order)) }}</p>
+            </template>
           </div>
         </li>
       </ul>
+      <p v-if="isSearch && searchMatches.length > SEARCH_LIMIT" class="empty">
+        只列出最新的 {{ SEARCH_LIMIT }} 筆；請輸入更完整的關鍵字
+      </p>
 
-      <div v-if="selectedOverdue.length" class="selection-bar" role="region" aria-label="已選取的訂單">
+      <div v-if="selectedOrders.length" class="selection-bar" role="region" aria-label="已選取的訂單">
         <span>
-          已選 <strong class="num">{{ selectedOverdue.length }}</strong> 筆・NT$ <span class="num">{{ sumOf(selectedOverdue).toLocaleString() }}</span>
+          已選 <strong class="num">{{ selectedOrders.length }}</strong> 筆・NT$ <span class="num">{{ sumOf(selectedOrders).toLocaleString() }}</span>
           <template v-if="selectedPaid.length">・已付款 <span class="num">{{ selectedPaid.length }}</span> 筆</template>
         </span>
-        <button type="button" class="btn-outline danger" @click="openCancel(selectedOverdue)">取消所選訂單</button>
+        <button type="button" class="btn-outline danger" @click="openCancel(selectedOrders)">取消所選訂單</button>
         <button type="button" class="btn-outline" @click="selectedIds = new Set()">清除選取</button>
       </div>
     </section>
@@ -169,23 +202,27 @@
       </ul>
     </section>
 
-    <CancelOrderDialog v-model="cancelOpen" :orders="cancelTargets" :default-reason="kind" @cancelled="onCancelled" />
+    <CancelOrderDialog v-model="cancelOpen" :orders="cancelTargets" :default-reason="isSearch ? '' : kind" @cancelled="onCancelled" />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import SearchMark from 'src/components/admin/SearchMark.vue'
 import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, PICKUP_NOTICES_TO_CANCEL, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { PARTY_YEAR } from 'src/services/partySurveyService'
 import { fetchAllOrders, fetchCancelledOrders, updateRefundStatus } from 'src/services/orderService'
 import { useToastStore } from 'src/stores/toast'
-import { lastNoticeAt, noticeCountsOf, overdueOrders, summarizeCancellations } from 'src/utils/cancellations'
-import { formatDateTime } from 'src/utils/datetime'
+import { cancelBlockOf, lastNoticeAt, noticeCountsOf, overdueOrders, summarizeCancellations } from 'src/utils/cancellations'
+import { formatDateTime, parseDate } from 'src/utils/datetime'
+import { createOrderMatcher } from 'src/utils/orderSearch'
 
 const toast = useToastStore()
 
 const OVERDUE_KINDS = { unpaid: '逾期未繳費', uncollected: '逾期未領票' }
+const TABS = { ...OVERDUE_KINDS, search: '搜尋訂單' }
+const SEARCH_LIMIT = 50
 
 const sumOf = (list) => list.reduce((total, order) => total + (Number(order.finalTotal) || 0), 0)
 
@@ -194,7 +231,7 @@ function buyerLine(order) {
   return [school, order.customerPhone, order.customerEmail].filter(Boolean).join('・') || '—'
 }
 
-/* ---------- 逾期處理: every order, read once on request ---------- */
+/* ---------- 逾期處理與搜尋: every order, read once on request ---------- */
 
 const kind = ref('uncollected')
 const allOrders = ref(null)
@@ -204,15 +241,42 @@ const ordersLoadedAt = ref(null)
 const selectedIds = ref(new Set())
 
 const overdueOf = (key) => (allOrders.value ? overdueOrders(allOrders.value, key) : [])
-const overdue = computed(() => overdueOf(kind.value))
-const selectedOverdue = computed(() => overdue.value.filter((order) => selectedIds.value.has(order.id)))
-const selectedPaid = computed(() => selectedOverdue.value.filter((order) => order.paid === true))
-const allOverdueSelected = computed(() => overdue.value.length > 0 && selectedOverdue.value.length === overdue.value.length)
+const overdue = computed(() => (kind.value in OVERDUE_KINDS ? overdueOf(kind.value) : []))
 const lastNotice = (order) => lastNoticeAt(order, kind.value === 'unpaid' ? 'payment' : 'pickup')
 
+// 搜尋訂單: any order, e.g. one bought under a mistyped name, newest first;
+// orders that cannot be cancelled are listed with the reason
+const isSearch = computed(() => kind.value === 'search')
+const orderSearch = ref('')
+const markQuery = computed(() => (isSearch.value ? orderSearch.value : ''))
+const createdAtOf = (order) => parseDate(order.createdAt)?.getTime() || 0
+const searchMatches = computed(() => {
+  if (!allOrders.value || !orderSearch.value.trim()) return []
+  const matches = createOrderMatcher(orderSearch.value)
+  return allOrders.value.filter(matches).sort((a, b) => createdAtOf(b) - createdAtOf(a) || a.id.localeCompare(b.id))
+})
+
+const listed = computed(() => (isSearch.value ? searchMatches.value.slice(0, SEARCH_LIMIT) : overdue.value))
+const selectable = computed(() => listed.value.filter((order) => !cancelBlockOf(order)))
+// a search keeps what was picked while the words change
+const selectedOrders = computed(() => {
+  const pool = isSearch.value ? (allOrders.value || []).filter((order) => !cancelBlockOf(order)) : overdue.value
+  return pool.filter((order) => selectedIds.value.has(order.id))
+})
+const selectedPaid = computed(() => selectedOrders.value.filter((order) => order.paid === true))
+const allListedSelected = computed(() =>
+  selectable.value.length > 0 && selectable.value.every((order) => selectedIds.value.has(order.id)))
+
+// typing a search reads the orders when they are not in yet
+watch(orderSearch, (text) => {
+  if (text.trim() && !allOrders.value && !ordersError.value) loadOrders()
+})
+
 function setKind(key) {
+  if (kind.value === key) return
   kind.value = key
   selectedIds.value = new Set()
+  if (key === 'search') nextTick(() => document.getElementById('order-search')?.focus())
 }
 
 function toggleSelected(orderId) {
@@ -223,13 +287,19 @@ function toggleSelected(orderId) {
 }
 
 // a tap anywhere on the row but its link or checkbox picks the order
-function rowClick(event, orderId) {
-  if (event.target.closest('a, button, input, label')) return
-  toggleSelected(orderId)
+function rowClick(event, order) {
+  if (cancelBlockOf(order) || event.target.closest('a, button, input, label')) return
+  toggleSelected(order.id)
 }
 
-function toggleAllOverdue() {
-  selectedIds.value = allOverdueSelected.value ? new Set() : new Set(overdue.value.map((order) => order.id))
+function toggleAllListed() {
+  const next = new Set(selectedIds.value)
+  const all = allListedSelected.value
+  for (const order of selectable.value) {
+    if (all) next.delete(order.id)
+    else next.add(order.id)
+  }
+  selectedIds.value = next
 }
 
 async function loadOrders() {

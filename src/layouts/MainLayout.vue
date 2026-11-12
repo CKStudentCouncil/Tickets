@@ -297,6 +297,7 @@ const navGroups = computed(() => {
     auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
     auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
+    auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛紀錄' },
     auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
     auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
     auth.isAdmin && { to: '/admin', label: '後台管理' },
