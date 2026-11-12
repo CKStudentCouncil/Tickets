@@ -98,6 +98,13 @@
           covered += w * h * 0.8 // stickers overlap a little
         }
       }),
+    // solid boxes at fractions of the picture: [{ x, y, w, h }]
+    boxes: (c, { rects, color = '#000' }) =>
+      redraw(c, c.width, c.height, (ctx) => {
+        ctx.drawImage(c, 0, 0)
+        ctx.fillStyle = color
+        for (const r of rects) ctx.fillRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height)
+      }),
     filter: (c, { css }) =>
       redraw(c, c.width, c.height, (ctx) => {
         ctx.filter = css
