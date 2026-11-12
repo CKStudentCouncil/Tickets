@@ -787,7 +787,7 @@ service cloud.firestore {
 
     // Every signed-in page carries a faint pattern with a random code
     // (src/utils/screenWatermark.js), so a leaked screenshot can be traced on
-    // /super_admin/watermark. The browser picks the code and registers it here
+    // /super_admin/trace. The browser picks the code and registers it here
     // for the account signed in; create only, never overwritten, so no two
     // accounts can hold one code. Only super admins look codes up.
     function isWatermarkOwner(data) {
@@ -812,7 +812,7 @@ service cloud.firestore {
     }
 
     // The pattern taken off or hidden on someone's page; the page then sends
-    // them to /watermark-error. Written by that browser, possibly on its next
+    // them to /error. Written by that browser, possibly on its next
     // visit (occurredAt is the browser's own clock, recordedAt the server's).
     match /watermarkEvents/{eventId} {
       allow read: if isSuperAdmin();

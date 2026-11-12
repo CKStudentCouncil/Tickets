@@ -80,7 +80,7 @@
         <button type="button" class="btn-outline" :disabled="eventsLoading" @click="loadEvents">{{ eventsLoading ? '載入中…' : '重新整理' }}</button>
       </div>
       <p class="panel-copy">
-        有人把浮水印從頁面移除或隱藏時，那一頁會跳到「頁面顯示發生問題」，並記在這裡。會改網頁外觀的瀏覽器擴充功能也可能造成，同一個人只出現一兩次時不一定是故意的
+        有人把浮水印從頁面移除或隱藏時，那一頁會跳到只寫著「發生錯誤」的頁面，並記在這裡。會改網頁外觀的瀏覽器擴充功能也可能造成，同一個人只出現一兩次時不一定是故意的
       </p>
 
       <p v-if="eventsError" class="error-line" role="alert">
@@ -245,5 +245,5 @@ const countOf = (uid) => counts.value.get(uid) || 0
 @import 'src/css/admin-buttons.scss';
 @import 'src/css/adminpage.scss';
 @import 'src/css/scalperpage.scss';
-@import 'src/css/watermarkpage.scss';
+@import 'src/css/tracepage.scss';
 </style>

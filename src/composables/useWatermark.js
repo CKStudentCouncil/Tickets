@@ -6,10 +6,10 @@ import { mountWatermark } from 'src/utils/screenWatermark'
 import { flushWatermarkEvents, queueWatermarkEvent, watermarkCode } from 'src/services/watermarkService'
 
 // 截圖浮水印 on every page while someone is signed in (App.vue): a faint
-// pattern carrying this tab's code, which /super_admin/watermark reads back
+// pattern carrying this tab's code, which /super_admin/trace reads back
 // from a screenshot to tell whose screen it was.
 //
-// Taking it off or hiding it sends the page to /watermark-error (a full page
+// Taking it off or hiding it sends the page to /error (a full page
 // load, which also undoes whatever was changed on the page) and records it
 // in watermarkEvents: on that page, or on the next visit if that fails.
 export function useWatermark() {
@@ -24,7 +24,7 @@ export function useWatermark() {
       strength: WATERMARK_STRENGTH,
       onTamper: (kind) => {
         queueWatermarkEvent({ code, kind, path: router.currentRoute.value.fullPath })
-        window.location.replace(router.resolve({ name: 'watermark-error', query: { reason: kind } }).href)
+        window.location.replace(router.resolve({ name: 'page-error' }).href)
       }
     })
   }

@@ -19,12 +19,13 @@ import { TAMPER_KINDS, isToken, randomToken } from 'src/utils/screenWatermark'
 //   watermarkEvents/{id}    { uid, email, userAgent, code, kind, path,
 //                             occurredAt, recordedAt }
 //     the watermark taken off or hidden on someone's page
-// Only super admins read them (/super_admin/watermark).
+// Only super admins read them (/super_admin/trace). Names the page can be
+// seen with (addresses, storage keys) don't say what this is.
 
-const codeKey = (uid) => `cksc.watermark.${uid}`
+const codeKey = (uid) => `cksc.sid.${uid}`
 // events not yet written, kept across page loads: the page that saw one
-// leaves for /watermark-error at once
-const EVENTS_KEY = 'cksc.watermarkEvents'
+// leaves for /error at once
+const EVENTS_KEY = 'cksc.pendingReports'
 const EVENTS_KEPT = 20
 
 function load(storage, key) {
@@ -134,7 +135,7 @@ async function flush() {
   return left.filter((event) => event?.uid === auth.currentUser?.uid).length
 }
 
-// --- /super_admin/watermark ---
+// --- /super_admin/trace ---
 
 // whom a code was given to, or null
 export async function lookupWatermarkCode(code) {

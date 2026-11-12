@@ -119,10 +119,10 @@ const routes = [
       },
       {
         // where a page goes when its 截圖浮水印 was taken off or hidden
-        // (src/composables/useWatermark.js)
-        path: 'watermark-error',
-        name: 'watermark-error',
-        component: () => import('pages/WatermarkErrorPage.vue')
+        // (src/composables/useWatermark.js); named so as not to say so
+        path: 'error',
+        name: 'page-error',
+        component: () => import('pages/ErrorPage.vue')
       }
     ]
   },
@@ -305,9 +305,9 @@ const routes = [
       {
         // 截圖追查: read the 截圖浮水印 code from a leaked screenshot and
         // see whose it was; also who took it off or hid it
-        path: 'watermark',
-        name: 'super-admin-watermark',
-        component: () => import('pages/WatermarkAdminPage.vue')
+        path: 'trace',
+        name: 'super-admin-trace',
+        component: () => import('pages/TracePage.vue')
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and
