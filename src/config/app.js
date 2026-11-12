@@ -38,4 +38,4 @@ export const PURGE_CONFIRM_PHRASE = 'DELETE ALL ORDERS'
 // all of those, but shows faintly on dark cards
 // (scripts/watermark-poc/README.md). false = no watermark.
 export const WATERMARK_ENABLED = true
-export const WATERMARK_STRENGTH = 2
+export const WATERMARK_STRENGTH = 1
