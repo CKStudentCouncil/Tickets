@@ -206,9 +206,10 @@ const routes = [
         }
       },*/
       {
-        // 取消與退款 (super admins): cancel orders (one, several picked
-        // together, or 逾期 ones after their notices) and mark refunds handed
-        // back (functions/lib/orderCancel.js)
+        // 違規、取消與退款 (super admins): cancel orders (one, several picked
+        // together, 逾期 ones after their notices, or 同名同生日 ones), send
+        // 無效訂單通知 to the 同名同生日, and mark refunds handed back
+        // (functions/lib/orderCancel.js, invalidOrders.js)
         path: 'cancel',
         name: 'admin-cancel',
         component: () => import('pages/OrderCancelPage.vue'),
@@ -289,11 +290,9 @@ const routes = [
         component: () => import('pages/ScalperPage.vue')
       },
       {
-        // 同名同生日: orders grouped by the buyer's name and birthday (one
-        // person on several accounts, or two people alike); read only
+        // 同名同生日 (once 違規訂單查詢) is a tab of 違規、取消與退款
         path: 'same-person',
-        name: 'super-admin-same-person',
-        component: () => import('pages/SamePersonPage.vue')
+        redirect: { name: 'admin-cancel', query: { tab: 'same' } }
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and

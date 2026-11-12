@@ -50,7 +50,7 @@
 
 <script setup>
 // 寄信給購票人, from the admin order list (AdminPage), and 無效訂單通知 from
-// 違規訂單查詢 (SamePersonPage, kind 'invalid', which starts from a template).
+// 同名同生日 (OrderCancelPage, kind 'invalid', which starts from a template).
 // Open it with v-model and the order to write about.
 import { computed, reactive, ref, watch } from 'vue'
 import { BUYER_MESSAGE_LIMITS, createRequestId, sendBuyerMessage } from 'src/services/orderService'

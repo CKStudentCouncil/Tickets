@@ -2,18 +2,24 @@
   <div class="admin-page cancel-page">
     <div class="page-heading">
       <p class="eyebrow">後台管理</p>
-      <h1>取消與退款</h1>
+      <h1>違規、取消與退款</h1>
       <p class="panel-copy heading-copy">
-        取消的訂單會移到這裡，留下取消原因、經手人與退款；票券與每人購買額度退回，訂單不再列入後台總覽、銷售報表與通知
+        找出逾期或違規的訂單，寄出無效訂單通知讓訂單不能領票，或直接取消；取消的訂單會移到下方，留下取消原因、經手人與退款；票券與每人購買額度退回，訂單不再列入後台總覽、銷售報表與通知
       </p>
-      <router-link :to="{ name: 'admin' }" class="btn-outline back-link">回後台管理</router-link>
+      <div class="heading-links">
+        <router-link :to="{ name: 'admin' }" class="btn-outline">回後台管理</router-link>
+        <router-link :to="{ name: 'super-admin-scalpers' }" class="btn-outline">黃牛紀錄</router-link>
+      </div>
     </div>
 
-    <!-- ---------- 逾期處理與搜尋 ---------- -->
-    <section class="panel first-panel" aria-labelledby="overdue-title">
-      <h2 id="overdue-title">找出要取消的訂單</h2>
-      <p class="panel-copy">
-        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知；填錯姓名或資料的訂單用「搜尋訂單」找出來
+    <!-- ---------- 逾期處理、同名同生日與搜尋 ---------- -->
+    <section class="panel first-panel" aria-labelledby="find-title">
+      <h2 id="find-title">找出要處理的訂單</h2>
+      <p v-if="isSame" class="panel-copy">
+        列出姓名與生日都相同的訂單；可能是同一人用多個帳號購票，也可能只是同名同生日的兩個人，請再核對 Email、電話與班級；寄出無效訂單通知（或標記已另行寄出）後，訂單就不能領票，直到總召解除無效；姓名只比對文字與數字，空白、標點與大小寫不同仍算相同
+      </p>
+      <p v-else class="panel-copy">
+        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知；同一人用多個帳號購票的訂單在「同名同生日」，填錯姓名或資料的訂單用「搜尋訂單」找出來
       </p>
 
       <div class="tabs" role="tablist" aria-label="找訂單的方式">
@@ -26,9 +32,30 @@
           :aria-selected="kind === key"
           @click="setKind(key)"
         >
-          {{ label }}<span v-if="allOrders && key in OVERDUE_KINDS" class="num tab-count">{{ overdueOf(key).length }}</span>
+          {{ label }}<span v-if="allOrders && tabCount(key) !== null" class="num tab-count">{{ tabCount(key) }}</span>
         </button>
       </div>
+
+      <template v-if="isSame">
+        <div v-if="allOrders" class="stats-row same-stats">
+          <div class="stat">相同的組數<span class="num">{{ samePerson.groups.length }} 組</span></div>
+          <div class="stat">不同帳號<span class="num">{{ crossAccountCount }} 組</span></div>
+          <div class="stat">涉及訂單<span class="num">{{ sameOrderCount }} 筆</span></div>
+          <div class="stat">沒有生日、無法比對<span class="num">{{ samePerson.withoutBirthday }} 筆</span></div>
+        </div>
+        <div class="filter-block">
+          <label for="group-scope">顯示：</label>
+          <select id="group-scope" v-model="scope">
+            <option value="all">全部</option>
+            <option value="cross">只看不同帳號</option>
+            <option value="same">只看同一帳號</option>
+          </select>
+        </div>
+        <div class="filter-block">
+          <label for="group-search">搜尋：</label>
+          <input id="group-search" v-model="groupSearch" type="search" placeholder="姓名、生日、Email、電話、訂單編號" autocomplete="off">
+        </div>
+      </template>
 
       <div v-if="isSearch" class="filter-block order-search">
         <label for="order-search">搜尋：</label>
@@ -45,9 +72,10 @@
 
       <div class="toolbar">
         <button type="button" class="btn-outline" :disabled="loadingOrders" @click="loadOrders">
-          {{ loadingOrders ? '載入中…' : allOrders ? '重新整理' : '載入訂單' }}
+          {{ loadingOrders ? (loadedCount ? `載入中… ${loadedCount} 筆` : '載入中…') : allOrders ? '重新整理' : '載入訂單' }}
         </button>
-        <button v-if="selectable.length" type="button" class="btn-outline" @click="toggleAllListed">
+        <!-- not 同名同生日: a group is usually one order to keep and one to cancel -->
+        <button v-if="!isSame && selectable.length" type="button" class="btn-outline" @click="toggleAllListed">
           {{ allListedSelected ? '全部不選' : `全選（${selectable.length}）` }}
         </button>
         <span v-if="ordersLoadedAt" class="toolbar-meta">
@@ -64,46 +92,116 @@
         </p>
         <p v-else-if="allOrders && !searchMatches.length" class="empty">找不到符合的訂單；已取消的訂單在下方「已取消訂單」</p>
       </template>
+      <template v-else-if="isSame">
+        <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出姓名與生日相同的訂單（會讀取全部訂單一次）</p>
+        <p v-else-if="allOrders && !visibleGroups.length" class="empty">
+          {{ samePerson.groups.length ? '沒有符合條件的訂單' : '沒有姓名與生日相同的訂單；已取消的訂單不比對' }}
+        </p>
+      </template>
       <template v-else>
         <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出{{ OVERDUE_KINDS[kind] }}的訂單（會讀取全部訂單一次）</p>
         <p v-else-if="allOrders && !overdue.length" class="empty">目前沒有{{ OVERDUE_KINDS[kind] }}的訂單</p>
       </template>
 
-      <ul v-if="listed.length" class="row-list">
-        <li
-          v-for="order in listed"
-          :key="order.id"
-          class="row"
-          :class="{ selectable: !cancelBlockOf(order), selected: selectedIds.has(order.id) }"
-          @click="rowClick($event, order)"
+      <!-- 同名同生日 lists its rows in groups; the other tabs in one list -->
+      <component :is="isSame ? 'ul' : 'div'" v-if="sections.length" :class="{ 'group-list': isSame }">
+        <component
+          :is="isSame ? 'li' : 'div'"
+          v-for="section in sections"
+          :key="section.key"
+          :class="{ group: isSame, cross: isSame && section.accounts.length > 1 }"
         >
-          <label v-if="!cancelBlockOf(order)" class="row-check">
-            <input type="checkbox" :checked="selectedIds.has(order.id)" @change="toggleSelected(order.id)">
-            <span class="sr-only">選取 {{ order.id }}</span>
-          </label>
-          <span v-else class="row-check" aria-hidden="true"></span>
-          <div class="row-main">
-            <p class="row-title">
-              <router-link class="mono" :to="{ name: 'admin-order-detail', params: { id: order.id } }">
-                <SearchMark :text="order.id" :query="markQuery" />
-              </router-link>
-              <SearchMark :text="order.customerName || '—'" :query="markQuery" />
+          <div v-if="isSame" class="group-head">
+            <p class="group-title">
+              <span class="group-name">{{ section.names.join(' / ') }}</span>
+              <span class="mono">{{ section.birthday }}</span>
             </p>
-            <p class="row-meta"><SearchMark :text="buyerLine(order)" :query="markQuery" /></p>
-            <p v-if="isSearch && order.createdAt" class="row-meta">{{ formatDateTime(order.createdAt) }} 下單</p>
+            <p class="group-tags">
+              <span class="tag">{{ section.orders.length }} 筆訂單</span>
+              <span class="tag" :class="{ warn: section.accounts.length > 1 }">
+                {{ section.accounts.length > 1 ? `${section.accounts.length} 個帳號` : '同一帳號' }}
+              </span>
+            </p>
           </div>
-          <div class="row-side">
-            <p class="num">NT$ {{ Number(order.finalTotal || 0).toLocaleString() }}・{{ order.paid ? '已付款' : '未付款' }}</p>
-            <p v-if="cancelBlockOf(order)" class="row-meta">{{ cancelBlockOf(order) }}</p>
-            <template v-else>
-              <p class="row-meta">
-                繳費通知 {{ noticeCountsOf(order).payment }} 次・領票通知 {{ noticeCountsOf(order).pickup }} 次
-              </p>
-              <p v-if="!isSearch && lastNotice(order)" class="row-meta">最後通知 {{ formatDateTime(lastNotice(order)) }}</p>
-            </template>
-          </div>
-        </li>
-      </ul>
+
+          <ul class="row-list">
+            <li
+              v-for="order in section.orders"
+              :key="order.id"
+              class="row"
+              :class="{ selectable: !cancelBlockOf(order), selected: selectedIds.has(order.id) }"
+              @click="rowClick($event, order)"
+            >
+              <label v-if="!cancelBlockOf(order)" class="row-check">
+                <input type="checkbox" :checked="selectedIds.has(order.id)" @change="toggleSelected(order.id)">
+                <span class="sr-only">選取 {{ order.id }}</span>
+              </label>
+              <span v-else class="row-check" aria-hidden="true"></span>
+              <div class="row-main">
+                <p class="row-title">
+                  <router-link class="mono" :to="{ name: 'admin-order-detail', params: { id: order.id } }">
+                    <SearchMark :text="order.id" :query="markQuery" />
+                  </router-link>
+                  <SearchMark :text="order.customerName || '—'" :query="markQuery" />
+                </p>
+                <p class="row-meta"><SearchMark :text="buyerLine(order)" :query="markQuery" /></p>
+                <template v-if="isSame">
+                  <p class="row-meta">{{ itemsLine(order) }}</p>
+                  <p v-if="recordedSerialsText(order)" class="row-meta">票號 No. {{ recordedSerialsText(order) }}</p>
+                </template>
+                <p v-if="!isOverdue && order.createdAt" class="row-meta">{{ formatDateTime(order.createdAt) }} 下單</p>
+              </div>
+              <div class="row-side">
+                <p class="num">
+                  NT$ {{ Number(order.finalTotal || 0).toLocaleString() }}・{{ order.paid ? '已付款' : '未付款' }}<template v-if="isSame">・{{ order.delivered ? '已領票' : '未領票' }}</template>
+                </p>
+                <template v-if="!isSame">
+                  <p v-if="cancelBlockOf(order)" class="row-meta">{{ cancelBlockOf(order) }}</p>
+                  <template v-else>
+                    <p class="row-meta">
+                      繳費通知 {{ noticeCountsOf(order).payment }} 次・領票通知 {{ noticeCountsOf(order).pickup }} 次
+                    </p>
+                    <p v-if="isOverdue && lastNotice(order)" class="row-meta">最後通知 {{ formatDateTime(lastNotice(order)) }}</p>
+                  </template>
+                </template>
+                <!-- 無效訂單 (src/utils/invalidOrders.js): sent from 同名同生日, or recorded -->
+                <p v-if="isInvalidOrder(order)" class="row-meta bad">無效訂單・{{ invalidText(order) }}</p>
+                <p v-if="pendingNotice(order)" class="row-meta warn">無效訂單通知{{ pendingNotice(order).label }}</p>
+                <div v-if="isSame" class="row-buttons">
+                  <button
+                    v-if="order.customerEmail && !order.streetSale"
+                    type="button"
+                    class="btn-outline row-action"
+                    :disabled="!!pendingNotice(order)?.inFlight"
+                    @click="openMessage(order)"
+                  >
+                    {{ pendingNotice(order)?.inFlight ? '通知寄送中' : isInvalidOrder(order) ? '再寄一次通知' : '無效訂單通知' }}
+                  </button>
+                  <button
+                    v-if="isInvalidOrder(order) || pendingNotice(order)?.inFlight"
+                    type="button"
+                    class="btn-outline row-action"
+                    :disabled="invalidBusy.has(order.id)"
+                    @click="clearInvalid(order)"
+                  >
+                    解除無效
+                  </button>
+                  <button
+                    v-else-if="!order.delivered"
+                    type="button"
+                    class="btn-outline row-action danger"
+                    title="已用其他方式寄出無效訂單通知時，在這裡記下"
+                    :disabled="invalidBusy.has(order.id)"
+                    @click="markInvalid(order)"
+                  >
+                    標記無效…
+                  </button>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </component>
+      </component>
       <p v-if="isSearch && searchMatches.length > SEARCH_LIMIT" class="empty">
         只列出最新的 {{ SEARCH_LIMIT }} 筆；請輸入更完整的關鍵字
       </p>
@@ -211,14 +309,18 @@
       </ul>
     </section>
 
-    <CancelOrderDialog v-model="cancelOpen" :orders="cancelTargets" :default-reason="isSearch ? '' : kind" @cancelled="onCancelled" />
+    <CancelOrderDialog v-model="cancelOpen" :orders="cancelTargets" :default-reason="defaultReason" @cancelled="onCancelled" />
+    <BuyerMessageDialog v-model="messageOpen" :order="messageOrder" kind="invalid" @sent="onNoticeSent" />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import BuyerMessageDialog from 'src/components/admin/BuyerMessageDialog.vue'
 import SearchMark from 'src/components/admin/SearchMark.vue'
+import { useInvalidOrder } from 'src/composables/useInvalidOrder'
 import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, PICKUP_NOTICES_TO_CANCEL, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { PARTY_YEAR } from 'src/services/partySurveyService'
 import {
@@ -227,12 +329,17 @@ import {
 import { useToastStore } from 'src/stores/toast'
 import { cancelBlockOf, lastNoticeAt, noticeCountsOf, overdueOrders, summarizeCancellations } from 'src/utils/cancellations'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
+import { invalidText, isInvalidOrder, pendingNotice } from 'src/utils/invalidOrders'
 import { createOrderMatcher } from 'src/utils/orderSearch'
+import { groupSamePerson, groupSearchText } from 'src/utils/samePerson'
+import { recordedSerialsText } from 'src/utils/ticketSerials'
 
 const toast = useToastStore()
+const route = useRoute()
 
 const OVERDUE_KINDS = { unpaid: '逾期未繳費', uncollected: '逾期未領票' }
-const TABS = { ...OVERDUE_KINDS, search: '搜尋訂單' }
+// ?tab= opens one (the old 違規訂單查詢 link opens 同名同生日)
+const TABS = { ...OVERDUE_KINDS, same: '同名同生日', search: '搜尋訂單' }
 const SEARCH_LIMIT = 50
 
 const sumOf = (list) => list.reduce((total, order) => total + (Number(order.finalTotal) || 0), 0)
@@ -242,24 +349,28 @@ function buyerLine(order) {
   return [school, order.customerPhone, order.customerEmail].filter(Boolean).join('・') || '—'
 }
 
-/* ---------- 逾期處理與搜尋: every order, read once on request ---------- */
+const itemsLine = (order) =>
+  (Array.isArray(order.items) ? order.items : []).map((item) => `${item.name} × ${item.quantity}`).join('、') || '—'
 
-const kind = ref('uncollected')
+/* ---------- 找出要處理的訂單: every order, read once on request ---------- */
+
+const kind = ref(typeof route.query.tab === 'string' && route.query.tab in TABS ? route.query.tab : 'uncollected')
 const allOrders = ref(null)
 const loadingOrders = ref(false)
+const loadedCount = ref(0)
 const ordersError = ref('')
 const ordersLoadedAt = ref(null)
 const selectedIds = ref(new Set())
 
+const isOverdue = computed(() => kind.value in OVERDUE_KINDS)
 const overdueOf = (key) => (allOrders.value ? overdueOrders(allOrders.value, key) : [])
-const overdue = computed(() => (kind.value in OVERDUE_KINDS ? overdueOf(kind.value) : []))
+const overdue = computed(() => (isOverdue.value ? overdueOf(kind.value) : []))
 const lastNotice = (order) => lastNoticeAt(order, kind.value === 'unpaid' ? 'payment' : 'pickup')
 
 // 搜尋訂單: any order, e.g. one bought under a mistyped name, newest first;
 // orders that cannot be cancelled are listed with the reason
 const isSearch = computed(() => kind.value === 'search')
 const orderSearch = ref('')
-const markQuery = computed(() => (isSearch.value ? orderSearch.value : ''))
 const createdAtOf = (order) => parseDate(order.createdAt)?.getTime() || 0
 const searchMatches = computed(() => {
   if (!allOrders.value || !orderSearch.value.trim()) return []
@@ -267,26 +378,72 @@ const searchMatches = computed(() => {
   return allOrders.value.filter(matches).sort((a, b) => createdAtOf(b) - createdAtOf(a) || a.id.localeCompare(b.id))
 })
 
-const listed = computed(() => (isSearch.value ? searchMatches.value.slice(0, SEARCH_LIMIT) : overdue.value))
+// 同名同生日 (src/utils/samePerson.js): orders grouped by the buyer's name
+// and birthday, where 無效訂單通知 are sent; cancelled orders are not in
+// `orders`, so they drop out of their group
+const isSame = computed(() => kind.value === 'same')
+const scope = ref('all')
+const groupSearch = ref('')
+const samePerson = computed(() => (allOrders.value ? groupSamePerson(allOrders.value) : { groups: [], withoutBirthday: 0 }))
+const crossAccountCount = computed(() => samePerson.value.groups.filter((group) => group.accounts.length > 1).length)
+const sameOrderCount = computed(() => samePerson.value.groups.reduce((sum, group) => sum + group.orders.length, 0))
+const visibleGroups = computed(() => {
+  const words = groupSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  return samePerson.value.groups.filter((group) => {
+    const cross = group.accounts.length > 1
+    if (scope.value === 'cross' && !cross) return false
+    if (scope.value === 'same' && cross) return false
+    if (!words.length) return true
+    const text = groupSearchText(group)
+    return words.every((word) => text.includes(word))
+  })
+})
+
+const markQuery = computed(() => (isSearch.value ? orderSearch.value : isSame.value ? groupSearch.value : ''))
+
+// the number on a tab once the orders are in, or null for none
+function tabCount(key) {
+  if (key in OVERDUE_KINDS) return overdueOf(key).length
+  if (key === 'same') return samePerson.value.groups.length
+  return null
+}
+
+const listed = computed(() => {
+  if (isSame.value) return visibleGroups.value.flatMap((group) => group.orders)
+  return isSearch.value ? searchMatches.value.slice(0, SEARCH_LIMIT) : overdue.value
+})
+// the rows as the page draws them: groups for 同名同生日, else one list
+const sections = computed(() => {
+  if (isSame.value) return visibleGroups.value
+  return listed.value.length ? [{ key: 'list', orders: listed.value }] : []
+})
 const selectable = computed(() => listed.value.filter((order) => !cancelBlockOf(order)))
-// a search keeps what was picked while the words change
+// a search or a filter keeps what was picked while it changes
 const selectedOrders = computed(() => {
-  const pool = isSearch.value ? (allOrders.value || []).filter((order) => !cancelBlockOf(order)) : overdue.value
+  const pool = isOverdue.value ? overdue.value : (allOrders.value || []).filter((order) => !cancelBlockOf(order))
   return pool.filter((order) => selectedIds.value.has(order.id))
 })
 const selectedPaid = computed(() => selectedOrders.value.filter((order) => order.paid === true))
 const allListedSelected = computed(() =>
   selectable.value.length > 0 && selectable.value.every((order) => selectedIds.value.has(order.id)))
 
-// typing a search reads the orders when they are not in yet
+// 同名同生日 is 違反銷售條款 (第二條第八款) when cancelled
+const defaultReason = computed(() => (isOverdue.value ? kind.value : isSame.value ? 'violation' : ''))
+
+// typing a search, or opening 同名同生日, reads the orders when they are not in yet
+function loadOnce() {
+  if (!allOrders.value && !ordersError.value) loadOrders()
+}
+
 watch(orderSearch, (text) => {
-  if (text.trim() && !allOrders.value && !ordersError.value) loadOrders()
+  if (text.trim()) loadOnce()
 })
 
 function setKind(key) {
   if (kind.value === key) return
   kind.value = key
   selectedIds.value = new Set()
+  if (key === 'same') loadOnce()
   if (key === 'search') nextTick(() => document.getElementById('order-search')?.focus())
 }
 
@@ -297,7 +454,7 @@ function toggleSelected(orderId) {
   selectedIds.value = next
 }
 
-// a tap anywhere on the row but its link or checkbox picks the order
+// a tap anywhere on the row but its link, buttons or checkbox picks the order
 function rowClick(event, order) {
   if (cancelBlockOf(order) || event.target.closest('a, button, input, label')) return
   toggleSelected(order.id)
@@ -313,22 +470,50 @@ function toggleAllListed() {
   selectedIds.value = next
 }
 
+let ordersController = null
+
 async function loadOrders() {
   if (loadingOrders.value) return
+  ordersController = new AbortController()
+  const { signal } = ordersController
   loadingOrders.value = true
+  loadedCount.value = 0
   ordersError.value = ''
   try {
-    allOrders.value = await fetchAllOrders()
+    allOrders.value = await fetchAllOrders({}, { signal, onProgress: (count) => (loadedCount.value = count) })
     ordersLoadedAt.value = new Date()
     const ids = new Set(allOrders.value.map((order) => order.id))
     selectedIds.value = new Set([...selectedIds.value].filter((id) => ids.has(id)))
   } catch (error) {
+    if (error?.name === 'AbortError') return
     console.error(error)
-    ordersError.value = '訂單載入失敗，請重試'
+    ordersError.value = error?.code === 'permission-denied' ? '沒有權限讀取訂單' : '訂單載入失敗，請檢查網路後重試'
   } finally {
     loadingOrders.value = false
   }
 }
+
+onBeforeUnmount(() => ordersController?.abort())
+
+/* ---------- 無效訂單通知 (BuyerMessageDialog) ---------- */
+
+const messageOpen = ref(false)
+const messageOrder = ref(null)
+
+function openMessage(order) {
+  messageOrder.value = order
+  messageOpen.value = true
+}
+
+// the notice is on its way; the order becomes invalid once it is sent
+// (重新整理 shows it)
+function onNoticeSent(order, result) {
+  if (result?.invalidNoticeStatus) Object.assign(order, { invalidNoticeStatus: result.invalidNoticeStatus, invalidNoticeJobId: result.jobId })
+}
+
+/* ---------- 標記無效 / 解除無效 ---------- */
+
+const { busy: invalidBusy, mark: markInvalid, clear: clearInvalid } = useInvalidOrder((order, fields) => Object.assign(order, fields))
 
 /* ---------- 取消 ---------- */
 
@@ -442,7 +627,10 @@ async function sendCancelNotice(order) {
   }
 }
 
-onMounted(loadCancelled)
+onMounted(() => {
+  if (isSame.value) loadOnce()
+  loadCancelled()
+})
 </script>
 
 <style scoped>

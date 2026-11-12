@@ -11,7 +11,7 @@ import { ORDER_ID_PATTERN } from './orderValidation.js'
 // order list (src/pages/AdminPage.vue). The mail is the custom notice
 // (templates/notification.js) sent to that order's email alone, through the
 // one paced mail queue (mailQueue.js). A plain message is not recorded on
-// the order. A 無效訂單通知 (kind 'invalid', 違規訂單查詢) is a super
+// the order. A 無效訂單通知 (kind 'invalid', 同名同生日 on /admin/cancel) is a super
 // admin's: the order keeps it in invalidNotice* (the mail worker follows its
 // status, mailQueueCore.js), and becomes invalid once SES accepts it, so its
 // tickets can no longer be collected (invalidOrders.js).

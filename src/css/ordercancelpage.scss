@@ -1,6 +1,7 @@
 /* =========================================================
-   取消與退款 (/admin/cancel): the admin page's look
-   (adminpage.scss) with a row list for orders
+   違規、取消與退款 (/admin/cancel): the admin page's look
+   (adminpage.scss) with a row list for orders, in groups for
+   同名同生日
    ========================================================= */
 
 .cancel-page > * {
@@ -28,9 +29,14 @@
   margin-top: 16px;
 }
 
-.back-link {
-  display: inline-block;
+.heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 24px;
+}
+
+.heading-links a {
   text-decoration: none;
 }
 
@@ -96,6 +102,90 @@ span.row-check {
 .stats-row {
   flex-wrap: wrap;
   gap: 24px 52px;
+}
+
+.same-stats {
+  margin-bottom: 8px;
+}
+
+/* ---------- 同名同生日 groups ---------- */
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  padding: 14px 16px 4px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.group.cross {
+  border-color: rgba(228, 164, 104, 0.35);
+  box-shadow: inset 3px 0 0 var(--ember);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.group-head p {
+  margin: 0;
+}
+
+.group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.group-name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.group-title .mono {
+  font-size: 13px;
+  color: rgba(242, 240, 233, 0.75);
+}
+
+.group-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--lunar);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tag.warn {
+  border-color: rgba(228, 164, 104, 0.5);
+  color: var(--ember);
+}
+
+.group .row-list {
+  margin-top: 12px;
+}
+
+.group .row:last-child {
+  border-bottom: none;
 }
 
 /* ---------- rows ---------- */
@@ -193,6 +283,15 @@ span.row-check {
   overflow-wrap: anywhere;
 }
 
+/* 無效訂單, and its notice on the way */
+.row-meta.bad {
+  color: #e39a9a;
+}
+
+.row-meta.warn {
+  color: var(--ember);
+}
+
 .row-side {
   display: flex;
   flex: none;
@@ -204,7 +303,15 @@ span.row-check {
   text-align: right;
 }
 
-/* 標記已退款 / 改回待退款: a full-size target at the desk */
+/* 無效訂單通知 / 標記無效 / 解除無效 */
+.row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 8px;
+}
+
+/* 標記已退款 / 改回待退款 and the rest: a full-size target at the desk */
 .row-action {
   min-height: 44px;
   margin-top: 6px;
@@ -266,6 +373,10 @@ span.row-check {
 }
 
 @media (max-width: 640px) {
+  .group {
+    padding: 12px 12px 2px;
+  }
+
   .row {
     flex-wrap: wrap;
   }
@@ -280,6 +391,10 @@ span.row-check {
     max-width: calc(100% - 36px);
     margin-left: 36px;
     text-align: left;
+  }
+
+  .row-buttons {
+    justify-content: flex-start;
   }
 
   .row.selected {

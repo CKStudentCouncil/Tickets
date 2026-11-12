@@ -110,7 +110,7 @@
           </label>
 
           <p class="cancel-hint">
-            訂單會移到「取消與退款」頁，票券與每人購買額度退回；購票人在購票紀錄會看到已取消{{ paidOrders.length ? '與退款金額' : '' }}，QR Code 失效
+            訂單會移到「違規、取消與退款」頁，票券與每人購買額度退回；購票人在購票紀錄會看到已取消{{ paidOrders.length ? '與退款金額' : '' }}，QR Code 失效
           </p>
           <p v-if="busy && !single" class="cancel-hint" role="status">正在取消… {{ progress }} / {{ eligible.length }}</p>
           <p v-if="error" class="cancel-error" role="alert">{{ error }}</p>

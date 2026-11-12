@@ -40,7 +40,7 @@
         <span>無效訂單，不得領票</span>
       </p>
       <p v-if="invalidLine" class="invalid-text">{{ invalidLine }}</p>
-      <p class="invalid-hint">購票人說明後如確認可以領票，請總召到違規訂單查詢或訂單頁解除無效</p>
+      <p class="invalid-hint">購票人說明後如確認可以領票，請總召到違規、取消與退款或訂單頁解除無效</p>
     </div>
 
     <p v-if="order.delivered" class="banner bad" role="alert">

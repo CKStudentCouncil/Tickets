@@ -33,7 +33,7 @@
         <router-link :to="{ name: 'admin-scan-desk' }" class="btn-outline heading-link">電腦接收手機掃描</router-link>
         <button type="button" class="btn-outline heading-link" @click="openNotifyModal">寄送通知</button>
         <router-link v-if="canPurge" :to="{ name: 'super-admin-analytics' }" class="btn-outline heading-link">銷售報表</router-link>
-        <router-link v-if="canCancel" :to="{ name: 'admin-cancel' }" class="btn-outline heading-link">取消與退款</router-link>
+        <router-link v-if="canCancel" :to="{ name: 'admin-cancel' }" class="btn-outline heading-link">違規、取消與退款</router-link>
       </nav>
       <p v-if="pendingJob" class="notify-status" role="status">{{ notificationProgress }}</p>
       <p v-if="notificationError" class="notify-status error" role="alert">{{ notificationError }}</p>

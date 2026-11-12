@@ -4,11 +4,11 @@
       <p class="eyebrow">後台管理</p>
       <h1>黃牛紀錄</h1>
       <p class="panel-copy heading-copy">
-        記下疑似黃牛的訂單與紙本票號；只有舞會總副召與開發者看得到，紀錄不會更動訂單，要取消請到取消與退款
+        記下疑似黃牛的訂單與紙本票號；只有舞會總副召與開發者看得到，紀錄不會更動訂單，要取消請到違規、取消與退款
       </p>
       <div class="heading-links">
         <router-link :to="{ name: 'admin' }" class="btn-outline">回後台管理</router-link>
-        <router-link :to="{ name: 'admin-cancel' }" class="btn-outline">取消與退款</router-link>
+        <router-link :to="{ name: 'admin-cancel' }" class="btn-outline">違規、取消與退款</router-link>
       </div>
     </div>
 

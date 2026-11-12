@@ -140,7 +140,7 @@ export const CANCEL_REASONS = {
 
 // 寄信給購票人 (buyerMessages.js), each kind's subject label and email
 // heading. 'message': any note (the admin order list); 'invalid': 無效訂單通知,
-// from 違規訂單查詢 (one person buying on several accounts, 銷售條款 第二條第八款)
+// from 同名同生日 on /admin/cancel (one person buying on several accounts, 銷售條款 第二條第八款)
 export const BUYER_MESSAGE_KINDS = {
   message: { label: '通知', heading: '訂單通知' },
   invalid: { label: '無效訂單通知', heading: '無效訂單通知' }

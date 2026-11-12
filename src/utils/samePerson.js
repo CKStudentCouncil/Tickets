@@ -1,4 +1,4 @@
-// 同名同生日 (/super_admin/same-person): orders grouped by the buyer's 姓名 and
+// 同名同生日 (/admin/cancel?tab=same): orders grouped by the buyer's 姓名 and
 // 生日 as 一人一帳號 compares them (nameKeyOf, cleanBirthday;
 // functions/lib/orderValidation.js getPersonKey). Two orders in a group may be
 // one person on two accounts, or two people who share a name and birthday.
