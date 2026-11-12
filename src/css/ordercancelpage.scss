@@ -61,6 +61,23 @@
   margin-top: 22px;
 }
 
+/* 搜尋訂單 */
+.order-search {
+  margin-top: 22px;
+}
+
+.order-search input {
+  flex: 1;
+  width: auto;
+  max-width: 480px;
+  min-width: 0;
+}
+
+/* an order that cannot be cancelled: listed, not picked */
+span.row-check {
+  cursor: default;
+}
+
 .toolbar-meta {
   color: rgba(242, 240, 233, 0.55);
   font-size: 12px;
@@ -259,7 +276,8 @@
 
   .row-side {
     align-items: flex-start;
-    max-width: none;
+    /* 不能取消的原因 wraps under the order */
+    max-width: calc(100% - 36px);
     margin-left: 36px;
     text-align: left;
   }

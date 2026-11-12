@@ -1578,3 +1578,82 @@ describe('scanLinks (手機掃描、電腦處理)', () => {
     await assertSucceeds(deleteDoc(linkDoc(staff.superAdmin)))
   })
 })
+
+describe('黃牛紀錄 (scalperReports)', () => {
+  const REPORT_ID = 'report-1'
+  const report = (who, fields = {}) => ({
+    orderId: ORDER_ID,
+    serials: ['0124', '0125'],
+    customerName: '王小明',
+    customerEmail: 'buyer@example.com',
+    source: 'https://www.dcard.tw/f/ck/p/1',
+    note: '以 NT$ 1500 轉售',
+    status: 'suspected',
+    createdAt: serverTimestamp(),
+    createdByUid: who.uid,
+    createdByName: '總召',
+    updatedAt: serverTimestamp(),
+    updatedByUid: who.uid,
+    updatedByName: '總召',
+    ...fields
+  })
+  const reportDoc = (who) => doc(as(who), 'scalperReports', REPORT_ID)
+  const seed = (fields = {}) =>
+    env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'scalperReports', REPORT_ID), {
+        ...report(staff.superAdmin, fields),
+        createdAt: Timestamp.fromMillis(Date.now() - 60000),
+        updatedAt: Timestamp.fromMillis(Date.now() - 60000)
+      })
+    )
+
+  test('only super admins and developers read, write and delete them', async () => {
+    await seed()
+    for (const who of [buyer, staff.manager, staff.admin]) {
+      await assertFails(getDoc(reportDoc(who)))
+      await assertFails(getDocs(collection(as(who), 'scalperReports')))
+      await assertFails(setDoc(doc(as(who), 'scalperReports', 'new'), report(who)))
+      await assertFails(deleteDoc(reportDoc(who)))
+    }
+    await assertFails(getDoc(doc(anon(), 'scalperReports', REPORT_ID)))
+
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(collection(as(who), 'scalperReports')))
+      await assertSucceeds(setDoc(doc(as(who), 'scalperReports', `by-${who.uid}`), report(who)))
+    }
+    await assertSucceeds(deleteDoc(reportDoc(staff.developer)))
+  })
+
+  test('a note names an order or a ticket number, signed by whoever wrote it', async () => {
+    const db = as(staff.superAdmin)
+    let n = 0
+    const create = (fields) => setDoc(doc(db, 'scalperReports', `new-${(n += 1)}`), report(staff.superAdmin, fields))
+    await assertSucceeds(create({ orderId: '' }))
+    await assertSucceeds(create({ serials: [] }))
+    await assertFails(create({ orderId: '', serials: [] }))
+    await assertFails(create({ status: 'banned' }))
+    await assertFails(create({ note: 'x'.repeat(1001) }))
+    await assertFails(create({ serials: Array.from({ length: 21 }, (_, i) => String(i)) }))
+    await assertFails(create({ createdByUid: staff.developer.uid }))
+    await assertFails(create({ updatedByUid: staff.developer.uid }))
+    await assertFails(create({ createdAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ paid: true }))
+  })
+
+  test('an edit keeps who wrote it first', async () => {
+    await seed()
+    const db = as(staff.developer)
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        status: 'confirmed',
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.developer.uid,
+        updatedByName: '開發者',
+        ...fields
+      })
+    await assertFails(edit({ createdByUid: staff.developer.uid }))
+    await assertFails(edit({ createdAt: serverTimestamp() }))
+    await assertFails(edit({ updatedByUid: staff.superAdmin.uid }))
+    await assertSucceeds(edit({}))
+  })
+})

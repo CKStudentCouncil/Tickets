@@ -278,6 +278,13 @@ const routes = [
         name: 'super-admin-reimbursements',
         component: () => import('pages/ReimbursementAdminPage.vue')
       },
+      {
+        // 黃牛紀錄: notes on orders and paper ticket numbers suspected of
+        // being resold; only notes, they never change an order
+        path: 'scalpers',
+        name: 'super-admin-scalpers',
+        component: () => import('pages/ScalperPage.vue')
+      },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and
         // opening it

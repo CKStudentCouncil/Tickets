@@ -1,0 +1,292 @@
+/* =========================================================
+   黃牛紀錄 (/super_admin/scalpers): the admin page's look
+   (adminpage.scss) with a form and a row list, like 取消與退款
+   ========================================================= */
+
+/* small text that carries information reads at 4.5:1 or more:
+   0.55 white is 5.6:1 on the page */
+.scalper-page .panel-copy,
+.scalper-page .empty,
+.scalper-page .stat,
+.scalper-page .field > span {
+  color: rgba(242, 240, 233, 0.55);
+}
+
+.heading-copy {
+  max-width: 60ch;
+  margin-top: 16px;
+}
+
+.heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.heading-links a {
+  text-decoration: none;
+}
+
+.first-panel {
+  margin-top: 40px;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.error-line {
+  margin: 16px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.error-line .row-action {
+  margin-left: 8px;
+}
+
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 52px;
+  margin: 22px 0 8px;
+}
+
+/* ---------- form ---------- */
+
+.report-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.lookup-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 560px;
+}
+
+.lookup-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.lookup-btn {
+  flex: none;
+  min-height: 44px;
+}
+
+.hint {
+  margin: -8px 0 0;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12px;
+}
+
+.hint.bad {
+  color: var(--danger);
+}
+
+.lookup-box {
+  padding: 4px 16px 12px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.lookup-box .empty,
+.lookup-box .error-line {
+  margin: 12px 0 0;
+}
+
+.lookup-box .row-list {
+  margin-top: 0;
+  border-top: none;
+}
+
+.lookup-box .row:last-child {
+  border-bottom: none;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+.note-field textarea {
+  min-height: 84px;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.form-actions .btn,
+.form-actions .btn-outline {
+  min-height: 44px;
+}
+
+/* ---------- rows ---------- */
+
+.row-list {
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-soft);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.row.editing {
+  padding-left: 12px;
+  background: rgba(228, 164, 104, 0.03);
+  box-shadow: inset 3px 0 0 var(--ember);
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-main p,
+.row-side p {
+  margin: 0;
+}
+
+.row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+
+.row-title a,
+.row-meta a {
+  color: var(--ember);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.row-title a:hover,
+.row-meta a:hover {
+  text-decoration: underline;
+}
+
+.row-reason {
+  margin-top: 6px !important;
+  color: rgba(242, 240, 233, 0.8);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.row-reason.note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.row-meta {
+  margin-top: 4px !important;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.row-meta.warn {
+  color: var(--ember);
+}
+
+.row-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 45%;
+  font-size: 13px;
+  text-align: right;
+}
+
+.row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.row-action {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px 16px;
+  font-size: 12px;
+}
+
+.tag,
+.status-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--lunar);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.status-tag.suspected {
+  border-color: rgba(228, 164, 104, 0.5);
+  color: var(--ember);
+}
+
+.status-tag.confirmed {
+  border-color: rgba(201, 120, 120, 0.6);
+  color: #e09a9a;
+}
+
+.status-tag.confirmed::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .row-main {
+    flex-basis: 100%;
+  }
+
+  .row-side {
+    align-items: flex-start;
+    max-width: none;
+    text-align: left;
+  }
+
+  .row-buttons {
+    justify-content: flex-start;
+  }
+}
