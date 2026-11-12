@@ -2,13 +2,14 @@
 
 在整個頁面蓋一層肉眼幾乎看不見的明暗格子，裡面藏一段隨機的 40 位元代碼。之後拿到一張截圖，甚至只是截圖的一部分，就能把代碼讀回來，再由伺服器對回是哪個帳號、哪次登入。
 
-這是概念驗證，**還沒接進網站**。
+這裡是當初的概念驗證和測試工具。浮水印已經接進網站，怎麼運作、偵測得到哪些移除操作，見 [`docs/screen-watermark.md`](../../docs/screen-watermark.md)。
 
 - 程式：[`src/utils/screenWatermark.js`](../../src/utils/screenWatermark.js)
   - `mountWatermark(token, { strength })`：蓋上浮水印
   - `decodeWatermark(imageData)`：讀回代碼
   - `randomToken()`：產生一組新代碼
 - 單元測試：`node --test tests/screenWatermark.test.js`
+- 防移除測試：`node scripts/watermark-poc/tamper.mjs`（試各種移除和隱藏浮水印的做法，結果整理在 [`docs/screen-watermark.md`](../../docs/screen-watermark.md)）
 - 攻擊測試：`node scripts/watermark-poc/run.mjs [--quick] [--out 目錄]`（需要 Playwright + Chromium，約 5 分鐘）
   - 用 [`page.html`](page.html)（仿網站深色版面）截圖，在 [`lab.html`](lab.html) 裡做壓縮、縮放、裁切、塗鴉、遮蓋、濾鏡，再解碼
   - 結果與圖片寫到 `out/`
@@ -84,13 +85,8 @@
   - 用 DevTools 刪掉圖層、或在載入前就截圖，浮水印就不在了。
   - 翻拍螢幕沒有測試，以這個強度預期讀不到。
 
-## 下一步（若要上線）
+## 還可以再調的地方
 
-1. **後端**：每次登入由 Cloud Function 發一組代碼，存 `代碼 → uid、時間、裝置`。Firestore rules 設成前端讀不到。
-2. **前端**：在 `App.vue` 登入後呼叫 `mountWatermark`，登出時移除。
-3. **管理頁**：管理員上傳截圖、在瀏覽器裡解碼、查出是誰。查不到的代碼一律當作「沒有結果」。
-4. **可以再調的地方**：
-   - 改把訊號放在人眼較不敏感的藍黃色差上，可以再降低可見度。
-   - 依頁面底色調整強度。
-   - 把電子票圖片另外在伺服器端加浮水印。
-5. 在隱私權政策或使用條款註明頁面含可追蹤來源的識別資訊。
+- 改把訊號放在人眼較不敏感的藍黃色差上，可以再降低可見度。
+- 依頁面底色調整強度。
+- 把電子票圖片另外在伺服器端加浮水印。
