@@ -337,6 +337,8 @@
       </div>
     </q-dialog>
 
+    <BuyerMessageDialog v-model="messageOpen" :order="messageOrder" />
+
     <section v-if="canManageOrders" class="orders-section" aria-labelledby="orders-heading">
       <div class="list-head">
         <h2 id="orders-heading">{{ heading }}</h2>
@@ -400,6 +402,7 @@
           @set-paid="(paid) => updatePaymentStatus(order.id, paid)"
           @open="viewOrderDetail(order.id)"
           @resend="resendEmail(order)"
+          @message="openMessage(order)"
           @cancel="openCancel([order])"
           @delete="confirmDelete(order)"
         />
@@ -644,6 +647,7 @@ import { cancelBlockOf } from 'src/utils/cancellations'
 import { filterChips, removeChip } from 'src/utils/adminOrderFilters'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
 import AdminOrderRow from 'src/components/admin/AdminOrderRow.vue'
+import BuyerMessageDialog from 'src/components/admin/BuyerMessageDialog.vue'
 import AdminOrderFilters from 'src/components/admin/AdminOrderFilters.vue'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { STREET_SCHOOL } from 'src/data/schools'
@@ -1057,6 +1061,16 @@ async function resendEmail(order) {
   } finally {
     resendingIds.value = new Set([...resendingIds.value].filter((id) => id !== order.id))
   }
+}
+
+/* ---------- 寄信給購票人 (BuyerMessageDialog) ---------- */
+
+const messageOpen = ref(false)
+const messageOrder = ref(null)
+
+function openMessage(order) {
+  messageOrder.value = order
+  messageOpen.value = true
 }
 </script>
 

@@ -22,6 +22,12 @@ export async function buildMessage(job) {
     html: generateOrderNotificationHTML({ type: job.type, ...job.fields }),
     attachments: [heroAttachment()]
   }
+  // 寄信給購票人 (buyerMessages.js): one admin's message to one order's buyer
+  if (job.kind === 'buyerMessage') return {
+    from: SENDER, to: job.to, subject: job.subject,
+    html: generateOrderNotificationHTML({ type: 'custom', message: job.message, orderId: job.buyerOrderId }),
+    attachments: [heroAttachment()]
+  }
   if (job.kind === 'cancellation') {
     const snap = await db.doc(`cancelledOrders/${job.cancelledOrderId}`).get()
     if (!snap.exists || !snap.data().customerEmail) return null
@@ -94,6 +100,7 @@ export function enqueueManualOrderResend(orderId, order, actorUid, { requestId }
 }
 
 export const enqueueNotificationBatch = (id, payload) => queue.enqueue(id, payload)
+export const enqueueBuyerMessage = (id, payload) => queue.enqueue(id, payload)
 
 // 訂單取消通知, queued in cancelOrders' transaction (before its writes: the
 // queue reads its job first). The cancelled order, written in the same

@@ -4,7 +4,7 @@
       <p class="eyebrow">後台管理</p>
       <h1>違規訂單查詢</h1>
       <p class="panel-copy heading-copy">
-        列出姓名與生日都相同的訂單；可能是同一人用多個帳號購票，也可能只是同名同生日的兩個人，請再核對 Email、電話與班級；這裡只讀取訂單，不會更動任何資料
+        列出姓名與生日都相同的訂單；可能是同一人用多個帳號購票，也可能只是同名同生日的兩個人，請再核對 Email、電話與班級；可直接寄信給購票人確認，這裡不會更動訂單
       </p>
       <div class="heading-links">
         <router-link :to="{ name: 'admin' }" class="btn-outline">回後台管理</router-link>
@@ -82,17 +82,28 @@
                 <p class="row-meta">
                   <span :class="{ ok: order.paid }">{{ order.paid ? '已付款' : '未付款' }}</span>・<span :class="{ ok: order.delivered }">{{ order.delivered ? '已領票' : '未領票' }}</span>
                 </p>
+                <button
+                  v-if="order.customerEmail && !order.streetSale"
+                  type="button"
+                  class="btn-outline row-action"
+                  @click="openMessage(order)"
+                >
+                  寄信給購票人
+                </button>
               </div>
             </li>
           </ul>
         </li>
       </ul>
     </section>
+
+    <BuyerMessageDialog v-model="messageOpen" :order="messageOrder" />
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import BuyerMessageDialog from 'src/components/admin/BuyerMessageDialog.vue'
 import { fetchAllOrders } from 'src/services/orderService'
 import { formatDateTime } from 'src/utils/datetime'
 import { groupSamePerson, groupSearchText } from 'src/utils/samePerson'
@@ -156,6 +167,16 @@ const visibleGroups = computed(() => {
     return words.every((word) => text.includes(word))
   })
 })
+
+/* ---------- 寄信給購票人 (BuyerMessageDialog) ---------- */
+
+const messageOpen = ref(false)
+const messageOrder = ref(null)
+
+function openMessage(order) {
+  messageOrder.value = order
+  messageOpen.value = true
+}
 </script>
 
 <style scoped>
