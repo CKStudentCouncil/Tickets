@@ -13,6 +13,7 @@ assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 const callCancel = fft.wrap(functions.cancelOrders)
 const callRefund = fft.wrap(functions.updateRefundStatus)
+const callResendNotice = fft.wrap(functions.resendCancellationNotice)
 const callRelease = fft.wrap(functions.releaseOrderStock)
 const callRecord = fft.wrap(functions.recordOrderNotices)
 const prepare = fft.wrap(functions.prepareOrderNotification)
@@ -204,6 +205,36 @@ describe('訂單取消通知', () => {
     assert.equal(result.results[0].emailQueued, false)
     assert.equal((await db.doc(`mailQueue/cancellation_${id}`).get()).exists, false)
     assert.equal((await cancelledOf(id)).cancelEmailStatus, 'skipped')
+  })
+
+  test('can be sent afterwards, once per request, and not while one is on its way', async () => {
+    const { id } = await buy('later@example.com')
+    await callCancel({ orderIds: [id], reason: 'other', note: '重複下單', notify: false }, SUPER)
+
+    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-0001' }, as('admin')), { code: 'permission-denied' })
+    const first = await callResendNotice({ orderId: id, requestId: 'request-0001' }, SUPER)
+    assert.equal(first.status, 'queued')
+    // a retry of the same send queues nothing more
+    await callResendNotice({ orderId: id, requestId: 'request-0001' }, SUPER)
+    assert.equal((await db.collection('mailQueue').where('cancelledOrderId', '==', id).get()).size, 1)
+    let cancelled = await cancelledOf(id)
+    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-0001`)
+    assert.equal(cancelled.cancelEmailStatus, 'queued')
+    // another send while that one waits is refused
+    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-0002' }, SUPER), { code: 'failed-precondition' })
+
+    const { queue, sent } = worker()
+    await queue.runWorker()
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].to, 'later@example.com')
+    assert.match(sent[0].subject, /訂單取消通知/)
+    assert.equal((await cancelledOf(id)).cancelEmailStatus, 'accepted')
+
+    // once sent, it can be sent again
+    await callResendNotice({ orderId: id, requestId: 'request-0003' }, SUPER)
+    cancelled = await cancelledOf(id)
+    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-0003`)
+    assert.equal(cancelled.cancelEmailStatus, 'queued')
   })
 })
 

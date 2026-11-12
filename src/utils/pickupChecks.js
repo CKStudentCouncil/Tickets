@@ -25,6 +25,7 @@
 import { ID_CHECK_METHODS } from '../data/pickup.js'
 import { STUDENT_ACCOUNT_SCHOOLS, accountStudentId, cleanStudentId, studentAccountEmail } from '../data/schools.js'
 import { getIdCheck, requiresIdCard, requiresStudentCard } from './buyerIdentity.js'
+import { isInvalidOrder } from './invalidOrders.js'
 
 // what a camera's read of an ID card or NHI card found (src/utils/idCardOcr.js);
 // ID_CARD_READS in functions/lib/orderActions.js
@@ -61,6 +62,16 @@ export function amountText(order) {
 export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions = {}, isAdmin = false, idCardCamera = false } = {}) {
   if (!order) return null
   const code = String(scans.code || '')
+  // 無效訂單 (invalidOrders.js): nothing to check and nothing collects it;
+  // updateOrderDelivery refuses it too
+  const invalid = isInvalidOrder(order)
+  if (invalid && !order.delivered) {
+    return {
+      rows: [], invalid, needsCard: false, needsIdCard: false, cardOk: false, unpaid: isUnpaid(order),
+      autoPay: false, auto: false, money: amountText(order), canCollect: false, label: '無效訂單，不得領票',
+      need: { qr: false, card: false, done: '' }, request: { ticketCode: code, expectedDelivered: false }
+    }
+  }
   const studentId = cleanStudentId(scans.studentId)
   const cardOk = cardMatches(order, studentId)
   const cardText = `學號 ${studentId} 相符${scans.cardCarried ? '（剛才已掃，不用再掃）' : ''}`
@@ -205,7 +216,7 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
     ...(autoPay ? { markPaid: true } : {})
   }
 
-  return { rows, needsCard, needsIdCard, cardOk, unpaid, autoPay, auto, money, canCollect, label, need, request }
+  return { rows, invalid, needsCard, needsIdCard, cardOk, unpaid, autoPay, auto, money, canCollect, label, need, request }
 }
 
 // rows an admin's 強制領票 skips (listed in its dialog)

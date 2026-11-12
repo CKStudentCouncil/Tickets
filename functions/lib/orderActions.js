@@ -3,7 +3,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
-import { ORDER_ID_PATTERN } from './orderValidation.js'
+import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
 import { cardMatchesEmail, cleanStudentId, requiresIdCard, requiresStudentCard, ticketTypeMap } from './studentCards.js'
 import { sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
 
@@ -149,6 +149,11 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   if (!input.value) {
     if (rank < ROLE_RANK.admin) throw new HttpsError('permission-denied', '只有管理員可以重設領票狀態')
     return { codeVerification: 'not_required', overrideReason: requireOverrideReason(data) }
+  }
+  // 無效訂單 (invalidOrders.js): no QR code, card or admin override collects
+  // it; a super admin clears the mark first (違規訂單查詢 or the order's page)
+  if (isInvalidOrder(order)) {
+    throw new HttpsError('failed-precondition', '此訂單為無效訂單（已寄出無效訂單通知），不得領票；如已確認可以領票，請總召解除無效')
   }
 
   const isAdmin = rank >= ROLE_RANK.admin

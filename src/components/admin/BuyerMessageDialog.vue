@@ -1,60 +1,93 @@
 <template>
   <!-- 寄信給購票人: one message to one order's buyer (functions/lib/buyerMessages.js) -->
   <q-dialog v-model="open" :persistent="sending" aria-labelledby="buyer-message-title">
-    <form v-if="order" class="modal notify-modal buyer-message-modal" novalidate @submit.prevent="send">
-      <h2 id="buyer-message-title">寄信給購票人</h2>
+    <!-- a div: QDialog only takes clicks on a div child (.q-dialog__inner > div) -->
+    <div v-if="order" class="modal notify-modal buyer-message-modal">
+      <form novalidate @submit.prevent="send">
+        <h2 id="buyer-message-title">{{ kindInfo.title }}</h2>
 
-      <dl class="message-to">
-        <dt>收件人</dt>
-        <dd>{{ order.customerName || '—' }}・{{ order.customerEmail }}</dd>
-        <dt>訂單</dt>
-        <dd class="mono">{{ order.id }}</dd>
-      </dl>
+        <dl class="message-to">
+          <dt>收件人</dt>
+          <dd>{{ order.customerName || '—' }}・{{ order.customerEmail }}</dd>
+          <dt>訂單</dt>
+          <dd class="mono">{{ order.id }}</dd>
+        </dl>
 
-      <label class="field">
-        <span>主旨（選填）</span>
-        <input
-          v-model="form.subject"
-          type="text"
-          :maxlength="BUYER_MESSAGE_LIMITS.subject"
-          :placeholder="defaultSubject"
-        >
-      </label>
+        <label class="field">
+          <span>主旨（選填）</span>
+          <input
+            v-model="form.subject"
+            type="text"
+            :maxlength="BUYER_MESSAGE_LIMITS.subject"
+            :placeholder="defaultSubject"
+          >
+        </label>
 
-      <label class="field">
-        <span>信件內容</span>
-        <textarea
-          v-model="form.message"
-          rows="6"
-          :maxlength="BUYER_MESSAGE_LIMITS.message"
-          placeholder="例如：您的訂單尚未繳費，請於 11/20（五）中午到建中夢紅樓一樓繳費"
-        />
-      </label>
+        <label class="field">
+          <span>信件內容</span>
+          <textarea
+            v-model="form.message"
+            :rows="kind === 'invalid' ? 11 : 6"
+            :maxlength="BUYER_MESSAGE_LIMITS.message"
+            placeholder="例如：您的訂單尚未繳費，請於 11/20（五）中午到建中夢紅樓一樓繳費"
+          />
+        </label>
+        <p v-if="kind === 'invalid'" class="preview-count">已填入範本，請把「__ 月 __ 日」改成說明期限，並視情況修改內容</p>
 
-      <p class="preview-count">信中會附上訂單編號；寄出後會加入寄送佇列，約一分鐘內送出，無法收回</p>
-      <p v-if="error" class="message-error" role="alert">{{ error }}</p>
+        <p class="preview-count">信中會附上訂單編號；寄出後會加入寄送佇列，約一分鐘內送出，無法收回</p>
+        <p v-if="error" class="message-error" role="alert">{{ error }}</p>
 
-      <div class="notify-actions">
-        <button type="submit" class="btn" :disabled="sending || !form.message.trim()">
-          {{ sending ? '寄送中…' : '寄出' }}
-        </button>
-        <button type="button" class="btn-outline" :disabled="sending" @click="open = false">取消</button>
-      </div>
-    </form>
+        <div class="notify-actions">
+          <button type="submit" class="btn" :disabled="sending || !form.message.trim()">
+            {{ sending ? '寄送中…' : '寄出' }}
+          </button>
+          <button type="button" class="btn-outline" :disabled="sending" @click="open = false">取消</button>
+        </div>
+      </form>
+    </div>
   </q-dialog>
 </template>
 
 <script setup>
-// 寄信給購票人, from the admin order list (AdminPage) and 違規訂單查詢
-// (SamePersonPage). Open it with v-model and the order to write about.
+// 寄信給購票人, from the admin order list (AdminPage), and 無效訂單通知 from
+// 違規訂單查詢 (SamePersonPage, kind 'invalid', which starts from a template).
+// Open it with v-model and the order to write about.
 import { computed, reactive, ref, watch } from 'vue'
 import { BUYER_MESSAGE_LIMITS, createRequestId, sendBuyerMessage } from 'src/services/orderService'
 import { useToastStore } from 'src/stores/toast'
 
 const props = defineProps({
-  order: { type: Object, default: null }
+  order: { type: Object, default: null },
+  // 'message' | 'invalid' (functions/lib/constants.js BUYER_MESSAGE_KINDS)
+  kind: { type: String, default: 'message' }
 })
+
+const KINDS = {
+  message: { title: '寄信給購票人', label: '通知' },
+  invalid: { title: '無效訂單通知', label: '無效訂單通知' }
+}
+const kindInfo = computed(() => KINDS[props.kind] || KINDS.message)
+// the blank the admin fills in before 無效訂單通知 can go
+const DEADLINE_BLANK = '__ 月 __ 日'
+
+// 銷售條款 第二條第八款 (src/pages/SalesPolicyPage.vue); the footer of the
+// email has the council's address
+function invalidTemplate(order) {
+  return [
+    '親愛的購票者您好：',
+    '',
+    `經系統比對，您的訂單（票券編號：${order.id}）與其他帳號的訂單姓名及生日相同，疑似同一人以多個帳號購票。`,
+    '',
+    '依銷售條款第二條第八款，票券每人限購數量以購票人本人計算，不因使用不同之電子郵件或他人名義訂購而重新計算；規避限購者，本會得取消超出限購數量之訂單。',
+    '',
+    `如您並非同一人（例如同名同生日），或有其他需要說明之處，請於 ${DEADLINE_BLANK}前來信 ckhssc@gl.ck.tp.edu.tw，並附上票券編號；逾期未說明者，本訂單將視為無效並予以取消。`,
+    '',
+    '建國中學班聯會'
+  ].join('\n')
+}
 const open = defineModel({ type: Boolean, default: false })
+// sent(order, result): queued; result is sendBuyerMessage's
+const emit = defineEmits(['sent'])
 
 const toast = useToastStore()
 
@@ -63,21 +96,23 @@ const sending = ref(false)
 const error = ref('')
 // one id per message written, so a retry after a lost reply queues it once
 let requestId = ''
-// the order the text being written is for: reopening for it keeps the text
-let draftOrderId = ''
+// the kind and order the text being written is for: reopening for them keeps it
+let draftKey = ''
 
-const defaultSubject = computed(() => `【建中舞會購票系統】通知 - 票券編號：${props.order?.id || ''}`)
+const defaultSubject = computed(() => `【建中舞會購票系統】${kindInfo.value.label} - 票券編號：${props.order?.id || ''}`)
 
 function reset() {
-  Object.assign(form, { subject: '', message: '' })
+  const order = props.order
+  Object.assign(form, { subject: '', message: props.kind === 'invalid' && order ? invalidTemplate(order) : '' })
   requestId = ''
 }
 
 watch(open, (opened) => {
   if (!opened) return
   error.value = ''
-  if (props.order?.id !== draftOrderId) reset()
-  draftOrderId = props.order?.id || ''
+  const draft = `${props.kind}|${props.order?.id || ''}`
+  if (draft !== draftKey) reset()
+  draftKey = draft
 })
 
 watch([() => form.subject, () => form.message], () => {
@@ -92,17 +127,22 @@ async function send() {
     error.value = '請填寫信件內容'
     return
   }
-  if (!window.confirm(`確定要寄信給 ${order.customerEmail} 嗎？寄出後無法收回`)) return
+  if (form.message.includes(DEADLINE_BLANK)) {
+    error.value = '請先把「__ 月 __ 日」改成說明期限'
+    return
+  }
+  if (!window.confirm(`確定要寄送${props.kind === 'invalid' ? '無效訂單通知' : '信件'}給 ${order.customerEmail} 嗎？寄出後無法收回`)) return
 
   sending.value = true
   error.value = ''
   try {
     if (!requestId) requestId = createRequestId()
-    await sendBuyerMessage(order.id, { ...form }, requestId)
+    const result = await sendBuyerMessage(order.id, { ...form, kind: props.kind }, requestId)
+    emit('sent', order, result)
     reset()
-    draftOrderId = ''
+    draftKey = ''
     open.value = false
-    toast.show(`已將信件加入寄送佇列：${order.customerEmail}`)
+    toast.show(`已將${props.kind === 'invalid' ? '無效訂單通知' : '信件'}加入寄送佇列：${order.customerEmail}`)
   } catch (err) {
     // the server's own words for what it refused; otherwise the mail may or
     // may not be queued, and sending again with the same id queues it once

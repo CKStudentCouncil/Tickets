@@ -197,6 +197,15 @@
             >
               改回待退款
             </button>
+            <button
+              v-if="canSendCancelNotice(order)"
+              type="button"
+              class="btn-outline row-action"
+              :disabled="noticeBusy.has(order.id)"
+              @click="sendCancelNotice(order)"
+            >
+              {{ noticeBusy.has(order.id) ? '寄送中…' : order.cancelEmailStatus === 'skipped' ? '寄送取消通知' : '補寄取消通知' }}
+            </button>
           </div>
         </li>
       </ul>
@@ -212,7 +221,9 @@ import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
 import SearchMark from 'src/components/admin/SearchMark.vue'
 import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, PICKUP_NOTICES_TO_CANCEL, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { PARTY_YEAR } from 'src/services/partySurveyService'
-import { fetchAllOrders, fetchCancelledOrders, updateRefundStatus } from 'src/services/orderService'
+import {
+  createRequestId, fetchAllOrders, fetchCancelledOrders, resendCancellationNotice, updateRefundStatus
+} from 'src/services/orderService'
 import { useToastStore } from 'src/stores/toast'
 import { cancelBlockOf, lastNoticeAt, noticeCountsOf, overdueOrders, summarizeCancellations } from 'src/utils/cancellations'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
@@ -391,6 +402,43 @@ async function setRefunded(order, refunded) {
     toast.show(error?.message || '退款狀態更新失敗，請重試')
   } finally {
     refundBusy.delete(order.id)
+  }
+}
+
+// 寄送／補寄取消通知: to orders cancelled without one, or again after one
+// failed or the buyer lost it; not while one is on its way (the server
+// checks too, functions/lib/orderCancel.js cancelNoticeBlock)
+const CANCEL_NOTICE_IN_FLIGHT = ['queued', 'pending', 'retry', 'sending']
+const canSendCancelNotice = (order) =>
+  String(order.customerEmail || '').includes('@') && !CANCEL_NOTICE_IN_FLIGHT.includes(order.cancelEmailStatus)
+
+const noticeBusy = reactive(new Set())
+// one id per order until a send goes through, so a retry after a lost
+// reply queues the mail once
+const noticeRequestIds = new Map()
+
+async function sendCancelNotice(order) {
+  if (noticeBusy.has(order.id)) return
+  const question = order.cancelEmailStatus === 'uncertain'
+    ? `上一封取消通知可能已被郵件服務接受。確定已查核寄送紀錄，仍要補寄給 ${order.customerEmail} 嗎？`
+    : order.cancelEmailStatus === 'accepted'
+      ? `取消通知已寄出過。確定要再寄一次給 ${order.customerEmail} 嗎？`
+      : `確定要寄送取消通知給 ${order.customerEmail} 嗎？`
+  if (!window.confirm(question)) return
+
+  noticeBusy.add(order.id)
+  try {
+    if (!noticeRequestIds.has(order.id)) noticeRequestIds.set(order.id, createRequestId())
+    const result = await resendCancellationNotice(order.id, noticeRequestIds.get(order.id))
+    noticeRequestIds.delete(order.id)
+    order.cancelEmailStatus = result?.cancelEmailStatus || 'queued'
+    toast.show(`取消通知已加入寄送佇列：${order.customerEmail}`)
+  } catch (error) {
+    console.error(error)
+    const refused = ['functions/permission-denied', 'functions/not-found', 'functions/failed-precondition', 'functions/invalid-argument']
+    toast.show(refused.includes(error?.code) && error.message ? error.message : '寄送狀態尚未確認，請再按一次（不會重複寄送）')
+  } finally {
+    noticeBusy.delete(order.id)
   }
 }
 

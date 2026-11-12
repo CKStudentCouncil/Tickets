@@ -608,6 +608,14 @@
 
     .status-dot { box-shadow: none; }
   }
+
+  /* 無效訂單 (src/utils/invalidOrders.js) */
+  &.status-invalid {
+    border-color: rgba(224, 160, 160, 0.5);
+    color: #e0a0a0;
+
+    .status-dot { box-shadow: none; }
+  }
 }
 
 .ticket-count {
@@ -1414,4 +1422,19 @@
 @keyframes pulse {
   0%, 100% { opacity: 0.3; }
   50% { opacity: 1; }
+}
+
+/* ---------- 無效訂單: the stub keeps its place, without a QR code ---------- */
+
+.ticket-stub.void {
+  cursor: default;
+
+  .qr-thumb { visibility: hidden; }
+  .stub-label { color: #e0a0a0; }
+}
+
+.stub-stamp.void {
+  border-color: rgba(224, 160, 160, 0.9);
+  outline-color: rgba(224, 160, 160, 0.35);
+  color: #e0a0a0;
 }

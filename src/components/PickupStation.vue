@@ -183,6 +183,7 @@ import { scanReads } from 'src/data/scanModes'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
 import { parseTicketQr } from 'src/utils/ticketQr'
 import { RECENT_KEY, RECENT_MORE, RECENT_SHOWN, addRecent, cleanRecent, recentStatusText, recentTime } from 'src/utils/recentScans'
+import { isInvalidOrder } from 'src/utils/invalidOrders'
 import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest, stackOf } from 'src/utils/ticketSerials'
 
 // The check-in station: one buyer at a time, never leaving the page. Every
@@ -942,11 +943,15 @@ async function loadOrder(orderId, scans, known) {
       samePerson: samePersonIds(order).length ? null : []
     }
     loadSamePerson(current.value, sequence)
-    remember({ id: order.id, name: order.customerName || '', status: order.delivered ? 'delivered' : 'open' })
+    // 無效訂單: listed like a cancelled one, and it sounds wrong
+    const invalid = isInvalidOrder(order) && !order.delivered
+    remember(invalid
+      ? { id: order.id, name: order.customerName || '', status: 'gone', how: '無效訂單' }
+      : { id: order.id, name: order.customerName || '', status: order.delivered ? 'delivered' : 'open' })
     notice.value = null
     const qrBad = scans.code && scans.code !== order.ticketCode
     // an order page opening by itself makes no sound
-    if (!(props.fixed && known)) feedback(order.delivered || qrBad ? 'bad' : 'ok')
+    if (!(props.fixed && known)) feedback(order.delivered || qrBad || invalid ? 'bad' : 'ok')
   } catch (error) {
     if (sequence !== loadSequence) return
     console.error('Failed to load order', error)

@@ -193,6 +193,22 @@
   color: var(--ok);
 }
 
+/* 無效訂單, and its notice on the way */
+.row-meta.bad {
+  color: #e39a9a;
+}
+
+.row-meta.warn {
+  color: var(--ember);
+}
+
+.row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 8px;
+}
+
 .row-side {
   display: flex;
   flex: none;
@@ -228,5 +244,9 @@
     align-items: flex-start;
     max-width: none;
     text-align: left;
+  }
+
+  .row-buttons {
+    justify-content: flex-start;
   }
 }

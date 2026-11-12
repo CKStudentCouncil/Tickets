@@ -149,6 +149,25 @@
             <button type="button" class="btn-sm" :disabled="downloadingReceipt" @click="downloadReceipt">
               {{ downloadingReceipt ? '產生中…' : '下載收據' }}
             </button>
+            <!-- 無效訂單 (src/utils/invalidOrders.js): super admins mark or clear it -->
+            <button
+              v-if="auth.isSuperAdmin && invalid"
+              type="button"
+              class="btn-sm"
+              :disabled="invalidBusy.has(order.id) || loading"
+              @click="clearInvalid(order)"
+            >
+              解除無效
+            </button>
+            <button
+              v-else-if="auth.isSuperAdmin && !order.delivered"
+              type="button"
+              class="btn-sm danger"
+              :disabled="invalidBusy.has(order.id) || loading"
+              @click="markInvalid(order)"
+            >
+              標記無效…
+            </button>
             <button
               v-if="auth.isSuperAdmin && !cancelBlockOf(order)"
               type="button"
@@ -170,6 +189,12 @@
           </div>
         </section>
 
+        <p v-if="invalid" class="qr-check danger" role="alert">
+          <span>無效訂單，不得領票<template v-if="invalidLine">・{{ invalidLine }}</template></span>
+        </p>
+        <p v-else-if="noticePending" class="check-meta" role="status">
+          無效訂單通知{{ noticePending.label }}<template v-if="noticePending.inFlight">；寄出後這筆訂單就不能領票</template>
+        </p>
         <p v-if="statusError" class="qr-check danger" role="alert">{{ statusError }}</p>
         <p v-if="changingStatus" class="check-meta" role="status">正在更新訂單…</p>
 
@@ -266,9 +291,15 @@
       <template v-else>
         <section class="panel" style="border-top: none; margin-top: 0; padding-top: 0;">
           <h2>訂單 QR Code</h2>
-          <p class="panel-copy">領票時請出示此 QR Code 給工作人員掃描</p>
+          <p class="panel-copy">{{ invalid ? '這筆訂單是無效訂單，QR Code 已停用' : '領票時請出示此 QR Code 給工作人員掃描' }}</p>
 
-          <div class="order-qr-card">
+          <!-- 無效訂單: no QR code to show at the desk -->
+          <div v-if="invalid" class="order-qr-card invalid-card" role="alert">
+            <p class="invalid-card-title">無效訂單</p>
+            <p class="invalid-card-text">{{ buyerInvalidText(order) }}</p>
+          </div>
+
+          <div v-else class="order-qr-card">
             <div class="qr-canvas-wrapper">
               <canvas
                 ref="qrCanvas"
@@ -444,6 +475,8 @@ import { useAuthStore } from 'src/stores/auth'
 import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useToastStore } from 'src/stores/toast'
 import { formatDateTime } from 'src/utils/datetime'
+import { buyerInvalidText, invalidText, isInvalidOrder, pendingNotice } from 'src/utils/invalidOrders'
+import { useInvalidOrder } from 'src/composables/useInvalidOrder'
 import { withTimeout } from 'src/utils/withTimeout'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { escapeHtml } from 'src/utils/text'
@@ -614,6 +647,14 @@ const orderId = computed(() => String(route.params.id || ''))
 // /admin/orders/:id is only reachable by managers (router guard)
 const isAdminView = computed(() => route.name === 'admin-order-detail' && auth.isManager)
 
+// 無效訂單 (src/utils/invalidOrders.js)
+const invalid = computed(() => isInvalidOrder(order.value))
+const invalidLine = computed(() => invalidText(order.value))
+const noticePending = computed(() => pendingNotice(order.value))
+const { busy: invalidBusy, mark: markInvalid, clear: clearInvalid } = useInvalidOrder((target, fields) => {
+  if (order.value?.id === target.id) order.value = { ...order.value, ...fields }
+})
+
 // the ticket code read off the QR code when a phone's own camera app opened
 // this page (?c=), passed on to the scan page so the QR code counts there
 const scannedCode = String(route.query.c || '')
@@ -636,6 +677,8 @@ const codeMatches = computed(() => !!scannedCode && scannedCode === order.value?
 const markDeliveredBlock = computed(() => {
   const current = order.value
   if (!current || current.delivered) return ''
+  // updateOrderDelivery refuses it too
+  if (isInvalidOrder(current)) return '無效訂單，不得領票'
   if (current.paid !== true && current.complimentary !== true) return '要先標記已付款'
   if (!auth.isAdmin && !codeMatches.value) return '需管理員，或用手機相機掃這張票的 QR Code 開啟這頁'
   return ''

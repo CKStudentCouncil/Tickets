@@ -29,6 +29,7 @@
           <span v-if="buyerLabel" class="tag">{{ buyerLabel }}</span>
           <span v-if="order.complimentary" class="tag">公關票</span>
           <span v-if="order.streetSale" class="tag">路宣</span>
+          <span v-if="invalid" class="tag invalid">無效訂單</span>
         </p>
       </div>
 
@@ -150,6 +151,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import SearchMark from './SearchMark.vue'
+import { isInvalidOrder } from 'src/utils/invalidOrders'
 import { formatDateTime } from 'src/utils/datetime'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
@@ -175,6 +177,8 @@ const props = defineProps({
 const emit = defineEmits(['toggle-select', 'set-paid', 'open', 'resend', 'message', 'cancel', 'delete'])
 
 const expanded = ref(false)
+// 無效訂單 (src/utils/invalidOrders.js): its tickets cannot be collected
+const invalid = computed(() => isInvalidOrder(props.order))
 const detailId = computed(() => `order-detail-${props.order.id}`)
 
 const SHORT_TIME = new Intl.DateTimeFormat('zh-TW', {
@@ -397,6 +401,11 @@ function onRowClick() {
 
 .issue {
   flex: none;
+  color: #e39a9a;
+}
+
+.tag.invalid {
+  border-color: rgba(227, 154, 154, 0.5);
   color: #e39a9a;
 }
 
