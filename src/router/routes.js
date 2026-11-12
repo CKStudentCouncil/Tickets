@@ -285,6 +285,13 @@ const routes = [
         name: 'super-admin-scalpers',
         component: () => import('pages/ScalperPage.vue')
       },
+      {
+        // 同名同生日: orders grouped by the buyer's name and birthday (one
+        // person on several accounts, or two people alike); read only
+        path: 'same-person',
+        name: 'super-admin-same-person',
+        component: () => import('pages/SamePersonPage.vue')
+      },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and
         // opening it
