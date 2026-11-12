@@ -7,6 +7,11 @@ import { defineBoolean, defineInt, defineString } from 'firebase-functions/param
 // back to 0 afterwards (it costs money).
 export const CREATE_ORDER_MIN_INSTANCES = defineInt('CREATE_ORDER_MIN_INSTANCES', { default: 0 })
 
+// Warm instances of each of sendLoginCode and verifyLoginCode (學校信箱驗證碼
+// 登入); 1 around a sale opening, so 友校 students signing in then skip a cold
+// start, back to 0 afterwards (it costs money).
+export const LOGIN_CODE_MIN_INSTANCES = defineInt('LOGIN_CODE_MIN_INSTANCES', { default: 0 })
+
 // Max orders per signed-in account per 10 minutes, 0 = off. Counted per
 // account rather than per IP: the client IP header can be forged by the
 // caller, and schools and mobile carriers put many buyers behind one IP.

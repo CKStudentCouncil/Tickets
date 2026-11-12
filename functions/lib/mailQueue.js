@@ -107,6 +107,9 @@ export function enqueueCancellationNotice(tx, orderId, actorUid) {
 }
 
 export const processMailQueue = functions.region(REGION)
-  .runWith({ secrets: MAIL_SECRETS, timeoutSeconds: 120, maxInstances: 1 })
+  // 1GB for its CPU (7/12 vCPU instead of 1/6 at 256MB): the one worker renders
+  // every QR code and sends one email after another, so a sale opening's
+  // confirmations wait on it
+  .runWith({ secrets: MAIL_SECRETS, timeoutSeconds: 120, maxInstances: 1, memory: '1GB' })
   .pubsub.schedule('every 1 minutes').timeZone('Asia/Taipei')
   .onRun(() => queue.runWorker())

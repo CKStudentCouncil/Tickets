@@ -424,6 +424,9 @@ export const createOrder = onCall(
     region: REGION,
     concurrency: 250,
     cpu: 1,
+    // 250 checkouts at once on one instance do not fit in the default 256 MiB
+    // next to firebase-admin; an instance killed for memory fails them all
+    memory: '512MiB',
     timeoutSeconds: 60,
     minInstances: CREATE_ORDER_MIN_INSTANCES,
     secrets: [TURNSTILE_SECRET, ...STOCK_GATE_SECRETS]

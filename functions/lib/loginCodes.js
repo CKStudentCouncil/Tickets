@@ -24,7 +24,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError } from './common.js'
 import { FRIEND_SCHOOL_DOMAINS, REGION, SCHOOL_ACCOUNT_DOMAIN } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
-import { LOGIN_CODES_PER_HOUR } from './params.js'
+import { LOGIN_CODE_MIN_INSTANCES, LOGIN_CODES_PER_HOUR } from './params.js'
 import { LOGIN_CODE_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnstile.js'
 import { generateLoginCodeHTML, generateLoginCodeText } from '../templates/loginCode.js'
 import { heroAttachment } from '../templates/shared.js'
@@ -234,7 +234,7 @@ async function sendCodeMail(email, code) {
 // 2nd gen, like createOrder: one instance serves many students at once when a
 // sale opens. They run as the default compute service account, which signs
 // the custom tokens (functions/README.md, Secrets).
-const CALLABLE_OPTIONS = { region: REGION, cpu: 1, concurrency: 80 }
+const CALLABLE_OPTIONS = { region: REGION, cpu: 1, concurrency: 80, minInstances: LOGIN_CODE_MIN_INSTANCES }
 
 export const sendLoginCode = onCall(
   { ...CALLABLE_OPTIONS, secrets: [...MAIL_SECRETS, TURNSTILE_SECRET] },

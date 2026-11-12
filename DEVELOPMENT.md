@@ -193,6 +193,7 @@ The backend uses the Firebase Functions v1 API, Node.js 22, and region `asia-eas
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `CREATE_ORDER_MIN_INSTANCES` | `0` | Keep checkout instances warm |
+| `LOGIN_CODE_MIN_INSTANCES` | `0` | Keep the school email sign-in instances warm |
 | `ORDER_LIMIT_PER_ACCOUNT` | `0` | Limit orders per account per ten minutes; zero disables the limit |
 | `SES_RECIPIENTS_PER_SECOND` | `14` | Share pacing across confirmations, resends and notification recipients |
 | `ENFORCE_TURNSTILE` | `false` | Require a Cloudflare Turnstile token for `createOrder`, `submitSurvey` and `submitPartySurvey` |
