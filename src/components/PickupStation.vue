@@ -143,16 +143,23 @@
         </label>
       </div>
 
+      <!-- 最近掃描: kept on this device (src/utils/recentScans.js) -->
       <div v-if="!fixed && !current && recent.length" class="recent">
-        <p class="recent-title">剛領完</p>
+        <div class="recent-head">
+          <p class="recent-title">最近掃描</p>
+          <button type="button" class="recent-clear" @click="clearRecent">清除紀錄</button>
+        </div>
         <ul>
-          <li v-for="item in recent" :key="item.id + item.at">
+          <li v-for="item in recent.slice(0, recentShown)" :key="item.id">
             <button type="button" @click="load(item.id)">
-              <span>{{ item.name }}</span>
-              <span class="recent-meta">{{ item.time }}・{{ item.how }}</span>
+              <span class="recent-name">{{ item.name || item.id }}</span>
+              <span class="recent-meta" :class="item.status">{{ recentTime(item.at) }}・{{ recentStatusText(item) }}</span>
             </button>
           </li>
         </ul>
+        <button v-if="recent.length > recentShown" type="button" class="recent-more" @click="recentShown += RECENT_MORE">
+          顯示更多（還有 {{ recent.length - recentShown }} 筆）
+        </button>
       </div>
     </div>
   </div>
@@ -175,6 +182,7 @@ import { lineHasName } from 'src/utils/idCardOcr'
 import { scanReads } from 'src/data/scanModes'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
 import { parseTicketQr } from 'src/utils/ticketQr'
+import { RECENT_KEY, RECENT_MORE, RECENT_SHOWN, addRecent, cleanRecent, recentStatusText, recentTime } from 'src/utils/recentScans'
 import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest, stackOf } from 'src/utils/ticketSerials'
 
 // The check-in station: one buyer at a time, never leaving the page. Every
@@ -226,7 +234,6 @@ const AUTO_MS = 2000
 // a student card read counts for that student's other orders (several
 // orders, one card) while they keep coming: this long after the last one
 const CARD_KEEP_MS = 60000
-const RECENT_LIMIT = 3
 const CAMERA_KEY = 'cksc.scanCamera'
 // this desk's stacks of paper tickets, kept on the device:
 // { on, stacks: { [stack]: { name, next } } }
@@ -256,13 +263,52 @@ const notice = ref(null)
 // 已領票: which tickets to hand over and the money; stays until the next
 // scan. { name, tickets, money, order, duplicates }
 const done = ref(null)
-const recent = ref([])
+// 最近掃描, newest first: this device's, shared by its tabs
+const recent = ref(readRecent())
+const recentShown = ref(RECENT_SHOWN)
 const flash = ref('')
 // the countdown running (AUTO_MS) or 0; autoSkip: the order staff stopped
 // it for, or whose automatic collect failed (back to the button)
 const autoMs = ref(0)
 const autoSkip = ref('')
 let autoTimer = 0
+
+// ---------- 最近掃描 ----------
+function readRecent() {
+  try {
+    return cleanRecent(JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'))
+  } catch {
+    return []
+  }
+}
+
+// this order on top of the list; read again first, so another tab's rows stay
+function remember(row) {
+  if (props.fixed) return
+  const saved = readRecent()
+  recent.value = addRecent(saved.length ? saved : recent.value, { at: Date.now(), ...row })
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recent.value))
+  } catch {
+    // kept until the page is closed
+  }
+}
+
+function clearRecent() {
+  if (!window.confirm('確定要清除這台裝置的最近掃描紀錄嗎？')) return
+  recent.value = []
+  recentShown.value = RECENT_SHOWN
+  try {
+    localStorage.removeItem(RECENT_KEY)
+  } catch {
+    // nothing kept
+  }
+}
+
+// another tab on this device scanned or cleared
+function onStorage(event) {
+  if (event.key === RECENT_KEY || event.key === null) recent.value = readRecent()
+}
 
 // ---------- 紙本票號 ----------
 function readSerialStore() {
@@ -878,6 +924,7 @@ async function loadOrder(orderId, scans, known) {
       const cancelled = await withTimeout(fetchCancelledOrder(orderId), LOAD_TIMEOUT_MS[0]).catch(() => null)
       if (sequence !== loadSequence) return
       current.value = null
+      remember({ id: orderId, name: cancelled?.customerName || '', status: 'gone', how: cancelled ? '已取消' : '找不到' })
       feedback('bad')
       say(goneText(orderId, cancelled), 'bad', 8000)
       return
@@ -895,6 +942,7 @@ async function loadOrder(orderId, scans, known) {
       samePerson: samePersonIds(order).length ? null : []
     }
     loadSamePerson(current.value, sequence)
+    remember({ id: order.id, name: order.customerName || '', status: order.delivered ? 'delivered' : 'open' })
     notice.value = null
     const qrBad = scans.code && scans.code !== order.ticketCode
     // an order page opening by itself makes no sound
@@ -989,7 +1037,7 @@ async function collect(forceReason = '') {
       ? '管理員強制領票'
       : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : state.cardOk ? 'QR＋學生證' : state.needsIdCard ? (state.request.idCardRead ? 'QR＋掃描證件' : 'QR＋證件') : 'QR Code'
     const how = `${way}${paidHere ? `・現場收款${state.money}` : ''}${numbers ? `・No. ${numbers}` : ''}`
-    recent.value = [{ id: order.id, name: order.customerName || order.id, at: Date.now(), time: clock(new Date()), how }, ...recent.value].slice(0, RECENT_LIMIT)
+    remember({ id: order.id, name: order.customerName || '', status: 'delivered', how })
     if (props.fixed) {
       entry.order = collected
       entry.duplicates = serialDuplicates
@@ -1015,10 +1063,6 @@ async function collect(forceReason = '') {
   } finally {
     busy.value = false
   }
-}
-
-function clock(date) {
-  return date.toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
 // ---------- 都掃不到: an order number, a name, an email or a 學號, typed ----------
@@ -1146,6 +1190,7 @@ watch(
 
 onMounted(() => {
   window.addEventListener('keydown', onKey)
+  window.addEventListener('storage', onStorage)
   fetchTicketTypes().then((types) => { ticketTypes.value = types }).catch((error) => console.error('Failed to load ticket types', error))
   if (props.initialOrderId) {
     const known = props.initialOrder?.id === props.initialOrderId ? props.initialOrder : null
@@ -1155,6 +1200,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('storage', onStorage)
   clearTimeout(noticeTimer)
   clearTimeout(flashTimer)
   clearTimeout(autoTimer)
@@ -1506,8 +1552,38 @@ defineExpose({ receive, search, load, clear, current })
   cursor: pointer;
 }
 
-.recent-title {
+.recent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 0 6px;
+}
+
+.recent-clear,
+.recent-more {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.recent-more {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.recent-title {
+  margin: 0;
   color: var(--quiet);
   font-size: 12px;
   letter-spacing: .08em;
@@ -1522,7 +1598,7 @@ defineExpose({ receive, search, load, clear, current })
   list-style: none;
 }
 
-.recent button {
+.recent li button {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -1536,9 +1612,28 @@ defineExpose({ receive, search, load, clear, current })
   cursor: pointer;
 }
 
+.recent-name {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .recent-meta {
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--quiet);
   font-size: 13px;
+  text-align: right;
+}
+
+.recent-meta.open {
+  color: var(--wait);
+}
+
+.recent-meta.gone {
+  color: var(--bad);
 }
 
 /* a phone: the one button, once it can be pressed, stays under the thumb */
