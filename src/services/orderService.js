@@ -24,6 +24,7 @@ import { EMAIL_STATUS_GROUPS } from 'src/utils/orderSearch'
 
 const createOrderCallable = httpsCallable(functions, 'createOrder')
 const resendOrderEmailCallable = httpsCallable(functions, 'resendOrderEmail')
+const buyerMessageCallable = httpsCallable(functions, 'sendBuyerMessage')
 const deliveryCallable = httpsCallable(functions, 'updateOrderDelivery')
 const paymentCallable = httpsCallable(functions, 'updateOrderPayment')
 const cancelCallable = httpsCallable(functions, 'cancelOrders')
@@ -320,6 +321,14 @@ export function updateOrderPayment(orderId, paid, expectedPaid) {
 
 export async function resendOrderEmail(orderId, requestId = createRequestId()) {
   const { data } = await resendOrderEmailCallable({ orderId, requestId })
+  return data
+}
+
+// 寄信給購票人 (functions/lib/buyerMessages.js): one message to one order's
+// buyer. Retry with the same requestId; the mail is queued once.
+export const BUYER_MESSAGE_LIMITS = { subject: 200, message: 8000 }
+export async function sendBuyerMessage(orderId, { subject = '', message }, requestId = createRequestId()) {
+  const { data } = await buyerMessageCallable({ orderId, subject, message, requestId })
   return data
 }
 

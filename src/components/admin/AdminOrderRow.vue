@@ -111,6 +111,14 @@
           {{ resending ? '寄送中…' : '補寄確認信' }}
         </button>
         <button
+          v-if="order.customerEmail && !order.streetSale"
+          type="button"
+          class="btn-outline"
+          @click="emit('message')"
+        >
+          寄信給購票人
+        </button>
+        <button
           v-if="order.paid"
           type="button"
           class="btn-outline"
@@ -164,7 +172,7 @@ const props = defineProps({
   resending: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['toggle-select', 'set-paid', 'open', 'resend', 'cancel', 'delete'])
+const emit = defineEmits(['toggle-select', 'set-paid', 'open', 'resend', 'message', 'cancel', 'delete'])
 
 const expanded = ref(false)
 const detailId = computed(() => `order-detail-${props.order.id}`)

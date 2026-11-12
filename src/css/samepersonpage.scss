@@ -1,0 +1,232 @@
+/* =========================================================
+   同名同生日 (/super_admin/same-person): the admin page's look
+   (adminpage.scss) with groups of order rows, like 黃牛紀錄
+   ========================================================= */
+
+.same-person-page {
+  --ok: #9bbda3;
+}
+
+/* small text that carries information reads at 4.5:1 or more:
+   0.55 white is 5.6:1 on the page */
+.same-person-page .panel-copy,
+.same-person-page .empty,
+.same-person-page .stat {
+  color: rgba(242, 240, 233, 0.55);
+}
+
+.heading-copy {
+  max-width: 60ch;
+  margin-top: 16px;
+}
+
+.heading-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.heading-links a {
+  text-decoration: none;
+}
+
+.first-panel {
+  margin-top: 40px;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.error-line {
+  margin: 16px 0 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.error-line .row-action {
+  margin-left: 8px;
+}
+
+.stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 52px;
+  margin: 22px 0 8px;
+}
+
+/* ---------- groups ---------- */
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group {
+  padding: 14px 16px 4px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.group.cross {
+  border-color: rgba(228, 164, 104, 0.35);
+  box-shadow: inset 3px 0 0 var(--ember);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.group-head p {
+  margin: 0;
+}
+
+.group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.group-name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.group-title .mono {
+  font-size: 13px;
+  color: rgba(242, 240, 233, 0.75);
+}
+
+.group-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--lunar);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tag.warn {
+  border-color: rgba(228, 164, 104, 0.5);
+  color: var(--ember);
+}
+
+/* ---------- rows ---------- */
+
+.row-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-soft);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-main p,
+.row-side p {
+  margin: 0;
+}
+
+.row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.row-title a {
+  color: var(--ember);
+  text-decoration: none;
+}
+
+.row-title a:hover {
+  text-decoration: underline;
+}
+
+.row-meta {
+  margin-top: 4px !important;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.row-meta .ok {
+  color: var(--ok);
+}
+
+.row-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 45%;
+  text-align: right;
+}
+
+.row-action {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px 16px;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .group {
+    padding: 12px 12px 2px;
+  }
+
+  .row {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .row-main {
+    flex-basis: 100%;
+  }
+
+  .row-side {
+    align-items: flex-start;
+    max-width: none;
+    text-align: left;
+  }
+}
