@@ -9,6 +9,8 @@ permissions:
     contents: read
     pages: write
     id-token: write
+    # wrangler-action uses gitHubToken to record a GitHub deployment
+    deployments: write
 
 concurrency:
     group: pages
@@ -83,6 +85,15 @@ jobs:
               with:
                   path: ./dist/spa
 
+            - name: Deploy to Cloudflare Pages
+              uses: cloudflare/wrangler-action@v4
+              with:
+                  apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+                  accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+                  workingDirectory: dist/spa
+                  command: pages deploy . --project-name=tickets --branch=${{ github.head_ref || github.ref_name }}
+                  gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
     deploy:
         needs: build
 
@@ -95,12 +106,3 @@ jobs:
         steps:
             - id: deployment
               uses: actions/deploy-pages@v4
-
-            - name: Deploy to Cloudflare Pages
-              uses: cloudflare/wrangler-action@v4
-              with:
-                  apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-                  accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-                  workingDirectory: dist/spa
-                  command: pages deploy . --project-name=tickets --branch=${{ github.head_ref || github.ref_name }}
-                  gitHubToken: ${{ secrets.GITHUB_TOKEN }}
