@@ -140,12 +140,17 @@ export function tilePixels(token, { strength = 3, scale = 1 } = {}) {
 //   'hidden'    its own style was changed to hide it
 //   'restyled'  its style keeps being changed (something fights it; often a
 //               browser extension that restyles pages)
+//
+// exceptBottom: a selector for a footer to leave uncovered. Only its own
+// height is left out (BOTTOM_MAX_PX at most), and only while it ends the
+// page, so moving or growing it never uncovers the content above.
 export const TAMPER_KINDS = ['removed', 'hidden', 'restyled']
 const CHECK_EVERY_MS = 2000
 const RESTYLES_ALLOWED = 20 // within RESTYLE_WINDOW_MS, before it counts as 'restyled'
 const RESTYLE_WINDOW_MS = 10000
+const BOTTOM_MAX_PX = 1200
 
-export function mountWatermark(token, { strength = 3, zIndex = 2147483647, onTamper = null } = {}) {
+export function mountWatermark(token, { strength = 3, zIndex = 2147483647, onTamper = null, exceptBottom = '' } = {}) {
   const tile = tilePixels(token, { strength })
   const canvas = document.createElement('canvas')
   canvas.width = tile.width
@@ -199,12 +204,21 @@ export function mountWatermark(token, { strength = 3, zIndex = 2147483647, onTam
     const root = document.documentElement
     const width = Math.max(root.scrollWidth, root.clientWidth)
     const height = Math.max(root.scrollHeight, root.clientHeight)
-    expected = style([`width:${width}px`, `height:${height}px`])
+    expected = style([`width:${width}px`, `height:${height - bottomBand(height)}px`])
     layer.setAttribute('style', expected)
     for (const name of layer.getAttributeNames()) if (name !== 'style' && name !== 'aria-hidden') layer.removeAttribute(name)
     if (layer.parentNode !== document.body || document.body.lastElementChild !== layer) document.body.appendChild(layer)
     mutations.observe(document.body, { childList: true })
     mutations.observe(layer, { attributes: true })
+  }
+
+  // the footer's height when it ends a page this tall, else 0
+  const bottomBand = (height) => {
+    const footer = exceptBottom && document.querySelector(exceptBottom)
+    if (!footer) return 0
+    const rect = footer.getBoundingClientRect()
+    if (Math.abs(rect.bottom + window.scrollY - height) > 80) return 0
+    return Math.max(0, Math.min(rect.height, BOTTOM_MAX_PX, height * 0.6))
   }
 
   const hidden = () => {

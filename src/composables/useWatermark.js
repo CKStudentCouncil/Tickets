@@ -22,6 +22,8 @@ export function useWatermark() {
     unmount?.()
     unmount = mountWatermark(code, {
       strength: WATERMARK_STRENGTH,
+      // the site footer (MainLayout.vue) stays clear
+      exceptBottom: '.site-footer',
       onTamper: (kind) => {
         queueWatermarkEvent({ code, kind, path: router.currentRoute.value.fullPath })
         window.location.replace(router.resolve({ name: 'page-error' }).href)
