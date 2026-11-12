@@ -163,6 +163,7 @@
           <nav class="footer-links">
             <router-link to="/">首頁</router-link>
             <router-link to="/orders">已購門票</router-link>
+            <router-link to="/report">檢舉黃牛</router-link>
             <router-link to="/policy">銷售條款</router-link>
             <router-link to="/terms">使用者條款</router-link>
             <router-link to="/survey">使用者問卷</router-link>
@@ -280,6 +281,7 @@ const navGroups = computed(() => {
       caption: 'TICKETS',
       links: [
         { to: '/orders', label: '已購門票', en: 'My Tickets' },
+        { to: '/report', label: '檢舉黃牛', en: 'Report Scalpers' },
         ...(auth.isSeller ? [{ to: '/sell', label: '登記賣票', en: 'Sell' }] : []),
         ...(auth.isOfficer ? [{ to: '/officer', label: '發公關票', en: 'Guest Tickets' }] : []),
         ...(auth.isPromoter ? [{ to: '/street', label: '路宣登記', en: 'Street Promotion' }] : [])
@@ -302,7 +304,6 @@ const navGroups = computed(() => {
     auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
     auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
-    auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛紀錄' },
     auth.isSuperAdmin && { to: '/super_admin/trace', label: '截圖追查' },
     auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
     auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
@@ -312,6 +313,8 @@ const navGroups = computed(() => {
     //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
     auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
     auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
+    auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛注記管理' },
+    auth.isSuperAdmin && { to: '/super_admin/scalper-tips', label: '黃牛檢舉管理' },
     auth.isSuperAdmin && { to: '/super_admin/survey', label: '系統問卷管理' },
     auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' },
     auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },

@@ -1,0 +1,134 @@
+/* on top of sellerpage.scss, officerpage.scss and reimbursepage.scss: the
+   檢舉黃牛 page (/report) */
+
+.tip-page {
+  select:focus-visible,
+  textarea:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+  .header-intro { text-wrap: pretty; }
+}
+
+/* the form is much longer than the guide: the guide keeps its own height
+   (not officerpage.scss's equal cards) and stays in view beside the form */
+.tip-page .action-grid { align-items: start; }
+
+@media (min-width: 721px) {
+  .tip-page .guide-card { position: sticky; top: 96px; }
+}
+
+/* two short fields side by side; one above the other on phones */
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 14px;
+  align-items: start;
+}
+
+/* 證據, 訂單編號或票號: a caption over the fields that belong together */
+.form-group {
+  display: grid;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.group-label {
+  margin: 0;
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .06em;
+
+  small {
+    margin-left: 8px;
+    color: rgba(164, 170, 175, .85);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+}
+
+/* ---------- links ---------- */
+
+.link-list {
+  display: grid;
+  gap: 8px;
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  input { flex: 1; min-width: 0; }
+  input[aria-invalid='true'] { border-color: rgba(226, 100, 90, .6); }
+}
+
+.add-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--ember);
+  font: inherit;
+  cursor: pointer;
+
+  span { color: inherit; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+
+  &:hover span { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+  &:disabled { opacity: .45; cursor: not-allowed; }
+}
+
+/* ---------- 我的檢舉 ---------- */
+
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.tip-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.tip-reply {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-left: 2px solid var(--ember);
+  background: rgba(231, 180, 123, .06);
+  color: var(--white);
+  font-size: 13.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+
+  span {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--ember);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+}
+
+.badge.status-reviewing { border-color: rgba(228, 164, 104, .5); color: var(--ember); }
+.badge.status-confirmed { border-color: rgba(226, 100, 90, .5); background: rgba(226, 100, 90, .1); color: var(--danger); }
+.badge.status-dismissed { color: rgba(164, 170, 175, .85); }
+
+.guide-card .text-link { margin-top: 4px; }
+
+@media (max-width: 480px) {
+  .field-pair { grid-template-columns: 1fr; }
+}

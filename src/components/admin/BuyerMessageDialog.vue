@@ -32,7 +32,7 @@
             placeholder="例如：您的訂單尚未繳費，請於 11/20（五）中午到建中夢紅樓一樓繳費"
           />
         </label>
-        <p v-if="kind === 'invalid'" class="preview-count">已填入範本，請把「__ 月 __ 日」改成說明期限，並視情況修改內容</p>
+        <p v-if="kind === 'invalid'" class="preview-count">已填入範本，請視情況修改內容</p>
 
         <p class="preview-count">信中會附上訂單編號；寄出後會加入寄送佇列，約一分鐘內送出，無法收回</p>
         <p v-if="error" class="message-error" role="alert">{{ error }}</p>
@@ -50,8 +50,8 @@
 
 <script setup>
 // 寄信給購票人, from the admin order list (AdminPage), and 無效訂單通知 from
-// 同名同生日 (OrderCancelPage, kind 'invalid', which starts from a template).
-// Open it with v-model and the order to write about.
+// 同名同生日 or 姓名異常 (OrderCancelPage, kind 'invalid', which starts from
+// the template for its reason). Open it with v-model and the order to write about.
 import { computed, reactive, ref, watch } from 'vue'
 import { BUYER_MESSAGE_LIMITS, createRequestId, sendBuyerMessage } from 'src/services/orderService'
 import { useToastStore } from 'src/stores/toast'
@@ -59,7 +59,9 @@ import { useToastStore } from 'src/stores/toast'
 const props = defineProps({
   order: { type: Object, default: null },
   // 'message' | 'invalid' (functions/lib/constants.js BUYER_MESSAGE_KINDS)
-  kind: { type: String, default: 'message' }
+  kind: { type: String, default: 'message' },
+  // the 無效訂單通知 template: 'same' (同名同生日) | 'name' (姓名異常)
+  reason: { type: String, default: 'same' }
 })
 
 const KINDS = {
@@ -67,8 +69,6 @@ const KINDS = {
   invalid: { title: '無效訂單通知', label: '無效訂單通知' }
 }
 const kindInfo = computed(() => KINDS[props.kind] || KINDS.message)
-// the blank the admin fills in before 無效訂單通知 can go
-const DEADLINE_BLANK = '__ 月 __ 日'
 
 // 銷售條款 第二條第八款 (src/pages/SalesPolicyPage.vue); the footer of the
 // email has the council's address
@@ -80,11 +80,29 @@ function invalidTemplate(order) {
     '',
     '依銷售條款第二條第八款，票券每人限購數量以購票人本人計算，不因使用不同之電子郵件或他人名義訂購而重新計算；規避限購者，本會得取消超出限購數量之訂單。',
     '',
-    `如您並非同一人（例如同名同生日），或有其他需要說明之處，請於 ${DEADLINE_BLANK}前來信 ckhssc@gl.ck.tp.edu.tw，並附上票券編號；逾期未說明者，本訂單將視為無效並予以取消。`,
+    `如您並非同一人（例如同名同生日），或有其他需要說明之處，請於 5 日內來信 ckhssc@gl.ck.tp.edu.tw，並附上票券編號；逾期未說明者，本訂單將視為無效並予以取消。`,
     '',
     '建國中學班聯會'
   ].join('\n')
 }
+
+// 銷售條款 第七條 (真實姓名), for 姓名異常
+function strangeNameTemplate(order) {
+  const name = String(order.customerName || '').trim()
+  return [
+    '親愛的購票者您好：',
+    '',
+    `經系統檢查，您的訂單（票券編號：${order.id}）所填之購票人姓名${name ? `「${name}」` : '為空白'}，疑似並非真實姓名。`,
+    '',
+    '依銷售條款第七條，購票人應提供真實、正確且完整之訂購資訊，包括姓名；提供虛偽資料者，本會得取消該訂單並拒絕交付票券。',
+    '',
+    `如您所填確為本人真實姓名（例如原住民族或外籍人士之姓名），或需更正為與身分證件相同之姓名，請於 5 日內來信 ckhssc@gl.ck.tp.edu.tw，並附上票券編號；逾期未說明者，本訂單將視為無效並予以取消。`,
+    '',
+    '建國中學班聯會'
+  ].join('\n')
+}
+
+const templateOf = (order) => (props.reason === 'name' ? strangeNameTemplate(order) : invalidTemplate(order))
 const open = defineModel({ type: Boolean, default: false })
 // sent(order, result): queued; result is sendBuyerMessage's
 const emit = defineEmits(['sent'])
@@ -103,14 +121,14 @@ const defaultSubject = computed(() => `【建中舞會購票系統】${kindInfo.
 
 function reset() {
   const order = props.order
-  Object.assign(form, { subject: '', message: props.kind === 'invalid' && order ? invalidTemplate(order) : '' })
+  Object.assign(form, { subject: '', message: props.kind === 'invalid' && order ? templateOf(order) : '' })
   requestId = ''
 }
 
 watch(open, (opened) => {
   if (!opened) return
   error.value = ''
-  const draft = `${props.kind}|${props.order?.id || ''}`
+  const draft = `${props.kind}|${props.reason}|${props.order?.id || ''}`
   if (draft !== draftKey) reset()
   draftKey = draft
 })
@@ -125,10 +143,6 @@ async function send() {
   if (!order || sending.value) return
   if (!form.message.trim()) {
     error.value = '請填寫信件內容'
-    return
-  }
-  if (form.message.includes(DEADLINE_BLANK)) {
-    error.value = '請先把「__ 月 __ 日」改成說明期限'
     return
   }
   if (!window.confirm(`確定要寄送${props.kind === 'invalid' ? '無效訂單通知' : '信件'}給 ${order.customerEmail} 嗎？寄出後無法收回`)) return

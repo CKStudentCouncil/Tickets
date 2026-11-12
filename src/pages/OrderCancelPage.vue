@@ -18,8 +18,11 @@
       <p v-if="isSame" class="panel-copy">
         列出姓名與生日都相同的訂單；可能是同一人用多個帳號購票，也可能只是同名同生日的兩個人，請再核對 Email、電話與班級；寄出無效訂單通知（或標記已另行寄出）後，訂單就不能領票，直到總召解除無效；姓名只比對文字與數字，空白、標點與大小寫不同仍算相同
       </p>
+      <p v-else-if="isName" class="panel-copy">
+        列出姓名不是 2 到 4 個中文字的訂單，例如英文名、暱稱、數字或填錯欄位，空白不計；銷售條款第七條要求提供真實姓名，原住民族或外籍人士的姓名可能較長，請核對後再決定寄出無效訂單通知或取消；寄出無效訂單通知（或標記已另行寄出）後，訂單就不能領票，直到總召解除無效；公關票與路宣不列入
+      </p>
       <p v-else class="panel-copy">
-        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知；同一人用多個帳號購票的訂單在「同名同生日」，填錯姓名或資料的訂單用「搜尋訂單」找出來
+        依銷售條款，寄過繳費通知仍未付款（第三條）、或寄過 {{ PICKUP_NOTICES_TO_CANCEL }} 次領票通知仍未領票（第四條）的訂單可以取消；通知次數只計郵件服務已接受的繳費、領票與繳費暨取票通知；同一人用多個帳號購票的訂單在「同名同生日」，姓名不像真實姓名的在「姓名異常」，其他填錯資料的訂單用「搜尋訂單」找出來
       </p>
 
       <div class="tabs" role="tablist" aria-label="找訂單的方式">
@@ -74,8 +77,9 @@
         <button type="button" class="btn-outline" :disabled="loadingOrders" @click="loadOrders">
           {{ loadingOrders ? (loadedCount ? `載入中… ${loadedCount} 筆` : '載入中…') : allOrders ? '重新整理' : '載入訂單' }}
         </button>
-        <!-- not 同名同生日: a group is usually one order to keep and one to cancel -->
-        <button v-if="!isSame && selectable.length" type="button" class="btn-outline" @click="toggleAllListed">
+        <!-- not 同名同生日 (a group is usually one order to keep and one to
+             cancel) or 姓名異常 (each name is checked by hand) -->
+        <button v-if="!isSame && !isName && selectable.length" type="button" class="btn-outline" @click="toggleAllListed">
           {{ allListedSelected ? '全部不選' : `全選（${selectable.length}）` }}
         </button>
         <span v-if="ordersLoadedAt" class="toolbar-meta">
@@ -97,6 +101,10 @@
         <p v-else-if="allOrders && !visibleGroups.length" class="empty">
           {{ samePerson.groups.length ? '沒有符合條件的訂單' : '沒有姓名與生日相同的訂單；已取消的訂單不比對' }}
         </p>
+      </template>
+      <template v-else-if="isName">
+        <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出姓名異常的訂單（會讀取全部訂單一次）</p>
+        <p v-else-if="allOrders && !strangeOrders.length" class="empty">目前沒有姓名異常的訂單</p>
       </template>
       <template v-else>
         <p v-if="!allOrders && !loadingOrders" class="empty">按「載入訂單」找出{{ OVERDUE_KINDS[kind] }}的訂單（會讀取全部訂單一次）</p>
@@ -155,6 +163,7 @@
                 <p class="num">
                   NT$ {{ Number(order.finalTotal || 0).toLocaleString() }}・{{ order.paid ? '已付款' : '未付款' }}<template v-if="isSame">・{{ order.delivered ? '已領票' : '未領票' }}</template>
                 </p>
+                <p v-if="isName" class="row-meta warn">姓名異常：{{ nameIssueOf(order.customerName) }}</p>
                 <template v-if="!isSame">
                   <p v-if="cancelBlockOf(order)" class="row-meta">{{ cancelBlockOf(order) }}</p>
                   <template v-else>
@@ -164,10 +173,10 @@
                     <p v-if="isOverdue && lastNotice(order)" class="row-meta">最後通知 {{ formatDateTime(lastNotice(order)) }}</p>
                   </template>
                 </template>
-                <!-- 無效訂單 (src/utils/invalidOrders.js): sent from 同名同生日, or recorded -->
+                <!-- 無效訂單 (src/utils/invalidOrders.js): sent from 同名同生日 or 姓名異常, or recorded -->
                 <p v-if="isInvalidOrder(order)" class="row-meta bad">無效訂單・{{ invalidText(order) }}</p>
                 <p v-if="pendingNotice(order)" class="row-meta warn">無效訂單通知{{ pendingNotice(order).label }}</p>
-                <div v-if="isSame" class="row-buttons">
+                <div v-if="isSame || isName" class="row-buttons">
                   <button
                     v-if="order.customerEmail && !order.streetSale"
                     type="button"
@@ -227,6 +236,7 @@
 
       <div class="stats-row">
         <div class="stat">取消訂單<span class="num">{{ summary.count }} 筆</span></div>
+        <div class="stat">取消票券<span class="num">{{ summary.tickets }} 張</span></div>
         <div class="stat">待退款<span class="num">NT$ {{ summary.pending.toLocaleString() }}</span></div>
         <div class="stat">已退款<span class="num">NT$ {{ summary.refunded.toLocaleString() }}</span></div>
         <div class="stat">未退還款項<span class="num">NT$ {{ summary.retained.toLocaleString() }}</span></div>
@@ -310,7 +320,7 @@
     </section>
 
     <CancelOrderDialog v-model="cancelOpen" :orders="cancelTargets" :default-reason="defaultReason" @cancelled="onCancelled" />
-    <BuyerMessageDialog v-model="messageOpen" :order="messageOrder" kind="invalid" @sent="onNoticeSent" />
+    <BuyerMessageDialog v-model="messageOpen" :order="messageOrder" kind="invalid" :reason="messageReason" @sent="onNoticeSent" />
   </div>
 </template>
 
@@ -332,6 +342,7 @@ import { formatDateTime, parseDate } from 'src/utils/datetime'
 import { invalidText, isInvalidOrder, pendingNotice } from 'src/utils/invalidOrders'
 import { createOrderMatcher } from 'src/utils/orderSearch'
 import { groupSamePerson, groupSearchText } from 'src/utils/samePerson'
+import { nameIssueOf, strangeNameOrders } from 'src/utils/strangeNames'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
 
 const toast = useToastStore()
@@ -339,7 +350,7 @@ const route = useRoute()
 
 const OVERDUE_KINDS = { unpaid: '逾期未繳費', uncollected: '逾期未領票' }
 // ?tab= opens one (the old 違規訂單查詢 link opens 同名同生日)
-const TABS = { ...OVERDUE_KINDS, same: '同名同生日', search: '搜尋訂單' }
+const TABS = { ...OVERDUE_KINDS, same: '同名同生日', name: '姓名異常', search: '搜尋訂單' }
 const SEARCH_LIMIT = 50
 
 const sumOf = (list) => list.reduce((total, order) => total + (Number(order.finalTotal) || 0), 0)
@@ -399,17 +410,23 @@ const visibleGroups = computed(() => {
   })
 })
 
+// 姓名異常 (src/utils/strangeNames.js): not 2 to 4 Chinese characters
+const isName = computed(() => kind.value === 'name')
+const strangeOrders = computed(() => (allOrders.value ? strangeNameOrders(allOrders.value) : []))
+
 const markQuery = computed(() => (isSearch.value ? orderSearch.value : isSame.value ? groupSearch.value : ''))
 
 // the number on a tab once the orders are in, or null for none
 function tabCount(key) {
   if (key in OVERDUE_KINDS) return overdueOf(key).length
   if (key === 'same') return samePerson.value.groups.length
+  if (key === 'name') return strangeOrders.value.length
   return null
 }
 
 const listed = computed(() => {
   if (isSame.value) return visibleGroups.value.flatMap((group) => group.orders)
+  if (isName.value) return strangeOrders.value
   return isSearch.value ? searchMatches.value.slice(0, SEARCH_LIMIT) : overdue.value
 })
 // the rows as the page draws them: groups for 同名同生日, else one list
@@ -427,10 +444,11 @@ const selectedPaid = computed(() => selectedOrders.value.filter((order) => order
 const allListedSelected = computed(() =>
   selectable.value.length > 0 && selectable.value.every((order) => selectedIds.value.has(order.id)))
 
-// 同名同生日 is 違反銷售條款 (第二條第八款) when cancelled
-const defaultReason = computed(() => (isOverdue.value ? kind.value : isSame.value ? 'violation' : ''))
+// 同名同生日 (第二條第八款) and 姓名異常 (第七條) are 違反銷售條款 when cancelled
+const defaultReason = computed(() => (isOverdue.value ? kind.value : isSame.value || isName.value ? 'violation' : ''))
 
-// typing a search, or opening 同名同生日, reads the orders when they are not in yet
+// typing a search, or opening 同名同生日 or 姓名異常, reads the orders when
+// they are not in yet
 function loadOnce() {
   if (!allOrders.value && !ordersError.value) loadOrders()
 }
@@ -443,7 +461,7 @@ function setKind(key) {
   if (kind.value === key) return
   kind.value = key
   selectedIds.value = new Set()
-  if (key === 'same') loadOnce()
+  if (key === 'same' || key === 'name') loadOnce()
   if (key === 'search') nextTick(() => document.getElementById('order-search')?.focus())
 }
 
@@ -499,9 +517,12 @@ onBeforeUnmount(() => ordersController?.abort())
 
 const messageOpen = ref(false)
 const messageOrder = ref(null)
+// which template the notice starts from: 同名同生日 or 姓名異常
+const messageReason = ref('same')
 
 function openMessage(order) {
   messageOrder.value = order
+  messageReason.value = isName.value ? 'name' : 'same'
   messageOpen.value = true
 }
 
@@ -628,7 +649,7 @@ async function sendCancelNotice(order) {
 }
 
 onMounted(() => {
-  if (isSame.value) loadOnce()
+  if (isSame.value || isName.value) loadOnce()
   loadCancelled()
 })
 </script>

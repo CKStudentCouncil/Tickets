@@ -61,12 +61,12 @@ test('逾期 lists only the orders that qualify, longest overdue first', () => {
 
 test('what is kept of a cancelled order, and the refunds owed and handed back', () => {
   const cancelled = [
-    { paid: true, finalTotal: 1800, refundAmount: 1800, refundStatus: 'pending' },
-    { paid: true, finalTotal: 900, refundAmount: 900, refundStatus: 'done' },
+    { paid: true, finalTotal: 1800, refundAmount: 1800, refundStatus: 'pending', items: [{ quantity: 1 }, { quantity: 1 }] },
+    { paid: true, finalTotal: 900, refundAmount: 900, refundStatus: 'done', items: [{ quantity: 1 }] },
     { paid: true, finalTotal: 900, refundAmount: 300, refundStatus: 'pending' },
     { paid: true, finalTotal: 700, refundAmount: 0, refundStatus: 'none' },
-    { paid: false, finalTotal: 900, refundAmount: 0, refundStatus: 'none' }
+    { paid: false, finalTotal: 900, refundAmount: 0, refundStatus: 'none', items: [{ quantity: '3' }, { quantity: 'x' }] }
   ]
   assert.deepEqual(cancelled.map(retainedOf), [0, 0, 600, 700, 0])
-  assert.deepEqual(summarizeCancellations(cancelled), { count: 5, pending: 2100, refunded: 900, retained: 1300 })
+  assert.deepEqual(summarizeCancellations(cancelled), { count: 5, tickets: 6, pending: 2100, refunded: 900, retained: 1300 })
 })

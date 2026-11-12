@@ -620,6 +620,45 @@ service cloud.firestore {
           .hasAny(['createdAt', 'createdByUid', 'createdByName']);
     }
 
+    // =========================
+    // 檢舉黃牛
+    // =========================
+
+    // Anyone signed in reports a scalper on /report with links or
+    // screenshots. Tips are created only by submitScalperTip
+    // (functions/lib/scalperTips.js), which first puts the screenshots in
+    // the council's Google Drive; its scalperTipFolders fall through to the
+    // deny-all rule below. The reporter reads all of their own tip, so it
+    // holds nothing for staff alone: notes on the seller go in 黃牛紀錄.
+    match /scalperTips/{tipId} {
+      // reporters read their own (lists must filter on reporterUid)
+      allow get, list: if isSuperAdmin() || (
+        signedIn() && resource.data.reporterUid == request.auth.uid
+      );
+
+      allow create: if false;
+
+      // Handling sets the status and a reply the reporter sees, signed by
+      // whoever handled it; what was reported stays as it was sent. Limits
+      // match TIP_STATUSES and TIP_LIMITS.reply in src/data/scalperTips.js.
+      allow update: if isSuperAdmin()
+        && onlyChanges(['status', 'reply', 'handledAt', 'handledByUid', 'handledByName'])
+        && request.resource.data.status in ['new', 'reviewing', 'confirmed', 'dismissed']
+        && isShortString(request.resource.data.get('reply', ''), 300)
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.handledByUid == request.auth.uid
+        && isShortString(request.resource.data.handledByName, 80);
+
+      // the reporter withdraws a tip nobody has handled yet (set back to
+      // 待處理 still counts as handled); trashScalperTipPhotos then trashes
+      // its screenshots
+      allow delete: if isSuperAdmin() || (
+        signedIn()
+        && resource.data.reporterUid == request.auth.uid
+        && resource.data.get('handledAt', null) == null
+      );
+    }
+
     // Admins claim back what they spent on the party; super admins approve,
     // pay out or reject the claims and count the approved ones against the
     // takings (/super_admin/reimbursements). Claims are created only by

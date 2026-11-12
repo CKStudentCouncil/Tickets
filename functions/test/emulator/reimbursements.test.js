@@ -5,6 +5,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { PROJECT_ID, db, fft, functions, isEmulator } from './setup.js'
+import { drive, filesIn, folders, installFakeDrive, realFetch, resetFakeDrive, restoreFetch } from './fakeDrive.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
@@ -43,84 +44,18 @@ const rejection = async (promise) => {
   return null
 }
 
-/* ---------- a fake Google Drive ---------- */
+/* ---------- a fake Google Drive (fakeDrive.js) ---------- */
 
-const drive = { files: new Map(), nextId: 0, uploads: 0, failUpload: null, failShare: false, tokenError: null }
-const realFetch = globalThis.fetch
-
-function parseUpload(body, contentType) {
-  const boundary = contentType.match(/boundary=(.+)$/)[1]
-  const buffer = Buffer.from(body)
-  const separator = Buffer.from(`\r\n--${boundary}`)
-  const metaStart = buffer.indexOf('\r\n\r\n') + 4
-  const metaEnd = buffer.indexOf(separator, metaStart)
-  const fileStart = buffer.indexOf('\r\n\r\n', metaEnd) + 4
-  const fileEnd = buffer.indexOf(separator, fileStart)
-  return { metadata: JSON.parse(buffer.subarray(metaStart, metaEnd).toString()), content: buffer.subarray(fileStart, fileEnd) }
-}
-
-globalThis.fetch = async (input, init = {}) => {
-  const url = new URL(typeof input === 'string' ? input : input.url)
-  if (url.hostname === 'oauth2.googleapis.com') {
-    if (drive.tokenError) return Response.json({ error: drive.tokenError }, { status: 400 })
-    // short-lived, so every call asks again and a revoked grant shows at once
-    return Response.json({ access_token: 'fake-token', expires_in: 30 })
-  }
-  if (url.hostname !== 'www.googleapis.com') return realFetch(input, init)
-
-  assert.equal(init.headers.Authorization, 'Bearer fake-token')
-  const method = init.method || 'GET'
-  const live = (id) => drive.files.has(id)
-
-  if (method === 'GET' && url.pathname === '/drive/v3/files') {
-    const name = url.searchParams.get('q').match(/^name = '(.*?)' and/)[1]
-    const files = [...drive.files.entries()]
-      .filter(([, file]) => file.folder && file.name === name && !file.trashed)
-      .map(([id]) => ({ id }))
-    return Response.json({ files })
-  }
-  if (method === 'POST' && url.pathname === '/drive/v3/files') {
-    const id = `folder-${++drive.nextId}`
-    drive.files.set(id, { ...JSON.parse(init.body), folder: true, trashed: false })
-    return Response.json({ id })
-  }
-  if (method === 'POST' && url.pathname === '/upload/drive/v3/files') {
-    const { metadata, content } = parseUpload(init.body, init.headers['Content-Type'])
-    if (!live(metadata.parents[0])) return Response.json({ error: { message: 'File not found' } }, { status: 404 })
-    if (drive.failUpload?.(++drive.uploads)) return Response.json({ error: { message: 'backend error' } }, { status: 500 })
-    const id = `file-${++drive.nextId}`
-    drive.files.set(id, { ...metadata, content, trashed: false })
-    return Response.json({ id, webViewLink: `https://drive.google.com/file/d/${id}/view` })
-  }
-  if (method === 'POST' && /^\/drive\/v3\/files\/[^/]+\/permissions$/.test(url.pathname)) {
-    const id = decodeURIComponent(url.pathname.split('/')[4])
-    if (!live(id)) return Response.json({ error: { message: 'File not found' } }, { status: 404 })
-    // as a Workspace that does not allow sharing outside it answers
-    if (drive.failShare) return Response.json({ error: { message: 'publishOutNotPermitted' } }, { status: 403 })
-    const file = drive.files.get(id)
-    file.permissions = [...(file.permissions || []), JSON.parse(init.body)]
-    return Response.json({ id: 'anyoneWithLink' })
-  }
-  if (method === 'PATCH' && url.pathname.startsWith('/drive/v3/files/')) {
-    const id = decodeURIComponent(url.pathname.split('/').pop())
-    if (!live(id)) return Response.json({ error: { message: 'File not found' } }, { status: 404 })
-    Object.assign(drive.files.get(id), JSON.parse(init.body))
-    return Response.json({ id })
-  }
-  throw new Error(`unexpected Drive call ${method} ${url}`)
-}
-
-const folders = () => [...drive.files.values()].filter((file) => file.folder && !file.trashed)
-const invoicesIn = (folderId) => [...drive.files.values()].filter((file) => file.parents?.[0] === folderId && !file.trashed)
+installFakeDrive()
+const invoicesIn = filesIn
 
 after(() => {
-  globalThis.fetch = realFetch
+  restoreFetch()
   fft.cleanup()
 })
 
 beforeEach(async () => {
-  Object.assign(process.env, { DRIVE_CLIENT_ID: 'client', DRIVE_CLIENT_SECRET: 'secret', DRIVE_REFRESH_TOKEN: 'refresh' })
-  Object.assign(drive, { files: new Map(), uploads: 0, failUpload: null, failShare: false, tokenError: null })
+  resetFakeDrive()
   const response = await realFetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/${PROJECT_ID}/databases/(default)/documents`, { method: 'DELETE' })
   assert.ok(response.ok)
   const batch = db.batch()

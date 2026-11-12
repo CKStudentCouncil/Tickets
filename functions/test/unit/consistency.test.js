@@ -43,6 +43,21 @@ test('the analytics page and the archive derive grades and sale rows alike', asy
   assert.deepEqual(salesImport.compactRowOf({ ...order, at: Date.parse(order.createdAt) }), archive.saleRowOf(order))
 })
 
+test('檢舉黃牛 is checked with the limits, platforms and link rule of its page', async () => {
+  const page = await import(srcFile('data/scalperTips.js'))
+  const pageUtils = await import(srcFile('utils/scalperTips.js'))
+  const server = await import('../../lib/scalperTips.js')
+  assert.deepEqual(page.TIP_PLATFORMS, server.TIP_PLATFORMS)
+  assert.deepEqual(page.TIP_LIMITS, server.TIP_LIMITS)
+  assert.equal(page.MAX_TIP_PHOTO_BYTES, server.MAX_TIP_PHOTO_BYTES)
+  assert.equal(page.MAX_TIPS_PER_DAY, server.MAX_TIPS_PER_DAY)
+  assert.equal(page.TIP_FOLDER_NAME, server.TIP_FOLDER_NAME)
+  assert.equal(page.ORDER_ID_PATTERN.source, server.ORDER_ID_PATTERN.source)
+  for (const link of ['https://www.instagram.com/p/1/', 'dcard.tw/f/ck', 'HTTP://A.TW', 'javascript:alert(1)', 'localhost:3000', 'https://u:p@a.tw', '中文', '']) {
+    assert.equal(pageUtils.cleanLink(link), server.cleanLink(link), link)
+  }
+})
+
 test('the party survey checks answers with the limits of its page, and takes its default questions', async () => {
   const { LIMITS: page, defaultSections } = await import(srcFile('data/partySurveyQuestions.js'))
   const { LIMITS: server, cleanAnswers } = await import('../../lib/partySurvey.js')

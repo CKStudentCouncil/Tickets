@@ -1,5 +1,5 @@
 // 標記無效 / 解除無效 for super admins (functions/lib/invalidOrders.js), on
-// 違規、取消與退款 (同名同生日) and the order's own page. `patch(order, fields)` puts the
+// 違規、取消與退款 (同名同生日、姓名異常) and the order's own page. `patch(order, fields)` puts the
 // result on the page's copy of the order (cleared fields come as undefined).
 import { ref } from 'vue'
 import { setInvalidOrder } from 'src/services/orderService'

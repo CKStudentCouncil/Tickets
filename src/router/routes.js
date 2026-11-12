@@ -24,6 +24,14 @@ const routes = [
         component: () => import('pages/PartySurveyPage.vue'),
         meta: { requiresAuth: true }
       },
+      // 檢舉黃牛: anyone signed in reports a scalper with links or
+      // screenshots; open before the shop is (functions/lib/scalperTips.js)
+      {
+        path: 'report',
+        name: 'scalper-tip',
+        component: () => import('pages/ScalperTipPage.vue'),
+        meta: { requiresAuth: true }
+      },
       {
         path: 'policy',
         name: 'policy',
@@ -295,6 +303,13 @@ const routes = [
         path: 'scalpers',
         name: 'super-admin-scalpers',
         component: () => import('pages/ScalperPage.vue')
+      },
+      {
+        // 黃牛檢舉: the tips sent from /report; their status and a reply
+        // the reporter sees
+        path: 'scalper-tips',
+        name: 'super-admin-scalper-tips',
+        component: () => import('pages/ScalperTipAdminPage.vue')
       },
       {
         // 同名同生日 (once 違規訂單查詢) is a tab of 違規、取消與退款

@@ -26,6 +26,7 @@ export {
 export { submitPartySurvey } from './lib/partySurvey.js'
 export { submitSurvey } from './lib/survey.js'
 export { submitReimbursement, trashReimbursementInvoices } from './lib/reimbursements.js'
+export { submitScalperTip, trashScalperTipPhotos } from './lib/scalperTips.js'
 export { findStudentOrders } from './lib/studentCards.js'
 export { sendLoginCode, verifyLoginCode } from './lib/loginCodes.js'
 export { refreshStorefront, updateStorefront } from './lib/storefront.js'

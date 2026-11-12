@@ -18,6 +18,19 @@ export function cleanSerial(value) {
   return SERIAL_PATTERN.test(serial) ? serial : ''
 }
 
+// Ticket numbers as typed, with spaces, commas or 、 between them: the
+// numbers, each once, and the pieces that are not one
+export function parseSerialList(text) {
+  const serials = []
+  const invalid = []
+  for (const piece of String(text ?? '').split(/[\s,，、;；]+/).filter(Boolean)) {
+    const serial = cleanSerial(piece)
+    if (!serial) invalid.push(piece)
+    else if (!serials.includes(serial)) serials.push(serial)
+  }
+  return { serials, invalid }
+}
+
 // the number `step` after this one on the stack: its last run of digits
 // counted up, as wide as printed (0099 → 0100, A-099 → A-100); '' when it
 // has no digits to count, or would grow too long

@@ -1658,6 +1658,123 @@ describe('黃牛紀錄 (scalperReports)', () => {
   })
 })
 
+describe('檢舉黃牛 (scalperTips)', () => {
+  const reporter = buyer
+  const other = { uid: 'other-uid', email: 'other@example.com' }
+  const seed = (fn) => env.withSecurityRulesDisabled((context) => fn(context.firestore()))
+  // what submitScalperTip saves (functions/lib/scalperTips.js)
+  const tip = (who, fields = {}) => ({
+    platform: 'Instagram',
+    seller: '@ticket.sell',
+    price: 1500,
+    orderId: ORDER_ID,
+    serials: ['0124'],
+    description: '限動賣一階票',
+    links: ['https://www.instagram.com/p/1/'],
+    photos: [{ fileId: 'drive-file-1', name: 'IMG_0001.jpg', contentType: 'image/jpeg', size: 1024, url: 'https://drive.google.com/file/d/drive-file-1/view' }],
+    year: 2026,
+    status: 'new',
+    reply: '',
+    reporterUid: who.uid,
+    reporterEmail: who.email,
+    reporterName: '王小明',
+    createdAt: Timestamp.now(),
+    ...fields
+  })
+  // what ScalperTipAdminPage.vue writes (handleScalperTip)
+  const handling = (who, fields = {}) => ({
+    status: 'reviewing',
+    reply: '已收到，查核中',
+    handledAt: serverTimestamp(),
+    handledByUid: who.uid,
+    handledByName: '總召',
+    ...fields
+  })
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'scalperTips', 'mine'), tip(reporter))
+      await setDoc(doc(db, 'scalperTips', 'handled'), tip(reporter, { status: 'new', handledAt: Timestamp.now(), handledByUid: staff.superAdmin.uid }))
+      await setDoc(doc(db, 'scalperTips', 'theirs'), tip(other))
+    })
+  })
+
+  test('nobody creates a tip directly, so none skips the checks or the upload', async () => {
+    for (const who of [reporter, staff.admin, staff.superAdmin, staff.developer]) {
+      await assertFails(setDoc(doc(as(who), 'scalperTips', 'new'), tip(who)))
+    }
+    await assertFails(setDoc(doc(anon(), 'scalperTips', 'new'), tip(reporter)))
+  })
+
+  test('the Drive folder record is for the functions alone', async () => {
+    await seed((db) => setDoc(doc(db, 'scalperTipFolders', '2026'), { folderId: 'drive-folder' }))
+    await assertFails(getDoc(doc(as(staff.developer), 'scalperTipFolders', '2026')))
+    await assertFails(setDoc(doc(as(staff.developer), 'scalperTipFolders', '2026'), { folderId: 'elsewhere' }))
+  })
+
+  test('reporters read their own tips, with a reporterUid filter; super admins and developers read all', async () => {
+    const db = as(reporter)
+    await assertSucceeds(getDoc(doc(db, 'scalperTips', 'mine')))
+    await assertFails(getDoc(doc(db, 'scalperTips', 'theirs')))
+    await assertSucceeds(getDocs(query(collection(db, 'scalperTips'), where('reporterUid', '==', reporter.uid))))
+    await assertFails(getDocs(collection(db, 'scalperTips')))
+    await assertFails(getDocs(query(collection(db, 'scalperTips'), where('year', '==', 2026))))
+    await assertFails(getDoc(doc(anon(), 'scalperTips', 'mine')))
+
+    // staff below super admin are like anyone else
+    for (const who of [staff.manager, staff.admin]) {
+      await assertFails(getDoc(doc(as(who), 'scalperTips', 'mine')))
+      await assertFails(getDocs(collection(as(who), 'scalperTips')))
+    }
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(collection(as(who), 'scalperTips')))
+    }
+  })
+
+  test('only super admins and developers handle a tip: its status and reply, signed', async () => {
+    for (const who of [staff.superAdmin, staff.developer]) {
+      for (const status of ['reviewing', 'confirmed', 'dismissed', 'new']) {
+        await assertSucceeds(updateDoc(doc(as(who), 'scalperTips', 'mine'), handling(who, { status })))
+      }
+    }
+    // the reply may be left out or empty
+    await assertSucceeds(updateDoc(doc(as(staff.superAdmin), 'scalperTips', 'theirs'), handling(staff.superAdmin, { reply: '' })))
+
+    for (const who of [reporter, staff.admin]) {
+      await assertFails(updateDoc(doc(as(who), 'scalperTips', 'mine'), handling(who)))
+    }
+    await assertFails(updateDoc(doc(as(reporter), 'scalperTips', 'mine'), { description: '改過' }))
+
+    const db = as(staff.superAdmin)
+    for (const fields of [
+      { status: 'banned' },
+      { reply: 'x'.repeat(301) },
+      { reply: 3 },
+      { handledByUid: staff.developer.uid },
+      { handledAt: Timestamp.fromDate(new Date('2020-01-01')) },
+      { handledByName: 'x'.repeat(81) },
+      // what was reported stays as sent
+      { description: '改過' },
+      { reporterEmail: 'someone@example.com' },
+      { photos: [] },
+      { links: [] }
+    ]) {
+      await assertFails(updateDoc(doc(db, 'scalperTips', 'mine'), handling(staff.superAdmin, fields)), JSON.stringify(fields))
+    }
+    await assertFails(updateDoc(doc(db, 'scalperTips', 'mine'), { status: 'confirmed' }))
+  })
+
+  test('the reporter withdraws a tip nobody has handled; super admins and developers delete any', async () => {
+    await assertFails(deleteDoc(doc(as(reporter), 'scalperTips', 'handled')))
+    await assertFails(deleteDoc(doc(as(reporter), 'scalperTips', 'theirs')))
+    await assertFails(deleteDoc(doc(as(staff.admin), 'scalperTips', 'mine')))
+    await assertFails(deleteDoc(doc(anon(), 'scalperTips', 'mine')))
+    await assertSucceeds(deleteDoc(doc(as(reporter), 'scalperTips', 'mine')))
+    await assertSucceeds(deleteDoc(doc(as(staff.superAdmin), 'scalperTips', 'handled')))
+    await assertSucceeds(deleteDoc(doc(as(staff.developer), 'scalperTips', 'theirs')))
+  })
+})
+
 describe('截圖浮水印 (watermarkTokens, watermarkEvents)', () => {
   const CODE = 'A1B2C3D4E5'
   const token = (who, fields = {}) => ({

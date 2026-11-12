@@ -9,6 +9,7 @@
       <div class="heading-links">
         <router-link :to="{ name: 'admin' }" class="btn-outline">回後台管理</router-link>
         <router-link :to="{ name: 'admin-cancel' }" class="btn-outline">違規、取消與退款</router-link>
+        <router-link :to="{ name: 'super-admin-scalper-tips' }" class="btn-outline">黃牛檢舉</router-link>
       </div>
     </div>
 
@@ -218,7 +219,9 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { fetchCancelledOrder, fetchOrder } from 'src/services/orderService'
+import { fetchScalperTip } from 'src/services/scalperTipService'
 import {
   SCALPER_LIMITS,
   SCALPER_STATUSES,
@@ -231,10 +234,12 @@ import {
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
-import { cleanSerial, recordedSerials, recordedSerialsText, serialsText } from 'src/utils/ticketSerials'
+import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } from 'src/utils/ticketSerials'
+import { recordDraft } from 'src/utils/scalperTips'
 
 const auth = useAuthStore()
 const toast = useToastStore()
+const route = useRoute()
 
 const actor = () => ({ uid: auth.user?.uid, name: auth.displayName })
 
@@ -268,7 +273,11 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  // 記入黃牛紀錄 on 黃牛檢舉 opens this page with ?tip=
+  if (route.query.tip) startFromTip(String(route.query.tip))
+})
 
 const statusFilter = ref('all')
 const search = ref('')
@@ -337,16 +346,7 @@ const formPanel = ref(null)
 const formTouched = computed(() => JSON.stringify(form) !== JSON.stringify(emptyForm()))
 
 // what was typed in 紙本票號, as numbers and the pieces that are not one
-const parsedSerials = computed(() => {
-  const serials = []
-  const invalid = []
-  for (const piece of form.serialsText.split(/[\s,，、;；]+/).filter(Boolean)) {
-    const serial = cleanSerial(piece)
-    if (!serial) invalid.push(piece)
-    else if (!serials.includes(serial)) serials.push(serial)
-  }
-  return { serials, invalid }
-})
+const parsedSerials = computed(() => parseSerialList(form.serialsText))
 
 function addSerials(list) {
   const merged = [...new Set([...parsedSerials.value.serials, ...list])]
@@ -490,6 +490,37 @@ function lookupSerials() {
     () => findOrdersBySerials(serials),
     `沒有訂單記著 No. ${serialsText(serials)}；可能領票時沒記票號，紀錄仍可照填`
   )
+}
+
+/* ---------- 從黃牛檢舉帶入 ---------- */
+
+// A new record from a tip sent on /report (src/utils/scalperTips.js
+// recordDraft), with its order or ticket numbers looked up at once
+async function startFromTip(id) {
+  let tip
+  try {
+    tip = await fetchScalperTip(id)
+  } catch {
+    toast.show('檢舉載入失敗，請重新整理')
+    return
+  }
+  if (!tip) {
+    toast.show('找不到這筆檢舉，可能已被刪除')
+    return
+  }
+
+  const draft = recordDraft(tip, SCALPER_LIMITS)
+  resetForm()
+  Object.assign(form, { orderId: draft.orderId, serialsText: draft.serials.join(' '), source: draft.source, note: draft.note })
+  if (draft.orderId) {
+    toast.show('已帶入檢舉內容')
+    await lookupOrder()
+  } else if (draft.serials.length) {
+    toast.show('已帶入檢舉內容')
+    await lookupSerials()
+  } else {
+    toast.show('已帶入檢舉內容；檢舉沒有訂單編號或票號，請先找到訂單再新增')
+  }
 }
 </script>
 

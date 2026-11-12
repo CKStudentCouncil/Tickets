@@ -62,14 +62,19 @@ export function overdueOrders(orders, kind) {
 export const retainedOf = (order) =>
   order?.paid === true ? Math.max(0, (Number(order.finalTotal) || 0) - (Number(order.refundAmount) || 0)) : 0
 
-// Totals of cancelled orders: { count, pending, refunded, retained }
+// The tickets an order was for
+export const ticketsOf = (order) =>
+  (Array.isArray(order?.items) ? order.items : []).reduce((total, item) => total + (Number(item?.quantity) || 0), 0)
+
+// Totals of cancelled orders: { count, tickets, pending, refunded, retained }
 export function summarizeCancellations(orders = []) {
   return orders.reduce((summary, order) => {
     const refund = Number(order?.refundAmount) || 0
     summary.count += 1
+    summary.tickets += ticketsOf(order)
     if (order?.refundStatus === 'pending') summary.pending += refund
     if (order?.refundStatus === 'done') summary.refunded += refund
     summary.retained += retainedOf(order)
     return summary
-  }, { count: 0, pending: 0, refunded: 0, retained: 0 })
+  }, { count: 0, tickets: 0, pending: 0, refunded: 0, retained: 0 })
 }

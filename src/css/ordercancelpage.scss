@@ -387,10 +387,14 @@ span.row-check {
 
   .row-side {
     align-items: flex-start;
-    /* 不能取消的原因 wraps under the order */
+    max-width: none;
+    text-align: left;
+  }
+
+  /* under the order, past its checkbox (已取消訂單 rows have none) */
+  .row-check ~ .row-side {
     max-width: calc(100% - 36px);
     margin-left: 36px;
-    text-align: left;
   }
 
   .row-buttons {

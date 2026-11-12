@@ -1,5 +1,6 @@
-// The council's Google Drive (DRIVE_OWNER), where 報帳 invoices are kept
-// (reimbursements.js). The functions act as that account through an OAuth
+// The council's Google Drive (DRIVE_OWNER), where 報帳 invoices
+// (reimbursements.js) and 檢舉黃牛 screenshots (scalperTips.js) are kept.
+// The functions act as that account through an OAuth
 // refresh token it granted once with scripts/driveAuth.js, limited to the
 // drive.file scope: they see only the folders and files they made
 // themselves, nothing else in that Drive. Plain fetch against the REST API,
@@ -8,6 +9,7 @@
 //                                         the Firebase project
 //   DRIVE_REFRESH_TOKEN                   the account's grant
 import { randomUUID } from 'node:crypto'
+import { FieldValue } from 'firebase-admin/firestore'
 
 export const DRIVE_OWNER = 'ckhssc@gl.ck.tp.edu.tw'
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -151,5 +153,85 @@ export async function trashFile(fileId) {
     })
   } catch (error) {
     if (error.status !== 404) throw error
+  }
+}
+
+/* ---------- shared by the features that keep files here ---------- */
+
+// What each accepted type's content starts with, so a file is what it claims
+export const FILE_TYPES = {
+  'image/jpeg': { ext: 'jpg', matches: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  'image/png': { ext: 'png', matches: (b) => b.toString('latin1', 1, 4) === 'PNG' && b[0] === 0x89 },
+  'image/webp': { ext: 'webp', matches: (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
+  'application/pdf': { ext: 'pdf', matches: (b) => b.toString('latin1', 0, 5) === '%PDF-' }
+}
+
+// Characters Drive takes but a downloaded copy's file system may not
+export const fileSafe = (value) => String(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim()
+
+// Firestore's gRPC code when create() finds the document already there
+const ALREADY_EXISTS = 6
+
+// The folder `ref` (a Firestore document only the functions write) keeps
+// the id of, made with the first file put in it. Found again by name if
+// the document was lost; a folder the owner deleted fails the next upload
+// with a 404, and the caller then deletes `ref` so the try after makes a
+// new one.
+export async function savedFolder(ref, name) {
+  const saved = (await ref.get()).data()?.folderId
+  if (saved) return saved
+
+  const found = await findFolder(name)
+  const folderId = found || (await createFolder(name))
+  try {
+    await ref.create({ folderId, name, createdAt: FieldValue.serverTimestamp() })
+    return folderId
+  } catch (error) {
+    if (error.code !== ALREADY_EXISTS) throw error
+    // another call made one at the same time: theirs is kept
+    if (!found) await trashFile(folderId).catch(() => {})
+    return (await ref.get()).data().folderId
+  }
+}
+
+// Never throws: a file left behind in the Drive is only untidy
+export async function trashFiles(files, label) {
+  const results = await Promise.allSettled(files.map((file) => trashFile(file.fileId)))
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      console.error(`[${label}] could not trash ${files[index].fileId}:`, result.reason)
+    }
+  })
+}
+
+// Uploads [{ driveName, name, contentType, content, description }] into the
+// folder, each viewable by anyone with its link; returns what is saved of
+// them: [{ fileId, name, contentType, size, url }]. If one fails, those
+// already up are trashed and the error is thrown.
+export async function uploadSharedFiles(folderId, files, label) {
+  const uploaded = []
+  try {
+    for (const file of files) {
+      const { id, webViewLink } = await uploadFile({
+        name: file.driveName,
+        contentType: file.contentType,
+        content: file.content,
+        folderId,
+        description: file.description
+      })
+      uploaded.push({
+        fileId: id,
+        name: file.name,
+        contentType: file.contentType,
+        size: file.content.length,
+        url: webViewLink || `https://drive.google.com/file/d/${id}/view`
+      })
+      // after the push, so a failure here trashes this file with the rest
+      await shareByLink(id)
+    }
+    return uploaded
+  } catch (error) {
+    await trashFiles(uploaded, label)
+    throw error
   }
 }
