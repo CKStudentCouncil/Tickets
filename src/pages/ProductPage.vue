@@ -282,8 +282,6 @@ import StudentDeclarationDialog from 'src/components/StudentDeclarationDialog.vu
 import { TURNSTILE_SITE_KEY } from 'src/config/app'
 import {
   ELIGIBLE_IDENTITIES,
-  fetchSoldOut,
-  fetchTicketTypes,
   getPurchaseLimit,
   getTicketStatus,
   isAdminOnlyType,
@@ -294,6 +292,7 @@ import { CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from 'src
 import { defaultTicketNotice, excludedTypesOf } from 'src/data/ticketTypes'
 import { useAuthStore } from 'src/stores/auth'
 import { useNow } from 'src/composables/useNow'
+import { useStorefront } from 'src/composables/useStorefront'
 import { formatCountdown, formatDateTime, parseDate } from 'src/utils/datetime'
 import { cleanBirthday, formatBirthdayInput, nameKeyOf } from 'src/utils/birthday'
 
@@ -304,10 +303,8 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToastStore()
 
-const ticketTypes = ref([])
-const soldOut = ref({})
-const loading = ref(true)
-const loadError = ref(false)
+// the public storefront, or the whole configuration for staff
+const { ticketTypes, soldOut, loading, error: loadError, reload: loadTicketTypes } = useStorefront()
 
 // ticks every second so the buy button appears the moment sales open (PARTY-24)
 const now = useNow(1000)
@@ -340,26 +337,7 @@ const excludedNames = computed(() =>
     : []
 )
 
-async function loadTicketTypes() {
-  loading.value = true
-  loadError.value = false
-
-  try {
-    ;[ticketTypes.value, soldOut.value] = await Promise.all([fetchTicketTypes(), fetchSoldOut()])
-  } catch (error) {
-    console.error('Load ticket types error:', error)
-    loadError.value = true
-    ticketTypes.value = []
-    soldOut.value = {}
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(() => {
-  refreshPendingCheckout()
-  loadTicketTypes()
-})
+onMounted(refreshPendingCheckout)
 
 /* ---------- inline order form ---------- */
 

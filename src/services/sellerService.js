@@ -23,6 +23,7 @@ import { RETRYABLE, byCreatedAtDesc } from 'src/services/orderService'
 //   sellers/{email}                 the list, kept by super admins
 //   sellerRegistrations/{id}        created by registerSellerTickets
 //   sellerStats/summary             { total } registered by everyone
+//   sellerStats/ticketType          { id, name, price } of the program's type
 //   sellerPickups/{id}              { sellerEmail, quantity } each pickup,
 //                                   recorded by admins
 //   sellerPayments/{id}             { sellerEmail, amount } each payment (NT$),
@@ -71,6 +72,15 @@ export async function fetchSellerProgram() {
 }
 
 // readable by sellers and admins
+// { id, name, price } of the type sellers take from (sellerStats/ticketType,
+// written by functions/lib/storefront.js), or null; sellers cannot read the
+// ticket configuration itself
+export async function fetchSellerTicket() {
+  const snapshot = await getDoc(doc(db, 'sellerStats', 'ticketType'))
+  const ticket = snapshot.data()
+  return ticket?.id && ticket?.name ? { id: ticket.id, name: ticket.name, price: Number(ticket.price) || 0 } : null
+}
+
 export async function fetchSellerTotal() {
   const snapshot = await getDoc(summaryRef())
   return Number(snapshot.data()?.total) || 0

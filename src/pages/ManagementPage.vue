@@ -952,7 +952,7 @@ async function saveTicketTypeSettings() {
           ticketTypeForm.value.some((type) => type.id === id)
         )
       })),
-      // uid, not name/email: this document is publicly readable (PARTY-26)
+      // uid, not name/email (PARTY-26)
       auth.user.uid
     )
 

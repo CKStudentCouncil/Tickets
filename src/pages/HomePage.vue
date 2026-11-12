@@ -120,23 +120,27 @@
 
 <script setup>
 import { ArrowDownRight, ArrowUpRight } from 'lucide-vue-next'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import {
   getTicketStatus,
   isAdminOnlyType,
   isFriendSchoolsOnlyType,
-  isTicketTypeListed,
-  loadStorefront
+  isTicketTypeListed
 } from 'src/services/ticketTypeService'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
 import { useNow } from 'src/composables/useNow'
+import { useStorefront } from 'src/composables/useStorefront'
 import { useAuthStore } from 'src/stores/auth'
 
 const auth = useAuthStore()
-const ticketTypes = ref([])
-const soldOut = ref({})
-const loadingTicketTypes = ref(true)
-const ticketTypesError = ref(false)
+// the public storefront, or the whole configuration for staff
+const {
+  ticketTypes,
+  soldOut,
+  loading: loadingTicketTypes,
+  error: ticketTypesError,
+  reload: loadTicketTypes
+} = useStorefront()
 const collectionSection = ref(null)
 
 // status labels follow the clock without a reload (PARTY-24)
@@ -155,24 +159,6 @@ function scrollToCollection() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   collectionSection.value?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
-
-async function loadTicketTypes() {
-  loadingTicketTypes.value = true
-  ticketTypesError.value = false
-
-  try {
-    ;[ticketTypes.value, soldOut.value] = await loadStorefront()
-  } catch (error) {
-    console.error('Load ticket types error:', error)
-    ticketTypesError.value = true
-    ticketTypes.value = []
-    soldOut.value = {}
-  } finally {
-    loadingTicketTypes.value = false
-  }
-}
-
-onMounted(loadTicketTypes)
 </script>
 
 <style scoped lang="scss">

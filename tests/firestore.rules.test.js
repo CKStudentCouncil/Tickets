@@ -495,8 +495,14 @@ describe('developers', () => {
 })
 
 describe('settings and public content', () => {
-  test('everyone can read; only super admins can write', async () => {
-    await assertSucceeds(getDoc(doc(anon(), 'settings', 'ticketTypes')))
+  test('only staff read the ticket configuration; only super admins write it', async () => {
+    const outsider = { uid: 'buyer-uid', email: 'buyer@example.com' }
+    for (const db of [anon(), as(outsider)]) {
+      await assertFails(getDoc(doc(db, 'settings', 'ticketTypes')))
+    }
+    for (const who of [staff.manager, staff.admin, staff.superAdmin]) {
+      await assertSucceeds(getDoc(doc(as(who), 'settings', 'ticketTypes')))
+    }
     await assertFails(setDoc(doc(as(staff.admin), 'settings', 'ticketTypes'), { types: [] }))
     await assertFails(setDoc(doc(as(staff.admin), 'partyStories', 's1'), { title: 't' }))
     await assertSucceeds(setDoc(doc(as(staff.superAdmin), 'settings', 'ticketTypes'), { types: [] }))
@@ -506,6 +512,21 @@ describe('settings and public content', () => {
   test('settings documents without their own rule are read-only, even for super admins', async () => {
     await assertSucceeds(getDoc(doc(anon(), 'settings', 'other')))
     await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'other'), { x: 1 }))
+  })
+
+  test('the sold-out marks give the stock, so only staff read them; nobody writes them', async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'settings', 'ticketSoldOut'), { general: 450 }))
+    await assertFails(getDoc(doc(anon(), 'settings', 'ticketSoldOut')))
+    await assertFails(getDoc(doc(as({ uid: 'buyer-uid', email: 'buyer@example.com' }), 'settings', 'ticketSoldOut')))
+    await assertSucceeds(getDoc(doc(as(staff.manager), 'settings', 'ticketSoldOut')))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'ticketSoldOut'), { general: 1 }))
+  })
+
+  test('everyone reads the storefront; only the functions write it', async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'settings', 'storefront'), { types: [] }))
+    await assertSucceeds(getDoc(doc(anon(), 'settings', 'storefront')))
+    await assertFails(setDoc(doc(anon(), 'settings', 'storefront'), { types: [] }))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'storefront'), { types: [] }))
   })
 })
 
@@ -752,6 +773,18 @@ describe('學弟登記賣票', () => {
       await setDoc(doc(db, 'sellerRegistrations', 'r2'), registration(other))
       await setDoc(doc(db, 'sellerStats', 'summary'), { total: 10 })
     })
+  })
+
+  test("the seller page reads its type's name and price; only the functions write them", async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'sellerStats', 'ticketType'), { id: 'second', name: '一般二售票', price: 400 })
+    )
+    await assertSucceeds(getDoc(doc(as(seller), 'sellerStats', 'ticketType')))
+    await assertSucceeds(getDoc(doc(as(staff.admin), 'sellerStats', 'ticketType')))
+    for (const db of [anon(), as(other), as(seller, false), as(staff.manager)]) {
+      await assertFails(getDoc(doc(db, 'sellerStats', 'ticketType')))
+    }
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'sellerStats', 'ticketType'), { id: 'x', name: 'x', price: 1 }))
   })
 
   test('only super admins save the program settings, the way the seller page does', async () => {

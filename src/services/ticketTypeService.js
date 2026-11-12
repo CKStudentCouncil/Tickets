@@ -1,59 +1,104 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from 'src/boot/firebase'
 import { parseDate } from 'src/utils/datetime'
 
-// Single source of ticket configuration; also read by functions/lib/orders.js
+// Single source of ticket configuration; also read by functions/lib/orders.js.
+// Staff only (firestore.rules): it holds each type's stock, 測試票 and the
+// types hidden until their sale opens. Everyone else reads settings/storefront
+// (watchStorefront), which functions/lib/storefront.js makes from it.
 const ticketTypesRef = () => doc(db, 'settings', 'ticketTypes')
+const storefrontRef = () => doc(db, 'settings', 'storefront')
 
 import { isAdminOnlyType } from 'src/data/ticketTypes'
 
 export { ELIGIBLE_IDENTITIES, isAdminOnlyType, isFriendSchoolsOnlyType } from 'src/data/ticketTypes'
 
-export async function fetchTicketTypes() {
-  const snapshot = await getDoc(ticketTypesRef())
+const typesOf = (snapshot) => {
   const types = snapshot.exists() ? snapshot.data().types : null
-
   return Array.isArray(types) ? types.filter((type) => type?.id && type?.name) : []
 }
 
-// The document is public, so only the editor's uid is stored, never a
-// name or email (PARTY-26). setDoc replaces the old `updatedBy` field.
+// Staff only (友校幹部 and above)
+export async function fetchTicketTypes() {
+  return typesOf(await getDoc(ticketTypesRef()))
+}
+
+// Only the editor's uid is stored, never a name or email (PARTY-26: the
+// document used to be public). setDoc replaces the old `updatedBy` field.
 export function saveTicketTypes(types, updatedByUid) {
   return setDoc(ticketTypesRef(), { types, updatedAt: serverTimestamp(), updatedByUid })
 }
 
 // { [ticketTypeId]: stock } of the types createOrder found sold out at that
-// stock (functions/lib/orders.js); an entry for another stock is out of date
+// stock (functions/lib/orders.js); an entry for another stock is out of date.
+// Staff only, like the ticket configuration.
 export async function fetchSoldOut() {
   const snapshot = await getDoc(doc(db, 'settings', 'ticketSoldOut'))
   return snapshot.data() || {}
 }
 
-// The home page's ticket types and sold-out list. The router asks for them
-// while it waits for the sign-in state and the opening time
-// (src/router/index.js), so the page doesn't start asking only after those.
-// A prefetch is used once, and only while fresh.
-const PREFETCH_TTL_MS = 30000
-let prefetched = null
+// The public storefront: settings/storefront's types, which are the ones the
+// storefront may list (a type hidden until its sale opens arrives shortly
+// before it does), with `soldOut` in place of the stock. One listener is
+// shared by the router's prefetch (src/router/index.js), which starts it
+// while the sign-in state loads, and the pages watching it; it stops
+// LINGER_MS after the last of them leaves, or when nobody comes.
+const LINGER_MS = 30000
+let shared = null // { unsubscribe, listeners: Set, types, timer }
 
-const fetchStorefront = () => Promise.all([fetchTicketTypes(), fetchSoldOut()])
+function stopShared() {
+  if (!shared) return
+  clearTimeout(shared.timer)
+  shared.unsubscribe()
+  shared = null
+}
+
+function startShared() {
+  if (shared) return shared
+  const current = { listeners: new Set(), types: undefined, timer: null }
+  shared = current
+  current.unsubscribe = onSnapshot(
+    storefrontRef(),
+    (snapshot) => {
+      current.types = typesOf(snapshot)
+      current.listeners.forEach(({ onChange }) => onChange(current.types))
+    },
+    (error) => {
+      // the listener has ended; the next watcher starts a new one
+      if (shared === current) shared = null
+      current.listeners.forEach(({ onError }) => onError?.(error))
+    }
+  )
+  return current
+}
+
+function lingerShared() {
+  if (!shared || shared.listeners.size > 0) return
+  clearTimeout(shared.timer)
+  shared.timer = setTimeout(stopShared, LINGER_MS)
+}
 
 export function prefetchStorefront() {
-  if (prefetched && Date.now() - prefetched.at <= PREFETCH_TTL_MS) return
-  const promise = fetchStorefront()
-  promise.catch(() => {}) // reported by loadStorefront, if the page asks
-  prefetched = { at: Date.now(), promise }
+  startShared()
+  lingerShared()
 }
 
-// [ticketTypes, soldOut]
-export function loadStorefront() {
-  const fresh = prefetched && Date.now() - prefetched.at <= PREFETCH_TTL_MS
-  const promise = fresh ? prefetched.promise : fetchStorefront()
-  prefetched = null
-  return promise
+// Calls onChange(types) now if they are loaded and on every change; returns
+// the function that stops watching
+export function watchStorefront(onChange, onError) {
+  const current = startShared()
+  clearTimeout(current.timer)
+  const listener = { onChange, onError }
+  current.listeners.add(listener)
+  if (current.types !== undefined) onChange(current.types)
+
+  return () => {
+    current.listeners.delete(listener)
+    if (shared === current) lingerShared()
+  }
 }
 
-// soldOut is what fetchSoldOut returned
+// soldOut is what fetchSoldOut returned ({} for the storefront's types)
 export function getTicketStatus(ticketType, now = new Date(), soldOut = {}) {
   const start = parseDate(ticketType.salesStartTime)
   const end = parseDate(ticketType.salesEndTime)
@@ -70,8 +115,10 @@ export function getTicketStatus(ticketType, now = new Date(), soldOut = {}) {
     return { state: 'ended', label: '已結束', className: 'ended' }
   }
 
+  // `soldOut` on the storefront's types (settings/storefront); staff go
+  // by the marks and the stock
   const stock = getStockLimit(ticketType)
-  if (stock !== null && soldOut[ticketType.id] === stock) {
+  if (ticketType.soldOut === true || (stock !== null && soldOut[ticketType.id] === stock)) {
     return { state: 'soldOut', label: '售罄', className: 'ended' }
   }
 
