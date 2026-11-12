@@ -127,15 +127,22 @@ export function tilePixels(token, { strength = 3, scale = 1 } = {}) {
 
 // Lays the pattern over the whole page and puts it back if it is taken off
 // or restyled. Gives back a function that takes it off for good.
+//
+// The layer covers the whole document, not the screen, so it scrolls with
+// the page: a pattern that stays put while the text slides under it is easy
+// to see. Anything fixed to the screen (a header) has it slide past instead.
+// Content scrolling inside its own box (a dialog, a drawer) does the same.
 export function mountWatermark(token, { strength = 3, zIndex = 2147483647 } = {}) {
   const tile = tilePixels(token, { strength })
   const canvas = document.createElement('canvas')
   canvas.width = tile.width
   canvas.height = tile.height
   canvas.getContext('2d').putImageData(new ImageData(tile.data, tile.width, tile.height), 0, 0)
-  const style = [
-    'position:fixed',
-    'inset:0',
+  const base = [
+    'position:absolute',
+    'top:0',
+    'left:0',
+    'margin:0',
     'pointer-events:none',
     `z-index:${zIndex}`,
     `background-image:url(${canvas.toDataURL('image/png')})`,
@@ -150,25 +157,43 @@ export function mountWatermark(token, { strength = 3, zIndex = 2147483647 } = {}
   const layer = document.createElement('div')
   layer.setAttribute('aria-hidden', 'true')
   let stopped = false
-  const put = () => {
-    if (layer.getAttribute('style') !== style) layer.setAttribute('style', style)
-    if (layer.parentNode !== document.body || document.body.lastElementChild !== layer) document.body.appendChild(layer)
-  }
-  const observer = new MutationObserver(() => {
+  const tracked = new WeakSet()
+
+  // sized to the page; measured without the layer, which would otherwise keep
+  // the page as tall as it once was
+  const place = () => {
     if (stopped) return
-    observer.disconnect()
-    put()
-    watch()
-  })
-  const watch = () => {
-    observer.observe(document.body, { childList: true })
-    observer.observe(layer, { attributes: true })
+    mutations.disconnect()
+    layer.setAttribute('style', base)
+    const root = document.documentElement
+    const width = Math.max(root.scrollWidth, root.clientWidth)
+    const height = Math.max(root.scrollHeight, root.clientHeight)
+    layer.setAttribute('style', `${base};width:${width}px;height:${height}px`)
+    if (layer.parentNode !== document.body || document.body.lastElementChild !== layer) document.body.appendChild(layer)
+    mutations.observe(document.body, { childList: true })
+    mutations.observe(layer, { attributes: true })
   }
-  put()
-  watch()
+  // the page grows or shrinks with what is inside body
+  const resizes = new ResizeObserver(place)
+  const track = () => {
+    for (const el of [document.body, ...document.body.children]) {
+      if (el === layer || tracked.has(el)) continue
+      tracked.add(el)
+      resizes.observe(el)
+    }
+  }
+  const mutations = new MutationObserver((records) => {
+    if (records.some((r) => r.type === 'childList')) track()
+    place()
+  })
+  window.addEventListener('resize', place)
+  place()
+  track()
   return () => {
     stopped = true
-    observer.disconnect()
+    mutations.disconnect()
+    resizes.disconnect()
+    window.removeEventListener('resize', place)
     layer.remove()
   }
 }
