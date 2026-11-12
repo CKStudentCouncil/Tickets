@@ -4,15 +4,16 @@
       <StudentCardScanner
         ref="scanner"
         :device-id="savedCamera()"
-        :card="cameraMode !== 'qr'"
-        :qr="cameraMode !== 'card'"
+        :card="readsStudentCards || readsAnyIdCard"
+        :qr="readsQr"
+        :student-cards="readsStudentCards"
         :lookup="false"
         title="QR Code、學生證、身分證和健保卡都可以掃"
         compact
         :expect="expectedCard"
         :scanned="scannedOne"
-        :id-card="expectedIdCard"
-        :id-cards="readsIdCards"
+        :id-card="readsAnyIdCard ? expectedIdCard : null"
+        :id-cards="readsAnyIdCard && readsIdCards"
         any-card
         @read="({ studentId }) => handleCard(studentId)"
         @id-card="handleIdCard"
@@ -68,6 +69,7 @@
         :serial-busy="serialBusy"
         :serial-error="serialError"
         :serial-warning="duplicatesText(current.duplicates)"
+        :same-person="current.samePerson || samePersonIds(current.order).map((id) => ({ id }))"
         @serials="onSerials"
         @serial-editing="serialEditing = $event"
         @collect="collect()"
@@ -170,6 +172,7 @@ import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { useAuthStore } from 'src/stores/auth'
 import { amountText, cardMatches, pickupChecks } from 'src/utils/pickupChecks'
 import { lineHasName } from 'src/utils/idCardOcr'
+import { scanReads } from 'src/data/scanModes'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
 import { parseTicketQr } from 'src/utils/ticketQr'
 import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest, stackOf } from 'src/utils/ticketSerials'
@@ -198,7 +201,7 @@ const props = defineProps({
   // the order already loaded by the page (skips fetching it again)
   initialOrder: { type: Object, default: null },
   initialScans: { type: Object, default: () => ({}) },
-  // this device's camera: auto (QR Code and card) | qr | card
+  // what this device's camera reads: a key of SCAN_MODES (src/data/scanModes.js)
   cameraMode: { type: String, default: 'auto' },
   // QR codes the page handles itself (a phone's pairing code): return true
   qrFilter: { type: Function, default: null },
@@ -380,12 +383,18 @@ async function saveSerials(order, { stack, name, serials }) {
   }
 }
 
+// what the camera reads, from cameraMode: 自動辨識 reads all three
+const cameraReads = computed(() => scanReads(props.cameraMode))
+const readsQr = computed(() => cameraReads.value.qr)
+const readsStudentCards = computed(() => cameraReads.value.student)
+const readsAnyIdCard = computed(() => cameraReads.value.idCard)
+
 const checks = computed(() => current.value && pickupChecks(current.value.order, {
   ticketTypes: ticketTypes.value,
   scans: current.value.scans,
   exceptions: current.value.exceptions,
   isAdmin: auth.isAdmin,
-  idCardCamera: props.camera && props.cameraMode !== 'qr'
+  idCardCamera: props.camera && readsAnyIdCard.value
 }))
 
 // 身分證／健保卡: the name and birthday the camera looks for on the card held
@@ -413,12 +422,37 @@ function handleIdCard({ read }) {
 // desk's camera reads them too
 // (unless the server cannot look orders up by birthday: findsByIdCard)
 const readsIdCards = computed(() => props.camera && findsByIdCard.value && ticketTypes.value.some((type) => type?.requireIdCard === true))
-const idleTitle = computed(() => (props.camera ? '掃 QR Code 或證件開始' : '等待掃描'))
+const IDLE_TITLES = {
+  'qr-student': '掃 QR Code 或學生證開始',
+  'qr-idcard': '掃 QR Code 或身分證、健保卡開始',
+  qr: '掃 QR Code 開始',
+  student: '掃學生證開始',
+  idcard: '掃身分證或健保卡開始'
+}
+const idleTitle = computed(() => (props.camera ? IDLE_TITLES[props.cameraMode] || '掃 QR Code 或證件開始' : '等待掃描'))
 // a card scanned before the QR code finds its order only when readsIdCards;
 // otherwise an ID card or NHI card is checked after it
-const idleText = computed(() => props.idleHint || (readsIdCards.value
-  ? '學生證、身分證、健保卡都可以掃；先掃哪一個都可以，相機會一直開著，等你掃下一樣'
-  : 'QR Code 和學生證先掃哪一個都可以；身分證、健保卡請在掃完 QR Code 後再放進框內'))
+const idleText = computed(() => {
+  if (props.idleHint) return props.idleHint
+  const { qr, student, idCard } = cameraReads.value
+  const findsById = idCard && readsIdCards.value
+  if (qr && student && idCard) {
+    return findsById
+      ? '學生證、身分證、健保卡都可以掃；先掃哪一個都可以，相機會一直開著，等你掃下一樣'
+      : 'QR Code 和學生證先掃哪一個都可以；身分證、健保卡請在掃完 QR Code 後再放進框內'
+  }
+  if (qr && student) return '相機讀 QR Code 和學生證，不讀身分證、健保卡；先掃哪一個都可以，相機會一直開著，等你掃下一樣'
+  if (qr && idCard) {
+    return findsById
+      ? '相機讀 QR Code、身分證和健保卡，不讀學生證；先掃哪一個都可以，相機會一直開著，等你掃下一樣'
+      : '相機讀 QR Code、身分證和健保卡，不讀學生證；請先掃 QR Code，再把證件放進框內核對'
+  }
+  if (qr) return '相機只讀 QR Code；學生證、身分證、健保卡請在上方切換掃描方式，或在下方輸入學號'
+  if (student) return '相機只讀學生證；學號會找到訂單，相機會一直開著，等你掃下一位'
+  return findsById
+    ? '相機只讀身分證和健保卡；上面的姓名和生日會找到訂單，相機會一直開著，等你掃下一位'
+    : '相機只讀身分證和健保卡；請先在下方查詢訂單，再把證件放進框內核對'
+})
 
 let loadSequence = 0
 // the order load in progress: a card or a search waits for it, so neither
@@ -439,6 +473,26 @@ function isNew(key) {
   const last = seen.get(key) || 0
   seen.set(key, now)
   return now - last > REPEAT_GAP_MS
+}
+
+// 一人一帳號: the orders other accounts placed under this order's name and
+// birthday, marked at checkout (functions/lib/orders.js)
+function samePersonIds(order) {
+  return Array.isArray(order?.samePersonOrderIds) ? order.samePersonOrderIds.filter((id) => typeof id === 'string' && id) : []
+}
+
+// Reads them, for the warning on the panel; a cancelled one has left
+// `orders` and is not shown. Unread (a slow connection), they are shown by
+// order number only
+async function loadSamePerson(entry, sequence) {
+  const ids = samePersonIds(entry.order)
+  if (!ids.length) return
+  const orders = await Promise.all(ids.map((id) =>
+    withTimeout(fetchOrder(id), LOAD_TIMEOUT_MS[0])
+      .then((order) => (order ? { ...order, loaded: true } : null))
+      .catch(() => ({ id }))))
+  if (sequence !== loadSequence || current.value?.order.id !== entry.order.id) return
+  current.value.samePerson = orders.filter(Boolean)
 }
 
 function itemsOf(order) {
@@ -836,8 +890,11 @@ async function loadOrder(orderId, scans, known) {
       scans: { ...blank(), ...scanned, ...(carried ? { studentId: carried, cardCarried: true } : {}) },
       exceptions: { qr: null, id: null, idcard: idCard ? { checked: true, read: idCard } : null },
       serials: {},
-      duplicates: []
+      duplicates: [],
+      // 一人一帳號: null while the other accounts' orders are read
+      samePerson: samePersonIds(order).length ? null : []
     }
+    loadSamePerson(current.value, sequence)
     notice.value = null
     const qrBad = scans.code && scans.code !== order.ticketCode
     // an order page opening by itself makes no sound
@@ -1056,6 +1113,8 @@ watch(
     const entry = current.value
     if (!entry || !checks.value?.auto || busy.value || prompt.value || serialEditing.value || panel.value?.dialogOpen?.()) return ''
     if (entry.order.id === autoSkip.value) return ''
+    // 一人一帳號: staff read the other accounts' orders and press the button
+    if (entry.samePerson === null || entry.samePerson?.length) return ''
     return `${entry.order.id}:${entry.scans.code}:${entry.scans.studentId}`
   },
   (key) => {

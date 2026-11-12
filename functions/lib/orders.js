@@ -13,7 +13,6 @@ import {
   allocateStock,
   checkSaleOpen,
   checkExcludedTypes,
-  checkPersonAccounts,
   checkTicketType,
   getBuyerType,
   isAdminOnlyType,
@@ -28,7 +27,8 @@ import {
   isValidRequestId,
   planShardCaps,
   planShards,
-  sanitizeOrderInput
+  sanitizeOrderInput,
+  sharesPersonWithOtherAccount
 } from './orderValidation.js'
 import { CREATE_ORDER_MIN_INSTANCES, ORDER_LIMIT_PER_ACCOUNT, STOCK_GATE } from './params.js'
 import { CHECKOUT_ACTION, TURNSTILE_SECRET, checkTurnstile } from './turnstile.js'
@@ -37,6 +37,8 @@ import { STOCK_GATE_SECRETS, admitToStock, giveBackToStock, resetStockGate, seed
 import { gateOutcome, withCheckoutLog } from './checkoutLog.js'
 
 const ORDER_ID_ATTEMPTS = 3
+// other accounts' orders one order lists under its name and birthday (一人一帳號)
+const SAME_PERSON_LIMIT = 20
 // Tries at the stock before giving up, each after a fresh look at the shards:
 // when the locked shards filled up meanwhile or another checkout won the lock
 const STOCK_ATTEMPTS = 8
@@ -63,7 +65,7 @@ const DEFINITE_ORDER_ERRORS = new Set(['invalid-argument', 'failed-precondition'
 //   buyerPurchases/{sha256(email)}  { quantities: { [ticketTypeId]: n } }, per account email
 //   personPurchases/{sha256(姓名|生日)}  { accounts: { [buyerKey]: { [ticketTypeId]: n } } } —
 //                                   which accounts hold tickets under one name and
-//                                   birthday (一人一帳號, checkPersonAccounts)
+//                                   birthday (一人一帳號, sharesPersonWithOtherAccount)
 //   orderRequests/{requestId}       { userId, orderId } or owned rejection — checkout recovery
 //   rateLimits/{uid}_{slot}         { count }  — only when ORDER_LIMIT_PER_ACCOUNT > 0
 //   turnstilePasses/{requestId}     { uid } — only when ENFORCE_TURNSTILE is on
@@ -535,6 +537,7 @@ export const createOrder = onCall(
             const bought = buyerSnap.data()?.quantities || {}
             // the accounts holding tickets under this name and birthday
             const accounts = personSnap.data()?.accounts || {}
+            let sharedPerson = false
             const items = ticketTypeIds.map((id) => {
               const ticketType = ticketTypeOf(ticketTypes, id)
               const quantity = quantities.get(id)
@@ -548,9 +551,9 @@ export const createOrder = onCall(
                 roleRank,
                 alreadyBought: Number(bought[id] || 0)
               })
-              // 一人一帳號: not when another account bought it, or a type it
-              // excludes, under the same name and birthday
-              checkPersonAccounts(ticketType, { accounts, buyerKey, ticketTypes })
+              // 一人一帳號: another account bought it, or a type it excludes,
+              // under the same name and birthday. Not refused; marked below
+              if (sharesPersonWithOtherAccount(ticketType, { accounts, buyerKey })) sharedPerson = true
               // 排斥票種: not for buyers who have (or are buying) a type it excludes
               checkExcludedTypes(ticketType, { ticketTypes, bought, quantities })
 
@@ -565,6 +568,16 @@ export const createOrder = onCall(
                 ...(getStudentOnlyUntil(ticketType) ? { checkId: true } : {})
               }
             })
+
+            // 一人一帳號: the orders other accounts placed under this name and
+            // birthday (cancelled ones have left `orders`). Read before any
+            // write; personRef, written below, keeps two such checkouts at
+            // once from missing each other
+            const samePersonRefs = sharedPerson
+              ? (await tx.get(db.collection('orders').where('personKey', '==', personKey).limit(SAME_PERSON_LIMIT))).docs
+                .filter((doc) => getBuyerKey(doc.data().customerEmail) !== buyerKey)
+                .map((doc) => doc.ref)
+              : []
 
             // Stock, the buyer allowance and the person's account commit
             // together with the new order.
@@ -619,6 +632,9 @@ export const createOrder = onCall(
               finalTotal,
               userId: account.uid, // the buyer's key to read the order (firestore.rules)
               personKey, // personPurchases' document, given back by releaseOrderStock
+              // 一人一帳號: other accounts' orders under this name and birthday,
+              // shown to door staff (src/components/PickupStation.vue)
+              ...(samePersonRefs.length ? { samePersonOrderIds: samePersonRefs.map((ref) => ref.id) } : {}),
               ticketCode: randomBytes(9).toString('base64url'),
               stockCounted: true, // releaseOrderStock only refunds orders that were counted
               stockShards, // { [ticketTypeId]: { [shard]: n } }, refunded by releaseOrderStock
@@ -627,6 +643,9 @@ export const createOrder = onCall(
               emailStatus: 'pending',
               createdAt: FieldValue.serverTimestamp()
             })
+
+            // and each of them lists this one
+            samePersonRefs.forEach((ref) => tx.update(ref, { samePersonOrderIds: FieldValue.arrayUnion(orderRef.id) }))
 
             if (requestRef) {
               tx.set(requestRef, { userId: account.uid, orderId: orderRef.id, createdAt: FieldValue.serverTimestamp() })

@@ -140,6 +140,9 @@ const props = defineProps({
   paired: { type: Boolean, default: false },
   card: { type: Boolean, default: true },
   qr: { type: Boolean, default: false },
+  // with `card`, whether 學號 are read off student cards; off, only ID
+  // cards and NHI cards are (`idCard`, `idCards`)
+  studentCards: { type: Boolean, default: true },
   // look up the orders of a card's 學號 (`open`); off, the 學號 is handed
   // over as read (`read`), for the order page to compare
   lookup: { type: Boolean, default: true },
@@ -211,6 +214,11 @@ const currentCamera = ref('')
 const lookupEnabled = computed(() => props.lookup)
 // 證件: a student card, an ID card or an NHI card, where the desk reads all three
 function idleHint() {
+  if (props.card && !props.studentCards) {
+    if (props.idCard || props.idCards) return props.qr ? '把 QR Code、身分證或健保卡放進框內' : '把身分證或健保卡放進框內'
+    // no order to check a card against yet, and none found by one
+    return props.qr ? '把票券 QR Code 放進框內' : '請先查詢訂單，再把身分證或健保卡放進框內'
+  }
   if (props.idCard && props.card) return props.scanned === 'qr' || !props.qr ? '把身分證或健保卡放進框內' : '把 QR Code、身分證或健保卡放進框內'
   if (props.scanned === 'card' && props.qr) return '學生證掃描成功，請掃描 QR Code'
   if (props.scanned === 'qr' && props.card) return 'QR Code 掃描成功，請掃描學生證'
@@ -413,7 +421,7 @@ async function loop(run) {
         // shown waits for an ID card and no student card): `idWork` is that
         // read, started the moment the card is flattened
         const wantsIdCard = !!props.idCard
-        const readsStudentCard = !wantsIdCard || !!props.expect
+        const readsStudentCard = props.studentCards && (!wantsIdCard || !!props.expect)
         let idWork = null
         const read = await reader.recognize(frame, {
           quick: true,
@@ -440,7 +448,7 @@ async function loop(run) {
         cardSeen.value = read.cardFound && read.numberSeen
         // while an ID card is wanted, only the student card the order waits
         // for counts: an ID card's own number can look like a 學號
-        if (read.id && (!wantsIdCard || expectedRead(read))) {
+        if (readsStudentCard && read.id && (!wantsIdCard || expectedRead(read))) {
           const expected = expectedRead(read)
           // a card still in view after it was handed over (or sent) is not
           // read again: before, each pair of frames handed it once more and
@@ -465,7 +473,8 @@ async function loop(run) {
         }
         hint.value = wantsIdCard && read.cardFound
           ? '核對證件中…讀不到就目視核對'
-          : cardSeen.value ? (props.anyCard || props.idCards ? '找到證件，讀取中…' : '找到學生證，讀取學號中…') : idleHint()
+          : cardSeen.value ? (props.anyCard || props.idCards ? '找到證件，讀取中…' : '找到學生證，讀取學號中…')
+            : !props.studentCards && read.cardFound ? '找到證件，讀取中…' : idleHint()
       }
       await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MS))
     }
@@ -654,7 +663,7 @@ async function editId() {
 }
 
 // one of the two scanned (or a new order): say what is wanted next
-const IDLE_HINTS = ['把 QR Code 或學生證放進框內', '把學生證放進框內', '把 QR Code 或證件放進框內', '把證件放進框內', '把票券 QR Code 放進框內', '學生證掃描成功，請掃描 QR Code', 'QR Code 掃描成功，請掃描學生證', '把身分證或健保卡放進框內', '把 QR Code、身分證或健保卡放進框內']
+const IDLE_HINTS = ['把 QR Code 或學生證放進框內', '把學生證放進框內', '把 QR Code 或證件放進框內', '把證件放進框內', '把票券 QR Code 放進框內', '學生證掃描成功，請掃描 QR Code', 'QR Code 掃描成功，請掃描學生證', '把身分證或健保卡放進框內', '把 QR Code、身分證或健保卡放進框內', '請先查詢訂單，再把身分證或健保卡放進框內']
 watch(() => [props.scanned, props.idCards], () => {
   if (phase.value === 'scanning' && IDLE_HINTS.includes(hint.value)) hint.value = idleHint()
 })
@@ -673,7 +682,7 @@ watch(idKey, () => {
 })
 
 // what to read changed (the page got one of the two): read the rest
-watch(() => [props.card, props.qr], () => {
+watch(() => [props.card, props.qr, props.studentCards], () => {
   if (phase.value === 'scanning') startCamera()
 })
 

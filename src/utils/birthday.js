@@ -1,6 +1,6 @@
 // 生日 at checkout, 民國年/月/日 (095/08/17). createOrder checks it again and,
 // with the buyer's name, tells one person's accounts apart (一人一帳號:
-// functions/lib/orderValidation.js cleanBirthday, nameKeyOf, checkPersonAccounts).
+// functions/lib/orderValidation.js cleanBirthday, nameKeyOf, sharesPersonWithOtherAccount).
 
 // "YYYYMMDD" today in Taiwan
 function taiwanDateKey(now) {

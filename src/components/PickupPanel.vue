@@ -15,6 +15,24 @@
       </button>
     </header>
 
+    <!-- 一人一帳號: this name and birthday also bought with other accounts -->
+    <div v-if="samePerson.length" class="banner warn same-person" role="alert">
+      <p class="same-person-title">
+        <ShieldAlert :size="18" aria-hidden="true" />
+        <span>此姓名與生日也用其他帳號購票</span>
+      </p>
+      <ul class="same-person-list">
+        <li v-for="item in samePerson" :key="item.id">
+          <template v-if="item.loaded">
+            <span>{{ [item.customerEmail, itemsOf(item)].filter(Boolean).join('・') }}</span>
+            <span class="same-person-state">{{ item.delivered ? '已領票' : '未領票' }}{{ item.paid || item.complimentary ? '' : '・未付款' }}</span>
+          </template>
+          <span class="mono">{{ item.id }}</span>
+        </li>
+      </ul>
+      <p class="same-person-hint">請核對證件，確認是不是同一人用多個帳號購票</p>
+    </div>
+
     <p v-if="order.delivered" class="banner bad" role="alert">
       <TriangleAlert :size="18" aria-hidden="true" />
       <span>已領票{{ deliveredBy }}，不能再領</span>
@@ -215,7 +233,11 @@ const props = defineProps({
   serialEditable: { type: Boolean, default: true },
   serialBusy: { type: Boolean, default: false },
   serialError: { type: String, default: '' },
-  serialWarning: { type: String, default: '' }
+  serialWarning: { type: String, default: '' },
+  // 一人一帳號: other accounts' orders under this order's name and birthday
+  // (samePersonOrderIds), each { id } or, once read, the order with
+  // `loaded: true`; [] shows nothing
+  samePerson: { type: Array, default: () => [] }
 })
 // collect | clear | exception({ key: 'qr' | 'id' | 'idcard', value }) |
 // undo(key) | force(reason) | stop-auto (back to the button) |
@@ -239,7 +261,8 @@ const studentIdText = computed(() => {
   if (!student) return ''
   return `${student.school === HOME_SCHOOL ? '' : `${student.school} `}學號 ${student.studentId}`
 })
-const itemsText = computed(() => (props.order.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、'))
+const itemsOf = (order) => (order.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、')
+const itemsText = computed(() => itemsOf(props.order))
 const skipped = computed(() => unfinishedRows(props.checks))
 // an unpaid order is paid in the same step (checks.autoPay: admins)
 const canForce = computed(() => props.isAdmin && !props.order.delivered && skipped.value.length > 0)
@@ -385,6 +408,56 @@ defineExpose({
   border: 1px solid var(--bad);
   background: rgba(224, 127, 127, .1);
   color: var(--bad);
+}
+
+.banner.warn {
+  border: 1px solid var(--warn);
+  background: rgba(226, 195, 91, .1);
+  color: var(--warn);
+}
+
+.same-person {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.same-person p {
+  margin: 0;
+}
+
+.same-person-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.same-person-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.same-person-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  overflow-wrap: anywhere;
+}
+
+.same-person-state {
+  color: var(--warn);
+}
+
+.same-person-hint {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .rows {

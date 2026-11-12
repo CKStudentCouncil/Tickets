@@ -146,7 +146,7 @@ export function sanitizeOrderInput(payload, accountEmail) {
     customerEmail: cleanString(accountEmail, 254).toLowerCase(),
     customerPhone: cleanString(payload.customerPhone, 30),
     // 民國 yyy/mm/dd; with the name it tells one person's accounts apart
-    // (checkPersonAccounts), and door staff compare both with an ID
+    // (sharesPersonWithOtherAccount), and door staff compare both with an ID
     customerBirthday: cleanBirthday(payload.customerBirthday),
     school: cleanString(payload.school, 30),
     class: cleanString(payload.class, 20),
@@ -275,31 +275,22 @@ export function checkExcludedTypes(ticketType, { ticketTypes, bought, quantities
   )
 }
 
-// 一人一帳號: the same 姓名 and 生日 buys a type with one account only, so a
-// second account does not get around 每人限購. Throws when another account
-// holds tickets of `ticketType` under this name and birthday (types without
-// a per-person limit have nothing to get around), or of a type it excludes
-// (排斥票種). `accounts`: personPurchases' { [buyerKey]: { [ticketTypeId]: n } },
-// which cancelled orders give back; `buyerKey`: this account's.
-export function checkPersonAccounts(ticketType, { accounts, buyerKey, ticketTypes }) {
+// 一人一帳號: the same 姓名 and 生日 should buy a type with one account only,
+// so a second account does not get around 每人限購. The checkout is not
+// refused for it (two people may share a name and birthday, and a typo is
+// not worth a lost sale); the orders are marked instead, and door staff see
+// the other accounts' orders when one is scanned (samePersonOrderIds).
+// Whether another account holds tickets of `ticketType` under this name and
+// birthday (types without a per-person limit have nothing to get around), or
+// of a type it excludes (排斥票種). `accounts`: personPurchases'
+// { [buyerKey]: { [ticketTypeId]: n } }, which cancelled orders give back;
+// `buyerKey`: this account's.
+export function sharesPersonWithOtherAccount(ticketType, { accounts, buyerKey }) {
   const heldElsewhere = (id) =>
     Object.entries(accounts || {}).some(([key, bought]) => key !== buyerKey && (Number(bought?.[id]) || 0) > 0)
 
-  if (getPurchaseLimit(ticketType) !== null && heldElsewhere(String(ticketType.id))) {
-    throw new HttpsError(
-      'failed-precondition',
-      `此姓名與生日已用其他帳號購買${ticketType.name}；每人限用一個帳號購買，請改用原購票帳號`
-    )
-  }
-
-  const held = getExcludedTypeIds(ticketType).filter(heldElsewhere)
-  if (held.length === 0) return
-
-  const names = held.map((id) => String(ticketTypes.get(id)?.name || '')).filter(Boolean)
-  throw new HttpsError(
-    'failed-precondition',
-    `此姓名與生日已用其他帳號購買${names.length > 0 ? names.join('、') : '其他票種'}，不得購買${ticketType.name}`
-  )
+  if (getPurchaseLimit(ticketType) !== null && heldElsewhere(String(ticketType.id))) return true
+  return getExcludedTypeIds(ticketType).some(heldElsewhere)
 }
 
 // Each ticket type's sales are counted in SHARD_COUNT documents

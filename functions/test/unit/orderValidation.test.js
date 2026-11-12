@@ -20,12 +20,12 @@ import {
   accountSchoolOf,
   getBuyerType,
   checkExcludedTypes,
-  checkPersonAccounts,
   cleanBirthday,
   getPersonKey,
   nameKeyOf,
   getExcludedTypeIds,
-  MAX_TICKETS_PER_ORDER
+  MAX_TICKETS_PER_ORDER,
+  sharesPersonWithOtherAccount
 } from '../../lib/orderValidation.js'
 import { parseTaipeiDateTime, getTaiwanDateKey } from '../../lib/time.js'
 
@@ -397,8 +397,8 @@ describe('一人一帳號 (姓名與生日)', () => {
     ['friend', { id: 'friend', name: '友校二售票', purchaseLimitPerPerson: 2 }],
     ['free', { id: 'free', name: '加購票', unlimited: true }]
   ])
-  const check = (id, accounts, buyerKey = 'mine') =>
-    checkPersonAccounts(types.get(id), { accounts, buyerKey, ticketTypes: types })
+  const shares = (id, accounts, buyerKey = 'mine') =>
+    sharesPersonWithOtherAccount(types.get(id), { accounts, buyerKey })
 
   test('cleanBirthday: 民國 yyy/mm/dd, a real date, not after today in Taiwan', () => {
     assert.equal(cleanBirthday('095/08/17', NOW), '095/08/17')
@@ -424,31 +424,27 @@ describe('一人一帳號 (姓名與生日)', () => {
     assert.equal(nameKeyOf('Ｊｏｈｎ'), 'john')
   })
 
-  test('tickets of the type under another account stop this one', () => {
-    assert.throws(() => check('general', { other: { general: 1 } }), (error) => {
-      assert.equal(error.code, 'failed-precondition')
-      assert.equal(error.message, '此姓名與生日已用其他帳號購買一般二售票；每人限用一個帳號購買，請改用原購票帳號')
-      return true
-    })
+  test('tickets of the type under another account mark this one (not refused)', () => {
+    assert.equal(shares('general', { other: { general: 1 } }), true)
   })
 
-  test('the same account buys on (its own limit is checkTicketType’s), and nobody is stopped by nothing', () => {
-    assert.doesNotThrow(() => check('general', { mine: { general: 1 } }))
-    assert.doesNotThrow(() => check('general', {}))
-    assert.doesNotThrow(() => check('general', undefined))
+  test('the same account buys on (its own limit is checkTicketType’s), and nobody shares with nothing', () => {
+    assert.equal(shares('general', { mine: { general: 1 } }), false)
+    assert.equal(shares('general', {}), false)
+    assert.equal(shares('general', undefined), false)
   })
 
   test('a cancelled order (back to 0) frees the name and birthday for another account', () => {
-    assert.doesNotThrow(() => check('general', { other: { general: 0 } }))
+    assert.equal(shares('general', { other: { general: 0 } }), false)
   })
 
-  test('another type under another account does not stop this one, unless it is excluded', () => {
-    assert.doesNotThrow(() => check('friend', { other: { general: 2 } }))
-    assert.throws(() => check('general', { other: { friend: 1 } }), /此姓名與生日已用其他帳號購買友校二售票，不得購買一般二售票/)
+  test('another type under another account does not count, unless it is excluded', () => {
+    assert.equal(shares('friend', { other: { general: 2 } }), false)
+    assert.equal(shares('general', { other: { friend: 1 } }), true)
   })
 
   test('a type without a per-person limit has nothing to get around', () => {
-    assert.doesNotThrow(() => check('free', { other: { free: 5 } }))
+    assert.equal(shares('free', { other: { free: 5 } }), false)
   })
 })
 

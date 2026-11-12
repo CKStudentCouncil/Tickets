@@ -29,14 +29,14 @@
           <template v-else>電腦待命中：掃下一位的 QR Code 或學生證</template>
         </p>
 
-        <ModeSwitch v-model="mode" />
+        <ModeSwitch :model-value="phoneMode" :modes="PHONE_SCAN_MODES" @update:model-value="mode = $event" />
 
         <StudentCardScanner
           v-if="!firstGuide"
           :device-id="savedCamera()"
           paired
-          :card="mode !== 'qr'"
-          :qr="mode !== 'card'"
+          :card="phoneMode !== 'qr'"
+          :qr="phoneMode !== 'student'"
           :prefer-order-id="need?.orderId || ''"
           :scanned="need?.done || ''"
           compact
@@ -66,7 +66,7 @@
 
       <!-- ---------- the check-in station on this device ---------- -->
       <template v-else>
-        <ModeSwitch v-model="mode" />
+        <ModeSwitch v-model="mode" :modes="MODES" />
         <p v-if="notice" class="scan-notice" :class="noticeTone" role="status" aria-live="polite">{{ notice }}</p>
         <PickupStation
           ref="station"
@@ -113,6 +113,7 @@ import GuideDialog from 'src/components/GuideDialog.vue'
 import PickupStation from 'src/components/PickupStation.vue'
 import StudentCardScanner from 'src/components/StudentCardScanner.vue'
 import { SITE_URL } from 'src/config/app'
+import { PHONE_SCAN_MODES, SCAN_MODES, phoneScanMode } from 'src/data/scanModes'
 import { isScanLinkClosed, useScanRemote } from 'src/composables/useScanRemote'
 import { lookupOrders } from 'src/services/orderService'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
@@ -134,6 +135,7 @@ const GUIDE_STEPS = [
       '要查驗身分證或健保卡的票種（例如一般二售票）：把證件正面放進相機框內，和 QR Code 先掃哪個都可以。先掃證件會用上面的姓名和生日找到訂單；讀到與訂單相符就會打勾。讀不到就目視核對姓名、生日，按「已核對證件」。照片是不是本人一律要自己看',
       '相機一直開著：掃完一樣，清單那一列會打勾，然後繼續等下一樣。',
       '同一位有好幾筆訂單：學生證掃一次就好，接著每一筆掃 QR Code；換下一位或超過一分鐘沒掃才要再掃學生證',
+      '手機太卡時，在最上面改掃描方式：例如這一隊都是建中學生就選「QR Code＋學生證」，相機就不讀身分證、健保卡',
       '第一次使用時瀏覽器會問能不能用相機，請按「允許」。'
     ]
   },
@@ -195,26 +197,31 @@ const PHONE_GUIDE = [
 const REPEAT_GAP_MS = 2000
 // how long a send may take before the phone says the computer may not have it
 const SLOW_SEND_MS = 5000
-// What the camera reads: both, or one kind. 只掃 QR Code skips the card
-// readers (student cards, ID cards and NHI cards) altogether, which slow
-// phones need
-const MODE_LABELS = { auto: '自動辨識', qr: '只掃 QR Code', card: '只掃證件' }
-const MODES = Object.keys(MODE_LABELS)
-const MODE_KEY = 'cksc.scanMode3'
+// What the camera reads (src/data/scanModes.js): all of them, two, or one
+const MODES = Object.keys(SCAN_MODES)
+const MODE_KEY = 'cksc.scanMode4'
 const ModeSwitch = defineComponent({
-  props: { modelValue: { type: String, default: 'auto' } },
+  props: {
+    modelValue: { type: String, default: 'auto' },
+    modes: { type: Array, default: () => MODES }
+  },
   emits: ['update:modelValue'],
   setup(props, { emit }) {
-    return () => h('div', { class: 'mode-switch', role: 'radiogroup', 'aria-label': '掃描方式' },
-      Object.entries(MODE_LABELS).map(([value, label]) => h('button', {
+    return () => h('div', { class: ['mode-switch', `modes-${props.modes.length}`], role: 'radiogroup', 'aria-label': '掃描方式' },
+      props.modes.map((value) => [value, SCAN_MODES[value].label]).map(([value, label]) => h('button', {
         type: 'button',
         role: 'radio',
         'aria-checked': String(props.modelValue === value),
         class: { active: props.modelValue === value },
         onClick: () => emit('update:modelValue', value)
-      }, label)))
+      }, breakable(label))))
   }
 })
+// a narrow button wraps a label after ＋ or ／, not in the middle of 學生證
+function breakable(label) {
+  return label.split(/(?<=[＋／])/).flatMap((part, index) => (index ? [h('wbr'), part] : [part]))
+}
+
 function savedMode() {
   try {
     const saved = localStorage.getItem(MODE_KEY)
@@ -224,6 +231,9 @@ function savedMode() {
   }
 }
 const mode = ref(savedMode())
+// paired, the phone reads no ID cards or NHI cards: a mode with them shows
+// as the one without (QR Code＋身分證／健保卡 as 只掃 QR Code)
+const phoneMode = computed(() => phoneScanMode(mode.value))
 watch(mode, (next) => {
   try {
     localStorage.setItem(MODE_KEY, next)
@@ -630,28 +640,31 @@ onBeforeUnmount(() => {
   color: var(--lunar);
 }
 
+/* the cells are 1px apart over the border colour: a row of three, or (all
+   six modes) two rows, the combined modes on top */
 .mode-switch {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
   margin-bottom: 14px;
   border: 1px solid var(--line);
+  background: var(--line);
 }
 
 /* the buttons are made by ModeSwitch's render function */
 .mode-switch :deep(button) {
   min-height: 42px;
+  padding: 6px 8px;
   border: 0;
-  background: transparent;
+  background: var(--void);
   color: var(--lunar);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.35;
   letter-spacing: .04em;
+  word-break: keep-all;
   cursor: pointer;
-}
-
-.mode-switch :deep(button + button) {
-  border-left: 1px solid var(--line);
 }
 
 .mode-switch :deep(button.active) {
@@ -801,6 +814,11 @@ onBeforeUnmount(() => {
 
 /* a phone: room for the camera and the order under it */
 @media (max-width: 600px) {
+  .mode-switch :deep(button) {
+    padding: 6px 4px;
+    letter-spacing: 0;
+  }
+
   .scan-page {
     padding-top: 76px;
   }
