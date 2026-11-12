@@ -125,56 +125,120 @@ export function tilePixels(token, { strength = 3, scale = 1 } = {}) {
 
 // --- on the page ---
 
-// Lays the pattern over the whole page and puts it back if it is taken off
-// or restyled. Gives back a function that takes it off for good.
+// Lays the pattern over the whole page and keeps it there. Gives back a
+// function that takes it off for good.
 //
 // The layer covers the whole document, not the screen, so it scrolls with
 // the page: a pattern that stays put while the text slides under it is easy
 // to see. Anything fixed to the screen (a header) has it slide past instead.
 // Content scrolling inside its own box (a dialog, a drawer) does the same.
-export function mountWatermark(token, { strength = 3, zIndex = 2147483647 } = {}) {
+//
+// Every style is inline and !important, so no stylesheet can hide it. When
+// it is taken off the page or hidden anyway (developer tools, a script), it
+// is put back and onTamper(kind) is called once:
+//   'removed'   the layer was taken out of the page
+//   'hidden'    its own style was changed to hide it
+//   'restyled'  its style keeps being changed (something fights it; often a
+//               browser extension that restyles pages)
+export const TAMPER_KINDS = ['removed', 'hidden', 'restyled']
+const CHECK_EVERY_MS = 2000
+const RESTYLES_ALLOWED = 20 // within RESTYLE_WINDOW_MS, before it counts as 'restyled'
+const RESTYLE_WINDOW_MS = 10000
+
+export function mountWatermark(token, { strength = 3, zIndex = 2147483647, onTamper = null } = {}) {
   const tile = tilePixels(token, { strength })
   const canvas = document.createElement('canvas')
   canvas.width = tile.width
   canvas.height = tile.height
   canvas.getContext('2d').putImageData(new ImageData(tile.data, tile.width, tile.height), 0, 0)
-  const base = [
+  const declarations = [
     'position:absolute',
     'top:0',
     'left:0',
     'margin:0',
+    'padding:0',
+    'border:0',
     'pointer-events:none',
     `z-index:${zIndex}`,
     `background-image:url(${canvas.toDataURL('image/png')})`,
     'background-repeat:repeat',
+    'background-position:0 0',
     `background-size:${TILE_PX}px ${TILE_PX}px`,
     'image-rendering:pixelated',
     'opacity:1',
     'display:block',
-    'visibility:visible'
-  ].join(';')
+    'visibility:visible',
+    'filter:none',
+    'transform:none',
+    'clip-path:none',
+    'mask:none',
+    'mix-blend-mode:normal'
+  ]
+  const style = (extra = []) => [...declarations, ...extra].map((d) => `${d} !important`).join(';')
 
   const layer = document.createElement('div')
   layer.setAttribute('aria-hidden', 'true')
   let stopped = false
+  let expected = ''
+  let reported = false
+  let restyles = []
   const tracked = new WeakSet()
+
+  const tamper = (kind) => {
+    if (stopped || reported || !onTamper) return
+    reported = true
+    onTamper(kind)
+  }
 
   // sized to the page; measured without the layer, which would otherwise keep
   // the page as tall as it once was
   const place = () => {
     if (stopped) return
     mutations.disconnect()
-    layer.setAttribute('style', base)
+    layer.setAttribute('style', style())
     const root = document.documentElement
     const width = Math.max(root.scrollWidth, root.clientWidth)
     const height = Math.max(root.scrollHeight, root.clientHeight)
-    layer.setAttribute('style', `${base};width:${width}px;height:${height}px`)
+    expected = style([`width:${width}px`, `height:${height}px`])
+    layer.setAttribute('style', expected)
+    for (const name of layer.getAttributeNames()) if (name !== 'style' && name !== 'aria-hidden') layer.removeAttribute(name)
     if (layer.parentNode !== document.body || document.body.lastElementChild !== layer) document.body.appendChild(layer)
     mutations.observe(document.body, { childList: true })
     mutations.observe(layer, { attributes: true })
   }
+
+  const hidden = () => {
+    const css = getComputedStyle(layer)
+    return (
+      css.display === 'none' ||
+      css.visibility !== 'visible' ||
+      Number(css.opacity) < 0.99 ||
+      css.backgroundImage === 'none' ||
+      css.position !== 'absolute' ||
+      (css.filter && css.filter !== 'none') ||
+      (css.transform && css.transform !== 'none')
+    )
+  }
+
+  // what happened to the layer, before it is put back
+  const inspect = (records = []) => {
+    if (stopped) return
+    if (!layer.isConnected || layer.parentNode !== document.body || records.some((r) => [...r.removedNodes].includes(layer))) {
+      tamper('removed')
+    } else if (hidden()) {
+      tamper('hidden')
+    } else if (records.some((r) => r.type === 'attributes')) {
+      const now = Date.now()
+      restyles = [...restyles.filter((t) => now - t < RESTYLE_WINDOW_MS), now]
+      if (restyles.length > RESTYLES_ALLOWED) tamper('restyled')
+    }
+  }
+
   // the page grows or shrinks with what is inside body
-  const resizes = new ResizeObserver(place)
+  const resizes = new ResizeObserver(() => {
+    if (!layer.isConnected || layer.parentNode !== document.body) inspect() // e.g. a new body
+    place()
+  })
   const track = () => {
     for (const el of [document.body, ...document.body.children]) {
       if (el === layer || tracked.has(el)) continue
@@ -183,14 +247,25 @@ export function mountWatermark(token, { strength = 3, zIndex = 2147483647 } = {}
     }
   }
   const mutations = new MutationObserver((records) => {
+    inspect(records)
     if (records.some((r) => r.type === 'childList')) track()
     place()
   })
+  // also catches what observers cannot see: a new body, observers stopped
+  const timer = setInterval(() => {
+    const changed = layer.getAttribute('style') !== expected
+    inspect(changed ? [{ type: 'attributes', removedNodes: [] }] : [])
+    if (changed || !layer.isConnected || document.body.lastElementChild !== layer) {
+      track()
+      place()
+    }
+  }, CHECK_EVERY_MS)
   window.addEventListener('resize', place)
   place()
   track()
   return () => {
     stopped = true
+    clearInterval(timer)
     mutations.disconnect()
     resizes.disconnect()
     window.removeEventListener('resize', place)

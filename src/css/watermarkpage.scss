@@ -1,0 +1,105 @@
+/* =========================================================
+   截圖追查 (/super_admin/watermark): 黃牛紀錄's look
+   (scalperpage.scss) with a drop zone for the screenshot
+   ========================================================= */
+
+.drop-zone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  background: rgba(255, 255, 255, 0.015);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.drop-zone:hover,
+.drop-zone.over,
+.drop-zone:focus-within {
+  border-color: var(--ember);
+  background: rgba(228, 164, 104, 0.05);
+}
+
+.file-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.drop-text {
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 13px;
+}
+
+.preview {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.watermark-page .lookup-box {
+  margin-top: 16px;
+}
+
+.result-code {
+  margin: 12px 0 0;
+  font-size: 14px;
+}
+
+.result-code .mono {
+  margin-left: 6px;
+  color: var(--ember);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
+
+.owner {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+}
+
+.owner div {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+}
+
+.owner dt {
+  color: rgba(242, 240, 233, 0.55);
+}
+
+.owner dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ua {
+  overflow-wrap: anywhere;
+}
+
+.hint-line {
+  margin: 10px 0 0;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12px;
+}
+
+.code-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 420px;
+  margin-top: 24px;
+}
+
+.code-form .field {
+  flex: 1;
+  min-width: 0;
+}

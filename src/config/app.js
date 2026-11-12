@@ -29,3 +29,11 @@ export const EVENT_VENUE = '建中明道樓後停車場'
 // Typed by a super admin to confirm 清除所有訂單 on /admin; purgeOrders
 // checks it too. Keep in sync with functions/lib/orderPurge.js
 export const PURGE_CONFIRM_PHRASE = 'DELETE ALL ORDERS'
+
+// 截圖浮水印: a faint pattern over every signed-in page that carries a code
+// naming the account (src/composables/useWatermark.js). Strength is how many
+// brightness levels (of 255) its light and dark cells differ by: 3 reads back
+// from phone screenshots sent through chat apps with 30% covered, and is
+// hard to see (scripts/watermark-poc/README.md). false = no watermark.
+export const WATERMARK_ENABLED = true
+export const WATERMARK_STRENGTH = 3

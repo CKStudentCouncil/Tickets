@@ -116,6 +116,13 @@ const routes = [
         path: 'comingsoon',
         name: 'comingsoon',
         component: () => import('pages/ComingSoonPage.vue')
+      },
+      {
+        // where a page goes when its 截圖浮水印 was taken off or hidden
+        // (src/composables/useWatermark.js)
+        path: 'watermark-error',
+        name: 'watermark-error',
+        component: () => import('pages/WatermarkErrorPage.vue')
       }
     ]
   },
@@ -284,6 +291,13 @@ const routes = [
         path: 'scalpers',
         name: 'super-admin-scalpers',
         component: () => import('pages/ScalperPage.vue')
+      },
+      {
+        // 截圖追查: read the 截圖浮水印 code from a leaked screenshot and
+        // see whose it was; also who took it off or hid it
+        path: 'watermark',
+        name: 'super-admin-watermark',
+        component: () => import('pages/WatermarkAdminPage.vue')
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and
