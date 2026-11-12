@@ -65,12 +65,13 @@
           :aria-pressed="activeTab === tab.id"
           @click="setActiveTab(tab.id)"
         >
-          {{ tab.label }}<span class="tab-count num">{{ statusCounts ? statusCounts[tab.id] : '…' }}</span>
+          {{ tab.label }}<span class="tab-count num" :title="tabCountTitle(tab.id)">{{ tabCountText(tab.id) }}</span>
         </button>
       </div>
 
-      <!-- stays in reach while scrolling, unless the 篩選 panel is open -->
-      <div class="order-toolbar" :class="{ unpinned: filtersOpen }">
+      <!-- stays in reach while scrolling, unless the 篩選 panel is open.
+           The search and the panel apply on 搜尋 or Enter (useAdminOrders) -->
+      <form class="order-toolbar" :class="{ unpinned: filtersOpen }" role="search" @submit.prevent="applySearch">
         <div class="toolbar-row">
           <div class="search-box">
             <Search class="search-icon" :size="17" :stroke-width="1.75" aria-hidden="true" />
@@ -89,6 +90,9 @@
               <X :size="16" :stroke-width="1.75" aria-hidden="true" />
             </button>
           </div>
+          <button type="submit" class="search-submit" :class="searchPending ? 'btn' : 'btn-outline'">
+            搜尋<span v-if="searchPending" class="sr-only">（有還沒套用的變更）</span>
+          </button>
           <button
             type="button"
             class="btn-outline filter-toggle"
@@ -101,15 +105,29 @@
             篩選<span v-if="activeFilterCount" class="filter-count num">{{ activeFilterCount }}</span>
           </button>
         </div>
-        <AdminOrderFilters
-          v-show="filtersOpen"
-          id="order-filters"
-          :criteria="criteria"
-          :schools="schools"
-          :ticket-types="notifyTicketTypes"
-          :ticket-types-error="ticketTypesError"
-          @change="setCriteria"
-        />
+        <div v-show="filtersOpen" id="order-filters">
+          <AdminOrderFilters
+            :criteria="draft"
+            :schools="schools"
+            :ticket-types="notifyTicketTypes"
+            :ticket-types-error="ticketTypesError"
+            @change="setDraft"
+          />
+          <AdminOrderScript
+            v-if="canScript"
+            v-model="scriptDraft"
+            v-model:enabled="scriptEnabled"
+            :applied="scripting"
+            :state="script.state"
+            @run="applySearch"
+            @stop="script.stop"
+            @reset="resetScript"
+          />
+          <div class="filter-apply">
+            <button type="submit" class="search-submit" :class="searchPending ? 'btn' : 'btn-outline'">搜尋</button>
+            <span>{{ searchPending ? '有還沒套用的變更，按「搜尋」套用。' : '改了條件後按「搜尋」套用。' }}</span>
+          </div>
+        </div>
         <div v-if="chips.length || isSearching" class="chip-row">
           <button
             v-for="chip in chips"
@@ -123,7 +141,7 @@
           </button>
           <button type="button" class="chip-clear" @click="clearFilters">清除搜尋與篩選</button>
         </div>
-      </div>
+      </form>
     </template>
 
     <q-dialog v-model="showNotifyModal" :persistent="sendingNotify" aria-labelledby="notify-title">
@@ -389,6 +407,7 @@
           :key="order.id"
           :order="order"
           :query="searchQuery"
+          :note="scripting ? script.noteOf(order) : ''"
           :select-column="selectableOrders.length > 0"
           :selectable="canCancel && !cancelBlockOf(order)"
           :selected="selectedIds.has(order.id)"
@@ -641,10 +660,11 @@ import {
   recipientFilterError, recipientFilterPayload
 } from 'src/utils/notificationFilters'
 import { cancelBlockOf } from 'src/utils/cancellations'
-import { filterChips, removeChip } from 'src/utils/adminOrderFilters'
+import { filterChips } from 'src/utils/adminOrderFilters'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
 import AdminOrderRow from 'src/components/admin/AdminOrderRow.vue'
 import AdminOrderFilters from 'src/components/admin/AdminOrderFilters.vue'
+import AdminOrderScript from 'src/components/admin/AdminOrderScript.vue'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { STREET_SCHOOL } from 'src/data/schools'
 
@@ -659,6 +679,9 @@ const canManageOrders = computed(() => auth.isAdmin)
 const canPurge = computed(() => auth.isSuperAdmin)
 // 取消訂單與退款: super admins and developers (functions/lib/orderCancel.js)
 const canCancel = computed(() => auth.isSuperAdmin)
+// 程式搜尋: super admins and developers. It reads nothing they can't read
+// already (orders: admins, history: managers, firestore.rules)
+const canScript = computed(() => auth.isSuperAdmin)
 
 const STAGE_STATUS = { pending: '等待中', running: '進行中', done: '完成', failed: '失敗' }
 
@@ -718,15 +741,20 @@ const notifySchools = computed(() => schools.filter((school) => school !== STREE
 
 const {
   schools,
-  criteria, searchInput, searchQuery, isSearching, localMode, activeFilterCount,
+  criteria, draft, searchInput, searchText, searchQuery, searchPending, isSearching, localMode, activeFilterCount,
   statusTabs, activeTab, heading, statusCounts, deliveredOnly,
-  setActiveTab, setCriteria, clearFilters, clearSearch,
+  setActiveTab, setDraft, applySearch, removeFilter, clearFilters, clearSearch,
+  scriptDraft, scriptEnabled, scripting, script, resetScript,
   currentOrders, currentStats, loading, loadError, fromCache, poolProgress, matchCount,
   summary, summaryError, refreshSummary,
   pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,
   pendingPaymentIds, exporting, patchOrder, updatePaymentStatus, deleteOrder, dropOrder,
   exportToExcel, calculateDeliveryStats
-} = useAdminOrders({ showToast: toast.show })
+} = useAdminOrders({
+  showToast: toast.show,
+  canScript: () => canScript.value,
+  ticketTypes: () => notifyTicketTypes.value
+})
 
 /* ---------- search, filters and paging ---------- */
 
@@ -734,11 +762,18 @@ const searchEl = ref(null)
 // open when the page is opened with finer filters (a shared link)
 const filtersOpen = ref(activeFilterCount.value > 0)
 const ticketTypeNames = computed(() => Object.fromEntries(notifyTicketTypes.value.map((type) => [type.id, type.name])))
-const chips = computed(() => filterChips(criteria, ticketTypeNames.value))
+const chips = computed(() => [
+  ...filterChips(criteria, ticketTypeNames.value),
+  ...(scripting.value ? [{ key: 'script', label: '程式搜尋' }] : [])
+])
 
-function removeFilter(key) {
-  setCriteria(removeChip(criteria, key))
+// With 程式搜尋, a tab the code has not run on has no count yet (null)
+function tabCountText(id) {
+  if (!statusCounts.value) return '…'
+  return statusCounts.value[id] ?? '–'
 }
+
+const tabCountTitle = (id) => (statusCounts.value && statusCounts.value[id] === null ? '切到這個分頁，程式搜尋才會跑這些訂單' : undefined)
 
 const statText = (value) => (typeof value === 'number' ? value.toLocaleString() : '…')
 const moneyText = (value) => (typeof value === 'number' ? `NT$ ${value.toLocaleString()}` : '…')
@@ -750,6 +785,12 @@ const listStatus = computed(() => {
     return localMode.value ? `正在讀取訂單來搜尋與篩選…已讀 ${poolProgress.value} 筆` : `載入第 ${pageNumber.value} 頁中…`
   }
   if (fromCache.value) return '目前顯示快取資料，連線恢復後會更新'
+  if (scripting.value && script.state.running) {
+    return `程式搜尋中…已跑 ${script.state.done.toLocaleString()} / ${script.state.total.toLocaleString()} 筆，目前找到 ${(matchCount.value ?? 0).toLocaleString()} 筆`
+  }
+  if (scripting.value && (script.state.error || script.state.stopped)) {
+    return `程式搜尋已停止，目前找到 ${(matchCount.value ?? 0).toLocaleString()} 筆`
+  }
   if (matchCount.value !== null) return `找到 ${matchCount.value.toLocaleString()} 筆`
   return `每頁最多 50 筆，即時更新`
 })
@@ -819,8 +860,8 @@ watch(unfinishedPurge, (run) => { if (run) toolsOpen.value = true })
 // under other filters, or cancelled (the order page shows that too)
 const ORDER_ID = /^[A-Z]{1,4}\d{8}[A-Z0-9]{4,6}$/
 const exactOrderId = computed(() => {
-  const id = searchInput.value.trim().toUpperCase()
-  if (!ORDER_ID.test(id) || loading.value || matchCount.value === null) return ''
+  const id = searchText.value.toUpperCase()
+  if (!ORDER_ID.test(id) || scripting.value || loading.value || matchCount.value === null) return ''
   return currentOrders.value.some((order) => order.id === id) ? '' : id
 })
 const lookingUpOrder = ref(false)
@@ -1242,6 +1283,26 @@ async function resendEmail(order) {
   color: var(--ember);
 }
 
+.search-submit {
+  min-height: 46px;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+
+.filter-apply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 18px;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12.5px;
+}
+
+.filter-apply .search-submit {
+  min-height: 40px;
+}
+
 .filter-toggle {
   display: inline-flex;
   align-items: center;
@@ -1492,7 +1553,8 @@ async function resendEmail(order) {
     display: none;
   }
 
-  .filter-toggle {
+  .filter-toggle,
+  .toolbar-row .search-submit {
     padding: 0 12px;
   }
 

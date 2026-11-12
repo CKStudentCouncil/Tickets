@@ -147,7 +147,12 @@
     </header>
 
     <main class="page-container">
-      <router-view v-if="!auth.loading || route.meta.authOptional" :key="$route.fullPath" />
+      <!-- a new page for another query, except where the page keeps its own
+           state in the query (meta.keepOnQueryChange) -->
+      <router-view
+        v-if="!auth.loading || route.meta.authOptional"
+        :key="route.meta.keepOnQueryChange ? route.path : route.fullPath"
+      />
       <div v-else class="loading-screen" role="status">載入中…</div>
     </main>
 

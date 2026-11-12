@@ -151,6 +151,17 @@ export async function fetchAllOrders(filters = {}, { onProgress, signal } = {}) 
   }
 }
 
+// An order's audit records (orders/{id}/history, functions/lib/orderActions.js),
+// oldest first, straight from the server. Managers and above (firestore.rules).
+// `reads`: what Firestore bills, one for an empty result.
+export async function fetchOrderHistory(orderId) {
+  const snapshot = await getDocsFromServer(collection(db, 'orders', orderId, 'history'))
+  const events = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+  const time = (event) => parseDate(event.occurredAt)?.getTime() ?? 0
+  events.sort((a, b) => time(a) - time(b))
+  return { events, reads: Math.max(1, snapshot.docs.length) }
+}
+
 // The backup taken before 清除所有訂單: every order straight from the server,
 // in document id order, so orders without createdAt (left out of the pages
 // above) are in it too.
