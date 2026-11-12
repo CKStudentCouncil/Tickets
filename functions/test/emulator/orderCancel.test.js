@@ -211,17 +211,17 @@ describe('訂單取消通知', () => {
     const { id } = await buy('later@example.com')
     await callCancel({ orderIds: [id], reason: 'other', note: '重複下單', notify: false }, SUPER)
 
-    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-0001' }, as('admin')), { code: 'permission-denied' })
-    const first = await callResendNotice({ orderId: id, requestId: 'request-0001' }, SUPER)
+    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-id-0000001' }, as('admin')), { code: 'permission-denied' })
+    const first = await callResendNotice({ orderId: id, requestId: 'request-id-0000001' }, SUPER)
     assert.equal(first.status, 'queued')
     // a retry of the same send queues nothing more
-    await callResendNotice({ orderId: id, requestId: 'request-0001' }, SUPER)
+    await callResendNotice({ orderId: id, requestId: 'request-id-0000001' }, SUPER)
     assert.equal((await db.collection('mailQueue').where('cancelledOrderId', '==', id).get()).size, 1)
     let cancelled = await cancelledOf(id)
-    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-0001`)
+    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-id-0000001`)
     assert.equal(cancelled.cancelEmailStatus, 'queued')
     // another send while that one waits is refused
-    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-0002' }, SUPER), { code: 'failed-precondition' })
+    await assert.rejects(callResendNotice({ orderId: id, requestId: 'request-id-0000002' }, SUPER), { code: 'failed-precondition' })
 
     const { queue, sent } = worker()
     await queue.runWorker()
@@ -231,9 +231,9 @@ describe('訂單取消通知', () => {
     assert.equal((await cancelledOf(id)).cancelEmailStatus, 'accepted')
 
     // once sent, it can be sent again
-    await callResendNotice({ orderId: id, requestId: 'request-0003' }, SUPER)
+    await callResendNotice({ orderId: id, requestId: 'request-id-0000003' }, SUPER)
     cancelled = await cancelledOf(id)
-    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-0003`)
+    assert.equal(cancelled.cancelEmailJobId, `cancellation_${id}_request-id-0000003`)
     assert.equal(cancelled.cancelEmailStatus, 'queued')
   })
 })

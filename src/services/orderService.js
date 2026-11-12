@@ -328,7 +328,6 @@ export async function resendOrderEmail(orderId, requestId = createRequestId()) {
 
 // 寄信給購票人 (functions/lib/buyerMessages.js): one message to one order's
 // buyer. Retry with the same requestId; the mail is queued once.
-export const BUYER_MESSAGE_LIMITS = { subject: 200, message: 8000 }
 // `kind`: 'message', or 'invalid' for 無效訂單通知
 export async function sendBuyerMessage(orderId, { kind = 'message', subject = '', message }, requestId = createRequestId()) {
   const { data } = await buyerMessageCallable({ orderId, kind, subject, message, requestId })

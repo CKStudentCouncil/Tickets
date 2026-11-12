@@ -1,7 +1,7 @@
 import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
-import { db, HttpsError } from './common.js'
+import { ALREADY_EXISTS, db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
 import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
@@ -33,9 +33,6 @@ export const MAX_INVOICE_FILES = 5
 export const MAX_INVOICE_BYTES = 7 * 1024 * 1024
 export const REIMBURSEMENT_CATEGORIES = ['場地', '廠商', '場佈', '文書', '票務', '餐食', '其他']
 export const FOLDER_NAME = 'CK Party Night 報帳發票'
-
-// Firestore's gRPC code when create() finds the document already there
-const ALREADY_EXISTS = 6
 
 // photos and PDFs
 const INVOICE_TYPES = FILE_TYPES

@@ -79,7 +79,7 @@ The production functions only accept Turnstile tokens solved on `tickets.cksc.tw
 | Styling | `src/css/app.scss` for global styles; page styles in `src/css/` imported by the corresponding Vue files |
 | Site values and form options | `src/config/app.js`, `src/data/` |
 | Frontend utilities | `src/utils/`: Taiwan dates, QR codes, PDFs, analytics, redirects, text, and debounce |
-| Static frontend assets | `public/`, including the GitHub Pages fallback `404.html` |
+| Static frontend assets | `public/` (no `404.html`: Cloudflare Pages then serves `index.html` for every path) |
 | Backend entry point | `functions/index.js`, which re-exports functions implemented in `functions/lib/` |
 | Backend emails and images | `functions/templates/` and `functions/templates/assets/` |
 | Database access and indexes | `firestore.rules`, `firestore.indexes.json` |
@@ -222,7 +222,7 @@ Run the checks relevant to your change from the repository root:
 
 Rules, checkout emulator tests, and load scenarios use the `demo-cksc-ticket` project. The checkout tests wrap the backend functions and connect them to the Firestore emulator; they do not run the frontend or exercise real Google sign-in and SES. Run them through their scripts so the emulator environment is set correctly.
 
-The GitHub Pages workflow runs unit, rules, and checkout emulator tests before building and publishing. Load tests are available locally and are not part of that workflow.
+The Cloudflare Pages workflow runs unit, rules, and checkout emulator tests before building and publishing. Load tests are available locally and are not part of that workflow.
 
 For frontend changes, also check the affected screens in the browser: mobile layout, keyboard navigation, loading/error states, sign-in redirects, and the appropriate buyer/staff role. For checkout UI changes, verify the opening gate, ticket eligibility, order confirmation, and buyer order detail using development data. For QR/PDF changes, inspect the generated output as well as the screen.
 
@@ -244,7 +244,7 @@ docker compose run --rm app yarn build
 
 Both produce `dist/spa`. The Docker service is a development server; the production frontend is the static build.
 
-The checked-in workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) publishes that build to **GitHub Pages** when changes reach `main`, after tests pass. Vue Router uses history mode, and `public/404.html` provides the Pages fallback. If changing routing or hosting paths, verify direct navigation to nested routes.
+The checked-in workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) publishes that build to **Cloudflare Pages** when changes reach `main`, after tests pass. Vue Router uses history mode; with no top-level `404.html`, Cloudflare Pages answers every path with `index.html` (status 200). Adding a `404.html` to `public/` would turn that off. If changing routing or hosting paths, verify direct navigation to nested routes.
 
 **Firebase backend changes deploy separately.** Confirm the intended project and complete relevant tests before running deployment commands. The configured project is `cksc-ticket`; for a development project, substitute its ID explicitly:
 
@@ -259,7 +259,7 @@ firebase deploy --project <project-id> --only firestore:rules,functions
 firebase deploy --project <project-id> --only firestore:indexes
 ```
 
-`firebase.json` also contains Firebase Hosting configuration for `dist/spa`, but the checked-in frontend publishing workflow uses GitHub Pages. Choose explicit deployment targets for the change being released.
+`firebase.json` also contains Firebase Hosting configuration for `dist/spa`, but the checked-in frontend publishing workflow uses Cloudflare Pages. Choose explicit deployment targets for the change being released.
 
 ## Troubleshooting
 

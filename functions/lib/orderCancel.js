@@ -3,10 +3,11 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError, assertRole } from './common.js'
 import { CANCEL_REASONS, REGION, ROLE_RANK } from './constants.js'
-import { ORDER_ID_PATTERN } from './orderValidation.js'
+import { ORDER_ID_PATTERN, isValidRequestId } from './orderValidation.js'
 import { staffName } from './orderActions.js'
 import { getTaiwanYear } from './time.js'
 import { cancellationJobId, enqueueCancellationNotice } from './mailQueue.js'
+import { MAIL_IN_FLIGHT } from './mailQueueCore.js'
 
 // 取消訂單與退款 (src/data/cancellations.js keeps the same values).
 //
@@ -217,14 +218,12 @@ export const updateRefundStatus = functions
 // (cancelEmailStatus 'skipped'), or again when one failed or the buyer lost
 // it. Not while one is still on its way. Each send is a new mail job, and
 // retries of one send (same requestId) queue it once.
-const CANCEL_NOTICE_IN_FLIGHT = ['queued', 'pending', 'retry', 'sending']
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/
 
 // why a cancelled order's notice cannot be sent now, or ''
 export function cancelNoticeBlock(order) {
   const email = String(order?.customerEmail || '').trim()
   if (!email.includes('@')) return '這筆訂單沒有 Email'
-  if (CANCEL_NOTICE_IN_FLIGHT.includes(order.cancelEmailStatus)) return '取消通知正在寄送中，請稍候再查看'
+  if (MAIL_IN_FLIGHT.includes(order.cancelEmailStatus)) return '取消通知正在寄送中，請稍候再查看'
   return ''
 }
 
@@ -235,7 +234,7 @@ export const resendCancellationNotice = functions
     const orderId = String(data?.orderId || '')
     if (!ORDER_ID_PATTERN.test(orderId)) throw new HttpsError('invalid-argument', '訂單編號無效')
     const requestId = String(data?.requestId || '')
-    if (!REQUEST_ID_PATTERN.test(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
+    if (!isValidRequestId(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
 
     const ref = cancelledOrderRef(orderId)
     const actorRef = db.doc(`users/${context.auth.uid}`)

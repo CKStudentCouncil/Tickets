@@ -10,6 +10,11 @@ export const SITE_URL = 'https://tickets.cksc.tw'
 // only staff can order. Keep in sync with src/config/app.js
 export const SHOP_OPEN_AT = new Date('2026-11-05T12:00:00+08:00')
 
+// The party's year, as the site counts it (PARTY_YEAR in
+// src/services/partySurveyService.js, from EVENT_DATE in src/config/app.js):
+// the year the functions file 檢舉黃牛 under. Keep in sync
+export const PARTY_YEAR = 2026
+
 // Keep in sync with src/data/schools.js
 export const SCHOOL_CODES = {
   建國中學: 'CKS',

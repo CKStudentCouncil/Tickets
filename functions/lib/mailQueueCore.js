@@ -5,6 +5,10 @@ export const MAIL_MAX_ATTEMPTS = 5
 export const MAIL_LEASE_MS = 180_000
 export const MAIL_SEND_TIMEOUT_MS = 20_000
 const terminal = new Set(['accepted', 'failed', 'uncertain', 'skipped'])
+// A mail on its way, as a job's status or as the status a document keeps of
+// it ('queued' once enqueued): not sent yet and not given up on. The pages'
+// copy is EMAIL_STATUS_GROUPS.pending in src/utils/orderSearch.js
+export const MAIL_IN_FLIGHT = ['pending', 'queued', 'sending', 'retry']
 const millis = (value) => value?.toMillis?.() ?? 0
 
 export function batchDelayMs(recipientCount, recipientsPerSecond) {
@@ -183,7 +187,7 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
         const job = await claimMail(ref, owner, deadline)
         if (!job) break
         let message
-        try { message = await buildMessage(job) } catch (error) {
+        try { message = await buildMessage(job, ref.id) } catch (error) {
           // No provider call has begun, so rendering/read failures can be
           // retried safely within the same bounded attempt policy.
           const retry = job.attempts < MAIL_MAX_ATTEMPTS

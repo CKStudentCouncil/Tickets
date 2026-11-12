@@ -10,6 +10,7 @@
 //   DRIVE_REFRESH_TOKEN                   the account's grant
 import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
+import { ALREADY_EXISTS } from './common.js'
 
 export const DRIVE_OWNER = 'ckhssc@gl.ck.tp.edu.tw'
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -168,9 +169,6 @@ export const FILE_TYPES = {
 
 // Characters Drive takes but a downloaded copy's file system may not
 export const fileSafe = (value) => String(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim()
-
-// Firestore's gRPC code when create() finds the document already there
-const ALREADY_EXISTS = 6
 
 // The folder `ref` (a Firestore document only the functions write) keeps
 // the id of, made with the first file put in it. Found again by name if

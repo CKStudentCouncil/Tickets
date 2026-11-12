@@ -52,17 +52,17 @@ beforeEach(async () => {
 
 describe('無效訂單通知', () => {
   test('makes the order invalid once it is sent; then nothing collects it', async () => {
-    await assert.rejects(sendMessage(notice('request-0001'), as('admin')), { code: 'permission-denied' })
+    await assert.rejects(sendMessage(notice('request-id-0000001'), as('admin')), { code: 'permission-denied' })
 
-    const result = await sendMessage(notice('request-0001'), SUPER)
+    const result = await sendMessage(notice('request-id-0000001'), SUPER)
     assert.equal(result.status, 'queued')
     assert.equal(result.invalidNoticeStatus, 'queued')
     // a retry of the same send queues nothing more
-    await sendMessage(notice('request-0001'), SUPER)
+    await sendMessage(notice('request-id-0000001'), SUPER)
     assert.equal((await db.collection('mailQueue').where('invalidOrderId', '==', ORDER_ID).get()).size, 1)
 
     let order = await orderNow()
-    assert.equal(order.invalidNoticeJobId, jobOf('request-0001'))
+    assert.equal(order.invalidNoticeJobId, jobOf('request-id-0000001'))
     assert.equal(order.invalidNoticeStatus, 'queued')
     assert.equal(order.invalidNoticeByName, '總召')
     // not invalid until the buyer has been told
@@ -79,7 +79,7 @@ describe('無效訂單通知', () => {
     order = await orderNow()
     assert.equal(order.invalidNoticeStatus, 'accepted')
     assert.equal(order.invalid.via, 'mail')
-    assert.equal(order.invalid.jobId, jobOf('request-0001'))
+    assert.equal(order.invalid.jobId, jobOf('request-id-0000001'))
     assert.equal(order.invalid.byName, '總召')
 
     // a valid QR code, door staff or an admin's override: all refused
@@ -90,22 +90,26 @@ describe('無效訂單通知', () => {
   })
 
   test('a notice cleared before it is sent leaves the order valid; a resend keeps the first time', async () => {
-    await sendMessage(notice('request-0001'), SUPER)
+    await sendMessage(notice('request-id-0000001'), SUPER)
     await setInvalid({ orderId: ORDER_ID, invalid: false }, SUPER)
     let order = await orderNow()
     assert.equal(order.invalidNoticeJobId, undefined)
-    await worker().queue.runWorker()
+    // called off: the buyer is not told their order is void
+    const cleared = worker()
+    await cleared.queue.runWorker()
+    assert.equal(cleared.sent.length, 0)
+    assert.equal((await db.doc(`mailQueue/${jobOf('request-id-0000001')}`).get()).data().status, 'skipped')
     order = await orderNow()
     assert.equal(order.invalid, undefined)
     assert.equal(order.invalidNoticeStatus, undefined)
 
-    await sendMessage(notice('request-0002'), SUPER)
+    await sendMessage(notice('request-id-0000002'), SUPER)
     await worker().queue.runWorker()
     const first = (await orderNow()).invalid
-    assert.equal(first.jobId, jobOf('request-0002'))
+    assert.equal(first.jobId, jobOf('request-id-0000002'))
 
     // sent again: still invalid while it waits, and after
-    await sendMessage(notice('request-0003'), SUPER)
+    await sendMessage(notice('request-id-0000003'), SUPER)
     order = await orderNow()
     assert.equal(order.invalidNoticeStatus, 'queued')
     assert.ok(order.invalid)
@@ -113,9 +117,19 @@ describe('無效訂單通知', () => {
     await worker().queue.runWorker()
     order = await orderNow()
     assert.equal(order.invalidNoticeStatus, 'accepted')
-    assert.equal(order.invalid.jobId, jobOf('request-0002'))
+    assert.equal(order.invalid.jobId, jobOf('request-id-0000002'))
     assert.equal(order.invalid.at.toMillis(), first.at.toMillis())
   })
+})
+
+test('a notice replaced by a newer one before it went out is not sent', async () => {
+  await sendMessage(notice('request-id-0000001'), SUPER)
+  await sendMessage(notice('request-id-0000002'), SUPER)
+  const { queue, sent } = worker()
+  await queue.runWorker()
+  assert.equal(sent.length, 1)
+  assert.equal((await db.doc(`mailQueue/${jobOf('request-id-0000001')}`).get()).data().status, 'skipped')
+  assert.equal((await orderNow()).invalid.jobId, jobOf('request-id-0000002'))
 })
 
 describe('setInvalidOrder', () => {

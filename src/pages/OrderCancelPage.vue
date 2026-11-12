@@ -340,7 +340,7 @@ import { useToastStore } from 'src/stores/toast'
 import { cancelBlockOf, lastNoticeAt, noticeCountsOf, overdueOrders, summarizeCancellations } from 'src/utils/cancellations'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
 import { invalidText, isInvalidOrder, pendingNotice } from 'src/utils/invalidOrders'
-import { createOrderMatcher } from 'src/utils/orderSearch'
+import { EMAIL_STATUS_GROUPS, createOrderMatcher } from 'src/utils/orderSearch'
 import { groupSamePerson, groupSearchText } from 'src/utils/samePerson'
 import { nameIssueOf, strangeNameOrders } from 'src/utils/strangeNames'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
@@ -614,9 +614,8 @@ async function setRefunded(order, refunded) {
 // 寄送／補寄取消通知: to orders cancelled without one, or again after one
 // failed or the buyer lost it; not while one is on its way (the server
 // checks too, functions/lib/orderCancel.js cancelNoticeBlock)
-const CANCEL_NOTICE_IN_FLIGHT = ['queued', 'pending', 'retry', 'sending']
 const canSendCancelNotice = (order) =>
-  String(order.customerEmail || '').includes('@') && !CANCEL_NOTICE_IN_FLIGHT.includes(order.cancelEmailStatus)
+  String(order.customerEmail || '').includes('@') && !EMAIL_STATUS_GROUPS.pending.includes(order.cancelEmailStatus)
 
 const noticeBusy = reactive(new Set())
 // one id per order until a send goes through, so a retry after a lost

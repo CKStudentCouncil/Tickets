@@ -54,7 +54,7 @@ src/
 
 functions/          # Cloud Functions, see functions/README.md
 firestore.rules     # Firestore security rules
-public/             # Static assets (logo, GitHub Pages 404 redirect)
+public/             # Static assets (logo, posters, icons)
 ```
 
 ## Requirements
@@ -89,7 +89,7 @@ yarn build
 -->
 ## Local Development With Docker
 
-The Docker image runs the Quasar **dev server** for local development only; production is the static build in `dist/spa` served by Firebase Hosting / GitHub Pages.
+The Docker image runs the Quasar **dev server** for local development only; production is the static build in `dist/spa` served by Cloudflare Pages.
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
@@ -209,9 +209,9 @@ Super admins (shown as 舞會總副召) and developers (開發者) have the same
 
 ## Deployment
 
-### GitHub Pages
+### Cloudflare Pages
 
-The frontend is published through:
+The frontend is published to the Cloudflare Pages project `tickets` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) through:
 
 ```text
 .github/workflows/deploy.yml
@@ -223,9 +223,11 @@ The workflow installs dependencies, builds the Quasar application, and publishes
 dist/spa
 ```
 
+There is deliberately no top-level `404.html`: without one, Cloudflare Pages serves `index.html` with status 200 for every path, so links such as `/orders/<id>` open directly.
+
 ### Firebase
 
-The frontend is hosted on GitHub Pages; deploy only the rules and functions:
+The frontend is hosted on Cloudflare Pages; deploy only the rules and functions:
 
 ```bash
 firebase deploy -P cksc-ticket --only firestore:indexes,firestore:rules,functions

@@ -2,6 +2,9 @@
 <html>
   <head>
     <script type="text/javascript">
+      // Links rewritten to /?/path by the GitHub Pages fallback (404.html,
+      // gone since the move to Cloudflare Pages, which serves this page for
+      // any path) still open the right page.
       (function(l) {
         if (l.search[1] === '/') {
           var decoded = l.search.slice(1).split('&').map(function(s) {

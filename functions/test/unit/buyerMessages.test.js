@@ -5,7 +5,7 @@ import { buyerAddressOf, defaultBuyerSubject, readBuyerMessage } from '../../lib
 import { generateOrderNotificationHTML } from '../../templates/notification.js'
 
 const ORDER_ID = 'CKS202611050001'
-const REQUEST_ID = 'req-12345678'
+const REQUEST_ID = 'request-id-12345678'
 
 test('a message to one buyer is read and checked', () => {
   assert.deepEqual(readBuyerMessage({ orderId: ORDER_ID, subject: '  關於 \n 您的訂單 ', message: ' 請盡快繳費 \n', requestId: REQUEST_ID }), {

@@ -4,14 +4,9 @@
 import { ref } from 'vue'
 import { setInvalidOrder } from 'src/services/orderService'
 import { useToastStore } from 'src/stores/toast'
-import { INVALID_NOTICE_IN_FLIGHT } from 'src/utils/invalidOrders'
+import { INVALID_NOTICE_FIELDS, INVALID_NOTICE_IN_FLIGHT } from 'src/utils/invalidOrders'
 
 const NOTE_MAX = 200
-// the order's latest 無效訂單通知, forgotten when the mark is cleared
-const NOTICE_FIELDS = [
-  'invalidNoticeJobId', 'invalidNoticeStatus', 'invalidNoticeUpdatedAt', 'invalidNoticeError',
-  'invalidNoticeProviderMessageId', 'invalidNoticeRequestedAt', 'invalidNoticeByUid', 'invalidNoticeByName'
-]
 // the server's own words for what it refused
 const REFUSED = ['functions/permission-denied', 'functions/not-found', 'functions/invalid-argument', 'functions/failed-precondition']
 
@@ -33,7 +28,7 @@ export function useInvalidOrder(patch) {
       note = answer.replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX)
     } else {
       const sending = INVALID_NOTICE_IN_FLIGHT.includes(order.invalidNoticeStatus)
-        ? '；寄送中的無效訂單通知仍會寄出，但不會再讓訂單無效'
+        ? '；還沒寄出的無效訂單通知會一併取消（正在寄出的那一刻除外），也不會再讓訂單無效'
         : ''
       if (!window.confirm(`解除 ${who} 的無效標記？\n解除後這筆訂單可以正常領票${sending}`)) return
     }
@@ -42,7 +37,7 @@ export function useInvalidOrder(patch) {
     try {
       const result = await setInvalidOrder(order.id, invalid, note)
       if (invalid) patch(order, { invalid: result.invalid || undefined })
-      else patch(order, { invalid: undefined, ...Object.fromEntries(NOTICE_FIELDS.map((field) => [field, undefined])) })
+      else patch(order, { invalid: undefined, ...Object.fromEntries(INVALID_NOTICE_FIELDS.map((field) => [field, undefined])) })
       toast.show(invalid ? `${order.id} 已標記為無效訂單，不能領票` : `${order.id} 已解除無效，可以領票`)
     } catch (error) {
       console.error(error)

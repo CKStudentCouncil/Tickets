@@ -134,19 +134,54 @@ describe('submitScalperTip', () => {
   })
 
   test('an account sends at most 10 tips a day', async () => {
-    const batch = db.batch()
-    for (let n = 0; n < 9; n++) {
-      batch.set(db.doc(`scalperTips/today-${n}`), { reporterUid: REPORTER.uid, createdAt: Timestamp.fromMillis(Date.now() - 60_000) })
-    }
-    // yesterday's do not count
-    batch.set(db.doc('scalperTips/yesterday'), { reporterUid: REPORTER.uid, createdAt: Timestamp.fromMillis(Date.now() - 25 * 60 * 60 * 1000) })
-    await batch.commit()
+    const now = Date.now()
+    await db.doc(`scalperTipLimits/${REPORTER.uid}`).set({
+      sent: [
+        ...Array.from({ length: 9 }, (_, n) => ({ id: `today-${n}`, at: now - 60_000 })),
+        // yesterday's do not count
+        { id: 'yesterday', at: now - 25 * 60 * 60 * 1000 }
+      ]
+    })
 
     await callSubmit(tip({ photos: [] }), as(REPORTER))
     assert.equal(await rejection(callSubmit(tip(), as(REPORTER))), 'resource-exhausted')
     assert.equal(drive.files.size, 0)
     // another account is not held back
     await callSubmit(tip({ photos: [] }), as(OTHER))
+  })
+
+  test('tips sent at the same time cannot all slip under the limit', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 13 }, () => callSubmit(tip({ photos: [] }), as(REPORTER))))
+    const refused = results.filter((result) => result.status === 'rejected')
+    assert.equal(results.length - refused.length, 10)
+    assert.ok(refused.every((result) => result.reason.code === 'resource-exhausted'))
+    assert.equal(await tipCount(), 10)
+  })
+
+  test('a withdrawn tip still counts; a retry of a tip holds its place', async () => {
+    const first = tip({ photos: [] })
+    await callSubmit(first, as(REPORTER))
+    for (let n = 1; n < 10; n++) {
+      const { id } = await callSubmit(tip({ photos: [] }), as(REPORTER))
+      await db.doc(`scalperTips/${id}`).delete()
+    }
+    assert.equal(await rejection(callSubmit(tip({ photos: [] }), as(REPORTER))), 'resource-exhausted')
+    // the same tip again is answered, not counted
+    assert.deepEqual(await callSubmit(first, as(REPORTER)), { id: first.requestId })
+  })
+
+  test('a tip that was not saved gives its place back', async () => {
+    drive.failUpload = () => true
+    assert.equal(await rejection(callSubmit(tip(), as(REPORTER))), 'unavailable')
+    drive.failUpload = null
+    assert.deepEqual((await db.doc(`scalperTipLimits/${REPORTER.uid}`).get()).data().sent, [])
+  })
+
+  test('the year is the party\'s, whatever the page sends', async () => {
+    const { id } = await callSubmit(tip({ year: 2999 }), as(REPORTER))
+    assert.equal((await db.doc(`scalperTips/${id}`).get()).data().year, 2026)
+    assert.equal((await db.doc('scalperTipFolders/2999').get()).exists, false)
+    assert.equal(folders()[0].name, 'CK Party Night 黃牛檢舉 2026')
   })
 
   test('a failed upload or share trashes what went up and saves nothing', async () => {

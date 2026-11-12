@@ -15,8 +15,9 @@ import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
 //                 (mailQueueCore.js, which also keeps invalidNotice* up to date)
 //   via 'manual'  a super admin recorded a notice sent some other way
 // A super admin clears it (the buyer explained, or it was a mistake); that
-// also forgets a notice still on its way, so it no longer makes the order
-// invalid when it is sent. Every change is in the order's history.
+// also forgets a notice still on its way: the mail worker then skips it
+// (buildMessage in mailQueue.js), unless it was already being sent, and it
+// no longer makes the order invalid. Every change is in the order's history.
 
 export const INVALID_NOTE_MAX = 200
 // the order's latest 無效訂單通知 (buyerMessages.js, mailQueueCore.js)

@@ -53,22 +53,19 @@
 // 同名同生日 or 姓名異常 (OrderCancelPage, kind 'invalid', which starts from
 // the template for its reason). Open it with v-model and the order to write about.
 import { computed, reactive, ref, watch } from 'vue'
-import { BUYER_MESSAGE_LIMITS, createRequestId, sendBuyerMessage } from 'src/services/orderService'
+import { createRequestId, sendBuyerMessage } from 'src/services/orderService'
+import { BUYER_MESSAGE_KINDS, BUYER_MESSAGE_LIMITS, defaultBuyerSubject } from 'src/data/buyerMessages'
 import { useToastStore } from 'src/stores/toast'
 
 const props = defineProps({
   order: { type: Object, default: null },
-  // 'message' | 'invalid' (functions/lib/constants.js BUYER_MESSAGE_KINDS)
+  // 'message' | 'invalid' (src/data/buyerMessages.js)
   kind: { type: String, default: 'message' },
   // the 無效訂單通知 template: 'same' (同名同生日) | 'name' (姓名異常)
   reason: { type: String, default: 'same' }
 })
 
-const KINDS = {
-  message: { title: '寄信給購票人', label: '通知' },
-  invalid: { title: '無效訂單通知', label: '無效訂單通知' }
-}
-const kindInfo = computed(() => KINDS[props.kind] || KINDS.message)
+const kindInfo = computed(() => BUYER_MESSAGE_KINDS[props.kind] || BUYER_MESSAGE_KINDS.message)
 
 // 銷售條款 第二條第八款 (src/pages/SalesPolicyPage.vue); the footer of the
 // email has the council's address
@@ -117,7 +114,8 @@ let requestId = ''
 // the kind and order the text being written is for: reopening for them keeps it
 let draftKey = ''
 
-const defaultSubject = computed(() => `【建中舞會購票系統】${kindInfo.value.label} - 票券編號：${props.order?.id || ''}`)
+// the subject the server gives a mail sent without one
+const defaultSubject = computed(() => defaultBuyerSubject(props.order?.id || '', props.kind))
 
 function reset() {
   const order = props.order
