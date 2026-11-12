@@ -782,6 +782,54 @@ service cloud.firestore {
     }
 
     // =========================
+    // 截圖浮水印
+    // =========================
+
+    // Every signed-in page carries a faint pattern with a random code
+    // (src/utils/screenWatermark.js), so a leaked screenshot can be traced on
+    // /super_admin/trace. The browser picks the code and registers it here
+    // for the account signed in; create only, never overwritten, so no two
+    // accounts can hold one code. Only super admins look codes up.
+    function isWatermarkOwner(data) {
+      return signedIn()
+        && data.uid == request.auth.uid
+        && data.email == request.auth.token.get('email', '')
+        && isShortString(data.userAgent, 300);
+    }
+
+    function isWatermarkCode(code) {
+      return code is string && code.matches('^[0-9A-F]{10}$');
+    }
+
+    match /watermarkTokens/{code} {
+      allow get: if isSuperAdmin();
+
+      allow create: if isWatermarkCode(code)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'userAgent', 'issuedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'userAgent', 'issuedAt'])
+        && isWatermarkOwner(request.resource.data)
+        && request.resource.data.issuedAt == request.time;
+    }
+
+    // The pattern taken off or hidden on someone's page; the page then sends
+    // them to /error. Written by that browser, possibly on its next
+    // visit (occurredAt is the browser's own clock, recordedAt the server's).
+    match /watermarkEvents/{eventId} {
+      allow read: if isSuperAdmin();
+
+      allow create: if request.resource.data.keys().hasOnly(['uid', 'email', 'userAgent', 'code', 'kind', 'path', 'occurredAt', 'recordedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'userAgent', 'code', 'kind', 'path', 'occurredAt', 'recordedAt'])
+        && isWatermarkOwner(request.resource.data)
+        && (request.resource.data.code == '' || isWatermarkCode(request.resource.data.code))
+        && request.resource.data.kind in ['removed', 'hidden', 'restyled']
+        && isShortString(request.resource.data.path, 300)
+        && request.resource.data.occurredAt is timestamp
+        // a browser clock running a little fast is fine
+        && request.resource.data.occurredAt < request.time + duration.value(1, 'h')
+        && request.resource.data.recordedAt == request.time;
+    }
+
+    // =========================
     // Everything else is denied
     // =========================
 

@@ -116,6 +116,13 @@ const routes = [
         path: 'comingsoon',
         name: 'comingsoon',
         component: () => import('pages/ComingSoonPage.vue')
+      },
+      {
+        // where a page goes when its 截圖浮水印 was taken off or hidden
+        // (src/composables/useWatermark.js); named so as not to say so
+        path: 'error',
+        name: 'page-error',
+        component: () => import('pages/ErrorPage.vue')
       }
     ]
   },
@@ -293,6 +300,13 @@ const routes = [
         // 同名同生日 (once 違規訂單查詢) is a tab of 違規、取消與退款
         path: 'same-person',
         redirect: { name: 'admin-cancel', query: { tab: 'same' } }
+      },
+      {
+        // 截圖追查: read the 截圖浮水印 code from a leaked screenshot and
+        // see whose it was; also who took it off or hid it
+        path: 'trace',
+        name: 'super-admin-trace',
+        component: () => import('pages/TracePage.vue')
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and

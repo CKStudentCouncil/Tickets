@@ -1657,3 +1657,87 @@ describe('黃牛紀錄 (scalperReports)', () => {
     await assertSucceeds(edit({}))
   })
 })
+
+describe('截圖浮水印 (watermarkTokens, watermarkEvents)', () => {
+  const CODE = 'A1B2C3D4E5'
+  const token = (who, fields = {}) => ({
+    uid: who.uid,
+    email: who.email,
+    userAgent: 'Mozilla/5.0',
+    issuedAt: serverTimestamp(),
+    ...fields
+  })
+  const event = (who, fields = {}) => ({
+    uid: who.uid,
+    email: who.email,
+    userAgent: 'Mozilla/5.0',
+    code: CODE,
+    kind: 'removed',
+    path: '/orders',
+    occurredAt: Timestamp.fromMillis(Date.now() - 60000),
+    recordedAt: serverTimestamp(),
+    ...fields
+  })
+
+  test('a signed-in account registers a code for itself, once', async () => {
+    const db = as(buyer)
+    await assertFails(setDoc(doc(anon(), 'watermarkTokens', CODE), token(buyer)))
+    await assertSucceeds(setDoc(doc(db, 'watermarkTokens', CODE), token(buyer)))
+    // taken: neither the same account nor another can write over it
+    await assertFails(setDoc(doc(db, 'watermarkTokens', CODE), token(buyer)))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'watermarkTokens', CODE), token(staff.superAdmin)))
+    await assertFails(deleteDoc(doc(db, 'watermarkTokens', CODE)))
+  })
+
+  test('a code names only the account signed in, with the server time', async () => {
+    const db = as(buyer)
+    let n = 0
+    const create = (fields, code) => setDoc(doc(db, 'watermarkTokens', code || `00000000${String((n += 1)).padStart(2, '0')}`), token(buyer, fields))
+    await assertFails(create({ uid: staff.admin.uid }))
+    await assertFails(create({ email: staff.admin.email }))
+    await assertFails(create({ issuedAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ userAgent: 'x'.repeat(301) }))
+    await assertFails(create({ role: 'admin' }))
+    await assertFails(create({}, 'a1b2c3d4e5'))
+    await assertFails(create({}, 'A1B2C3D4E'))
+    await assertSucceeds(create({}))
+  })
+
+  test('only super admins and developers look codes up and read events', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'watermarkTokens', CODE), { ...token(buyer), issuedAt: Timestamp.now() })
+      await setDoc(doc(db, 'watermarkEvents', 'e1'), { ...event(buyer), recordedAt: Timestamp.now() })
+    })
+    for (const who of [buyer, staff.manager, staff.admin]) {
+      await assertFails(getDoc(doc(as(who), 'watermarkTokens', CODE)))
+      await assertFails(getDoc(doc(as(who), 'watermarkEvents', 'e1')))
+      await assertFails(getDocs(collection(as(who), 'watermarkEvents')))
+    }
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDoc(doc(as(who), 'watermarkTokens', CODE)))
+      await assertSucceeds(getDocs(collection(as(who), 'watermarkEvents')))
+      // codes are looked up one by one, never listed
+      await assertFails(getDocs(collection(as(who), 'watermarkTokens')))
+    }
+  })
+
+  test('a page records its own watermark being taken off or hidden', async () => {
+    const db = as(buyer)
+    let n = 0
+    const create = (fields) => setDoc(doc(db, 'watermarkEvents', `e-${(n += 1)}`), event(buyer, fields))
+    await assertFails(setDoc(doc(anon(), 'watermarkEvents', 'x'), event(buyer)))
+    await assertSucceeds(create({}))
+    await assertSucceeds(create({ kind: 'hidden', code: '' }))
+    await assertSucceeds(create({ kind: 'restyled' }))
+    await assertFails(create({ uid: staff.admin.uid }))
+    await assertFails(create({ kind: 'deleted' }))
+    await assertFails(create({ code: 'nope' }))
+    await assertFails(create({ path: 'x'.repeat(301) }))
+    await assertFails(create({ occurredAt: Timestamp.fromMillis(Date.now() + 2 * 3600000) }))
+    await assertFails(create({ recordedAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ note: 'hi' }))
+    await assertFails(updateDoc(doc(db, 'watermarkEvents', 'e-1'), { kind: 'hidden' }))
+    await assertFails(deleteDoc(doc(db, 'watermarkEvents', 'e-1')))
+  })
+})
