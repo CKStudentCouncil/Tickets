@@ -27,6 +27,9 @@
   td:last-child { text-align:right; color:var(--off-white); }
   .light { background:#f6f4ef; color:#1b1b1b; }
   .light p, .light td { color:#555; }
+  /* ?theme=light: the same page on light backgrounds */
+  body.theme-light { --void:#f4f2ec; --surface:#ffffff; --lunar:#5c6166; --off-white:#1b1b1b; --ember:#a8651c; --line:rgba(0,0,0,.14); }
+  body.theme-light .light { background:#fff; }
   .qr { width:120px; height:120px; background:
     repeating-linear-gradient(90deg,#000 0 6px,#fff 6px 12px),
     repeating-linear-gradient(0deg,#000 0 6px,#fff 6px 12px); background-blend-mode:difference; border:8px solid #fff; }
@@ -64,6 +67,7 @@
 <script type="module">
   import { mountWatermark } from '/src/utils/screenWatermark.js'
   const query = new URLSearchParams(location.search)
+  if (query.get('theme') === 'light') document.body.classList.add('theme-light')
   const strength = Number(query.get('strength') || 0)
   if (strength > 0) mountWatermark(query.get('token'), { strength })
   await Promise.all([...document.images].map((img) => img.decode().catch(() => {})))

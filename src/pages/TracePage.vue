@@ -18,7 +18,7 @@
         <h2 id="decode-title">讀取截圖</h2>
       </div>
       <p class="panel-copy">
-        選一張截圖、拖進下面的框，或直接貼上（Ctrl+V／⌘V）。原圖最好；聊天軟體壓縮過、被裁切或部分塗掉的通常也讀得到，但需要有一塊沒被遮住的底色
+        選一張截圖、拖進下面的框，或直接貼上（Ctrl+V／⌘V）。原圖最好；聊天軟體壓縮過、被裁切或部分塗掉的通常也讀得到。轉成黑白的截圖多半讀不到
       </p>
 
       <label
@@ -36,7 +36,7 @@
       <div v-if="decodeState" class="lookup-box" role="status">
         <p v-if="decodeState === 'reading'" class="empty">讀取中，大張的截圖要幾秒…</p>
         <p v-else-if="decodeState === 'none'" class="error-line">
-          這張截圖讀不到浮水印。可能是在沒登入時截的、截圖範圍太小或幾乎全是照片和文字，或是被大幅縮小、翻拍過
+          這張截圖讀不到浮水印。可能是在沒登入時截的、截圖範圍太小、被縮得很小、轉成了黑白，或是翻拍的
         </p>
         <p v-else-if="decodeState === 'error'" class="error-line">{{ decodeError }}</p>
         <template v-else-if="decodeState === 'done'">
@@ -49,6 +49,10 @@
               <div><dt>裝置</dt><dd class="ua">{{ found.owner.userAgent || '—' }}</dd></div>
             </dl>
             <p class="hint-line">「裝置」是瀏覽器自己回報的，只能當參考</p>
+            <p v-if="found.weak" class="hint-line">
+              這張截圖裡的浮水印很弱，代碼是靠「有登記紀錄」確認的：隨便一組代碼剛好有登記的機會不到千萬分之一
+            </p>
+            <p v-if="found.legacy" class="hint-line">這張截圖帶的是 2026 年 11 月以前的舊版浮水印</p>
           </template>
           <p v-else class="error-line">
             讀到代碼，但查不到這組代碼的紀錄。可能是瀏覽器沒能登記（例如當時離線），也可能截圖被動過手腳
@@ -112,6 +116,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { decodeWatermark, isToken } from 'src/utils/screenWatermark'
+import { decodeLegacyWatermark } from 'src/utils/screenWatermarkLegacy'
 import { fetchWatermarkEvents, lookupWatermarkCode } from 'src/services/watermarkService'
 import { formatDateTime } from 'src/utils/datetime'
 
@@ -136,14 +141,33 @@ function setPreview(file) {
   preview.value = file ? URL.createObjectURL(file) : ''
 }
 
-async function lookup(code) {
+function lookupFailed(error) {
+  decodeError.value = error?.code === 'permission-denied' ? '沒有權限查詢代碼' : '查詢失敗，請檢查網路後重試'
+  decodeState.value = 'error'
+}
+
+async function lookup(code, how = {}) {
   try {
-    found.value = { code, owner: await lookupWatermarkCode(code) }
+    found.value = { code, owner: await lookupWatermarkCode(code), ...how }
     decodeState.value = 'done'
   } catch (error) {
-    decodeError.value = error?.code === 'permission-denied' ? '沒有權限查詢代碼' : '查詢失敗，請檢查網路後重試'
-    decodeState.value = 'error'
+    lookupFailed(error)
   }
+}
+
+// A screenshot whose pattern is too weak to read for sure still gives a few
+// likely codes. One that was handed out is the one: a wrong code is as good
+// as random, and one random code in ten million is on record.
+async function lookupLikely(codes) {
+  for (const code of codes) {
+    const owner = await lookupWatermarkCode(code)
+    if (owner) {
+      found.value = { code, owner, weak: true }
+      decodeState.value = 'done'
+      return true
+    }
+  }
+  return false
 }
 
 async function readFile(file) {
@@ -173,11 +197,23 @@ async function readFile(file) {
     return
   }
   const result = decodeWatermark(image)
-  if (!result.ok) {
-    decodeState.value = 'none'
+  if (result.ok) {
+    await lookup(result.token)
     return
   }
-  await lookup(result.token)
+  try {
+    if (await lookupLikely(result.maybe || [])) return
+  } catch (error) {
+    lookupFailed(error)
+    return
+  }
+  // the pattern pages carried before November 2026
+  const old = decodeLegacyWatermark(image)
+  if (old.ok) {
+    await lookup(old.token, { legacy: true })
+    return
+  }
+  decodeState.value = 'none'
 }
 
 function onPick(event) {

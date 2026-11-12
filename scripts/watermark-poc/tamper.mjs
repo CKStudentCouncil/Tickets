@@ -74,7 +74,7 @@ for (const [name, act, expected] of scenarios) {
     window.__reports = []
     window.layerOf = () => [...document.querySelectorAll('div')].find((d) => (d.getAttribute('style') || '').includes('background-image:url(data:image/png'))
     window.wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    mountWatermark('A1B2C3D4E5', { strength: 2, exceptBottom: '.site-footer', onTamper: (kind) => window.__reports.push(kind) })
+    mountWatermark('A1B2C3D4E5', { strength: 8, exceptBottom: '.site-footer', onTamper: (kind) => window.__reports.push(kind) })
   })
   await page.evaluate(act)
   if (name.includes('視窗')) await page.setViewportSize({ width: 600, height: 900 })
