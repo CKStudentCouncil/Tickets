@@ -288,7 +288,9 @@ function peakAt(ac, lag) {
   const b = ac[lag]
   const c = ac[lag + 1]
   const bend = a - 2 * b + c
-  return bend < 0 ? lag + (0.5 * (a - c)) / bend : lag
+  // a peak is never more than half a lag off its highest sample; a nearly
+  // flat top would otherwise throw it anywhere
+  return bend < 0 ? lag + Math.max(-0.5, Math.min(0.5, (0.5 * (a - c)) / bend)) : lag
 }
 
 // the best peak within ±reach of `near`
@@ -305,7 +307,7 @@ function sharpen(ac, period, maxLag) {
   let p = period
   for (let k = 2; k * p <= maxLag; k *= 2) {
     const found = peakNear(ac, k * p, 2.5, 2, maxLag)
-    if (found == null) break
+    if (found == null || Math.abs(found / k - p) > 2.5 / k) break
     p = found / k
   }
   return p
@@ -511,6 +513,7 @@ export function decodeWatermark(image, { debug = null } = {}) {
   const maxY = Math.min(480, Math.floor(h * 0.6))
   const candidates = []
   const add = (px, py, from) => {
+    if (!(px >= minLag && py >= minLag && px < 1000 && py < 1000)) return
     if (!candidates.some((c) => Math.abs(c.px - px) < 0.3 && Math.abs(c.py - py) < 0.3)) candidates.push({ px, py, from })
   }
   if (maxX > minLag + 2 && maxY > minLag + 2) {
