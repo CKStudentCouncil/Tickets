@@ -29,6 +29,7 @@
           <span v-if="buyerLabel" class="tag">{{ buyerLabel }}</span>
           <span v-if="order.complimentary" class="tag">公關票</span>
           <span v-if="order.streetSale" class="tag">路宣</span>
+          <span v-if="invalid" class="tag invalid">無效訂單</span>
         </p>
       </div>
 
@@ -75,6 +76,10 @@
       </button>
     </div>
 
+    <p v-if="note" class="script-note">
+      <span class="script-note-label">程式備註</span>{{ note }}
+    </p>
+
     <div v-if="expanded" :id="detailId" class="row-detail" @click.stop>
       <dl class="detail-grid">
         <template v-for="field in detailFields" :key="field.label">
@@ -105,6 +110,14 @@
           @click="emit('resend')"
         >
           {{ resending ? '寄送中…' : '補寄確認信' }}
+        </button>
+        <button
+          v-if="order.customerEmail && !order.streetSale"
+          type="button"
+          class="btn-outline"
+          @click="emit('message')"
+        >
+          寄信給購票人
         </button>
         <button
           v-if="order.paid"
@@ -138,6 +151,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import SearchMark from './SearchMark.vue'
+import { isInvalidOrder } from 'src/utils/invalidOrders'
 import { formatDateTime } from 'src/utils/datetime'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
@@ -148,6 +162,8 @@ const props = defineProps({
   order: { type: Object, required: true },
   // the search, to mark in the text
   query: { type: String, default: '' },
+  // 程式搜尋's string for it (useOrderScript)
+  note: { type: String, default: '' },
   // keeps the checkbox column in line when only some rows can be selected
   selectColumn: { type: Boolean, default: false },
   selectable: { type: Boolean, default: false },
@@ -158,9 +174,11 @@ const props = defineProps({
   resending: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['toggle-select', 'set-paid', 'open', 'resend', 'cancel', 'delete'])
+const emit = defineEmits(['toggle-select', 'set-paid', 'open', 'resend', 'message', 'cancel', 'delete'])
 
 const expanded = ref(false)
+// 無效訂單 (src/utils/invalidOrders.js): its tickets cannot be collected
+const invalid = computed(() => isInvalidOrder(props.order))
 const detailId = computed(() => `order-detail-${props.order.id}`)
 
 const SHORT_TIME = new Intl.DateTimeFormat('zh-TW', {
@@ -386,6 +404,11 @@ function onRowClick() {
   color: #e39a9a;
 }
 
+.tag.invalid {
+  border-color: rgba(227, 154, 154, 0.5);
+  color: #e39a9a;
+}
+
 .action {
   display: flex;
   justify-content: flex-end;
@@ -423,6 +446,26 @@ function onRowClick() {
 }
 
 /* ---------- opened ---------- */
+
+.script-note {
+  margin: -4px 0 0;
+  padding: 0 18px 10px 12px;
+  color: var(--ember);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.has-select .script-note {
+  padding-left: 54px;
+}
+
+.script-note-label {
+  margin-right: 8px;
+  padding: 0 5px;
+  border: 1px solid rgba(228, 164, 104, 0.45);
+  font-size: 11px;
+}
 
 .row-detail {
   padding: 4px 18px 22px 52px;
@@ -484,6 +527,12 @@ function onRowClick() {
 /* ---------- phones: a short card ---------- */
 
 @media (max-width: 760px) {
+  .script-note,
+  .has-select .script-note {
+    margin-top: -6px;
+    padding: 0 8px 12px;
+  }
+
   .row-main,
   .has-select .row-main {
     grid-template-columns: auto minmax(0, 1fr) auto auto;

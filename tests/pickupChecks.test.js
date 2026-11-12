@@ -304,3 +304,24 @@ test('a collected order cannot be collected again', () => {
   assert.equal(done.canCollect, false)
   assert.equal(done.label, '已領票')
 })
+
+test('an invalid order (無效訂單) is not collected, whatever is scanned', () => {
+  const mark = { invalid: { at: '2026-11-12T10:30:00Z', via: 'manual', byName: '總召' } }
+  for (const [order, scans] of [[general, { code: 'code-1' }], [early, { code: 'code-1', studentId: '11300524' }]]) {
+    const blocked = check({ ...order, ...mark }, { scans, isAdmin: true })
+    assert.equal(blocked.invalid, true)
+    assert.deepEqual(blocked.rows, [])
+    assert.equal(blocked.canCollect, false)
+    assert.equal(blocked.auto, false)
+    assert.equal(blocked.label, '無效訂單，不得領票')
+    // a paired phone is asked for nothing, and 強制領票 has nothing to skip
+    assert.deepEqual(blocked.need, { qr: false, card: false, done: '' })
+    assert.deepEqual(unfinishedRows(blocked), [])
+  }
+  // collected before it was marked: shown as collected, and flagged
+  const collected = check({ ...general, ...mark, delivered: true })
+  assert.equal(collected.invalid, true)
+  assert.equal(collected.canCollect, false)
+  assert.equal(collected.label, '已領票')
+  assert.equal(check(general).invalid, false)
+})

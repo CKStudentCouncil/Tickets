@@ -24,10 +24,13 @@ import { EMAIL_STATUS_GROUPS } from 'src/utils/orderSearch'
 
 const createOrderCallable = httpsCallable(functions, 'createOrder')
 const resendOrderEmailCallable = httpsCallable(functions, 'resendOrderEmail')
+const buyerMessageCallable = httpsCallable(functions, 'sendBuyerMessage')
+const invalidCallable = httpsCallable(functions, 'setInvalidOrder')
 const deliveryCallable = httpsCallable(functions, 'updateOrderDelivery')
 const paymentCallable = httpsCallable(functions, 'updateOrderPayment')
 const cancelCallable = httpsCallable(functions, 'cancelOrders')
 const refundCallable = httpsCallable(functions, 'updateRefundStatus')
+const cancelNoticeCallable = httpsCallable(functions, 'resendCancellationNotice')
 const testOrdersCallable = httpsCallable(functions, 'deleteTestOrders', { timeout: 300_000 })
 
 // Errors where the order may or may not have been saved, or the server was
@@ -149,6 +152,17 @@ export async function fetchAllOrders(filters = {}, { onProgress, signal } = {}) 
     if (snapshot.docs.length < 250) return orders
     cursor = snapshot.docs.at(-1)
   }
+}
+
+// An order's audit records (orders/{id}/history, functions/lib/orderActions.js),
+// oldest first, straight from the server. Managers and above (firestore.rules).
+// `reads`: what Firestore bills, one for an empty result.
+export async function fetchOrderHistory(orderId) {
+  const snapshot = await getDocsFromServer(collection(db, 'orders', orderId, 'history'))
+  const events = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+  const time = (event) => parseDate(event.occurredAt)?.getTime() ?? 0
+  events.sort((a, b) => time(a) - time(b))
+  return { events, reads: Math.max(1, snapshot.docs.length) }
 }
 
 // The backup taken before 清除所有訂單: every order straight from the server,
@@ -312,6 +326,23 @@ export async function resendOrderEmail(orderId, requestId = createRequestId()) {
   return data
 }
 
+// 寄信給購票人 (functions/lib/buyerMessages.js): one message to one order's
+// buyer. Retry with the same requestId; the mail is queued once.
+export const BUYER_MESSAGE_LIMITS = { subject: 200, message: 8000 }
+// `kind`: 'message', or 'invalid' for 無效訂單通知
+export async function sendBuyerMessage(orderId, { kind = 'message', subject = '', message }, requestId = createRequestId()) {
+  const { data } = await buyerMessageCallable({ orderId, kind, subject, message, requestId })
+  return data
+}
+
+// 無效訂單 (functions/lib/invalidOrders.js), super admins: `invalid` true
+// records a 無效訂單通知 sent some other way, false clears the mark.
+// Resolves { invalid: { at, via, byName, note, jobId } | null, changed }
+export async function setInvalidOrder(orderId, invalid, note = '') {
+  const { data } = await invalidCallable({ orderId, invalid, note })
+  return data
+}
+
 export function deleteOrder(orderId) {
   return deleteDoc(doc(db, 'orders', orderId))
 }
@@ -351,6 +382,13 @@ export async function updateRefundStatus(orderId, refunded, expectedRefunded) {
     if (error?.details?.refundedAt) error.details = { ...error.details, refundedAt: new Date(error.details.refundedAt) }
     throw error
   }
+}
+
+// 寄送／補寄取消通知 to a cancelled order's buyer (functions/lib/orderCancel.js).
+// Retry with the same requestId; the mail is queued once.
+export async function resendCancellationNotice(orderId, requestId = createRequestId()) {
+  const { data } = await cancelNoticeCallable({ orderId, requestId })
+  return data
 }
 
 const cancelledOf = (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))

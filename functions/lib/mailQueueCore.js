@@ -69,9 +69,23 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
   }
 
   // The document whose email fields follow a job: an order's confirmation
-  // (email*), or a cancelled order's cancellation notice (cancelEmail*)
+  // (email*), a cancelled order's cancellation notice (cancelEmail*), or an
+  // order's 無效訂單通知 (invalidNotice*, buyerMessages.js). `onAccepted`:
+  // what else the document gets once SES accepts the mail.
   function statusTarget(job) {
     if (job.cancelledOrderId) return { ref: db.doc(`cancelledOrders/${job.cancelledOrderId}`), prefix: 'cancelEmail' }
+    // the notice reached the buyer: the order is invalid from now on, until a
+    // super admin clears it (invalidOrders.js); a resend keeps the first time
+    if (job.invalidOrderId) {
+      return {
+        ref: db.doc(`orders/${job.invalidOrderId}`),
+        prefix: 'invalidNotice',
+        onAccepted: (order, id) => order.invalid ? {} : {
+          invalid: { at: Timestamp.fromMillis(now()), via: 'mail', jobId: id,
+            byUid: job.createdBy || '', byName: job.createdByName || '' }
+        }
+      }
+    }
     if (job.orderId) return { ref: db.doc(`orders/${job.orderId}`), prefix: 'email' }
     return null
   }
@@ -85,7 +99,8 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
     if (snap.exists && snap.data()[`${prefix}JobId`] === id) tx.update(ref, {
       [`${prefix}Status`]: patch.status, [`${prefix}UpdatedAt`]: FieldValue.serverTimestamp(),
       [`${prefix}Error`]: patch.error || FieldValue.delete(),
-      ...(patch.providerMessageId ? { [`${prefix}ProviderMessageId`]: patch.providerMessageId } : {})
+      ...(patch.providerMessageId ? { [`${prefix}ProviderMessageId`]: patch.providerMessageId } : {}),
+      ...(patch.status === 'accepted' && target.onAccepted ? target.onAccepted(snap.data(), id) : {})
     })
   }
 

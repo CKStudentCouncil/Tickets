@@ -1,14 +1,16 @@
-import { ref, reactive, computed, watch, onScopeDispose } from 'vue'
+import { ref, reactive, computed, watch, onScopeDispose, toRaw } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { SCHOOLS, STREET_SCHOOL } from 'src/data/schools'
 import { formatDateTime } from 'src/utils/datetime'
 import { getBuyerTypeLabel, STUDENT_DECLARATION_REASONS } from 'src/utils/buyerIdentity'
 import { recordedSerialsText } from 'src/utils/ticketSerials'
 import { EMAIL_STATUS } from 'src/utils/orderBackup'
+import { DEFAULT_ORDER_SCRIPT } from 'src/utils/orderScript'
+import { useOrderScript } from 'src/composables/useOrderScript'
 import { createOrderFilter, createOrderMatcher } from 'src/utils/orderSearch'
 import {
   LOCAL_FILTER_KEYS, STATUS_TABS, criteriaFromQuery, criteriaToQuery, emptyCriteria,
-  localFilterCount, summarizeOrders, tabOf
+  localFilterCount, removeChip, summarizeOrders, tabOf
 } from 'src/utils/adminOrderFilters'
 import {
   ORDER_PAGE_SIZE,
@@ -78,7 +80,8 @@ function appendJsonWorksheet(workbook, sheetName, rows, merges = []) {
   return worksheet
 }
 
-function buildOrderRows(exportOrders) {
+// `noteOf(order)`: 程式搜尋's note on it, as a column, when given
+function buildOrderRows(exportOrders, noteOf = null) {
   const rows = []
   const merges = []
 
@@ -113,7 +116,8 @@ function buildOrderRows(exportOrders) {
       切結書姓名: declaration.name || '',
       切結書學校: declaration.school || '',
       切結書學號: declaration.studentId || '',
-      切結原因: STUDENT_DECLARATION_REASONS[declaration.reason] || declaration.reason || ''
+      切結原因: STUDENT_DECLARATION_REASONS[declaration.reason] || declaration.reason || '',
+      ...(noteOf ? { 程式搜尋備註: noteOf(order) } : {})
     }
     const blankOrderColumns = Object.fromEntries(Object.keys(orderColumns).map((key) => [key, '']))
     const items = order.items || []
@@ -183,6 +187,29 @@ function buildSchoolSheets(exportOrders) {
 
 
 const normalizeSearch = (text) => text.normalize('NFKC').trim().toLowerCase()
+const copyCriteria = (source) => ({ ...source, ticketTypes: [...source.ticketTypes] })
+const sameCriteria = (a, b) => JSON.stringify(criteriaToQuery(a)) === JSON.stringify(criteriaToQuery(b))
+
+// 程式搜尋's code, kept on this computer between visits (never in the URL,
+// so no link runs code by being opened)
+const SCRIPT_STORAGE_KEY = 'cksc-admin-order-script'
+
+function storedScript() {
+  try {
+    return window.localStorage.getItem(SCRIPT_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeScript(code) {
+  try {
+    if (code === DEFAULT_ORDER_SCRIPT) window.localStorage.removeItem(SCRIPT_STORAGE_KEY)
+    else window.localStorage.setItem(SCRIPT_STORAGE_KEY, code)
+  } catch {
+    // private mode or storage full: the code lasts until the page closes
+  }
+}
 
 // The admin order list. Two modes:
 //   live   only the filters Firestore indexes (學校, 確認信, 付款, 領票): one
@@ -191,14 +218,28 @@ const normalizeSearch = (text) => text.normalize('NFKC').trim().toLowerCase()
 //          school / 確認信 filters is read once (fetchAllOrders) and filtered,
 //          counted and paged in the browser, so changing them is instant
 // The filters live in the query string (src/utils/adminOrderFilters.js).
-export function useAdminOrders({ showToast }) {
+//
+// The search box and the 篩選 panel edit drafts (searchInput, draft,
+// scriptDraft): 搜尋 (or Enter) applies them. The status tabs, removing a
+// chip and clearing apply at once.
+//
+// 程式搜尋 (super admins, `canScript()`): code run over the orders the other
+// filters select (useOrderScript); `ticketTypes()` is the types' list.
+export function useAdminOrders({ showToast, canScript = () => false, ticketTypes = () => [] }) {
   const route = useRoute()
   const router = useRouter()
   const initial = criteriaFromQuery(route.query)
   const criteria = reactive(initial.criteria)
+  const draft = reactive(copyCriteria(initial.criteria))
   const searchInput = ref(initial.search)
   const searchText = ref(initial.search)
   const searchQuery = computed(() => normalizeSearch(searchText.value))
+  const scriptDraft = ref(storedScript() ?? DEFAULT_ORDER_SCRIPT)
+  // the 使用程式搜尋 box, applied by 搜尋 like the rest
+  const scriptEnabled = ref(false)
+  const appliedScript = ref('')
+  const draftScript = computed(() => (scriptEnabled.value && canScript() ? scriptDraft.value : ''))
+  watch(scriptDraft, storeScript)
 
   const liveOrders = ref([])
   const loading = ref(true)
@@ -227,7 +268,6 @@ export function useAdminOrders({ showToast }) {
   let summarySequence = 0
   let summaryFilterKey = ''
   let summaryTimer
-  let searchTimer
 
   const currentTab = computed(() => tabOf(criteria))
   const activeTab = computed(() => currentTab.value?.id || '')
@@ -238,12 +278,17 @@ export function useAdminOrders({ showToast }) {
     ...(typeof criteria.delivered === 'boolean' ? { delivered: criteria.delivered } : {})
   }))
   const isSearching = computed(() => Boolean(searchQuery.value))
-  const localMode = computed(() => isSearching.value || localFilterCount(criteria) > 0)
+  const scripting = computed(() => Boolean(appliedScript.value))
+  const localMode = computed(() => isSearching.value || scripting.value || localFilterCount(criteria) > 0)
   // the filters in the 篩選 panel (the tabs and search show by themselves)
   const activeFilterCount = computed(() =>
-    localFilterCount(criteria) + (criteria.school !== 'all') + (criteria.emailStatus !== 'all'))
+    localFilterCount(criteria) + (criteria.school !== 'all') + (criteria.emailStatus !== 'all') + scripting.value)
+  // something typed or chosen that 搜尋 has not applied yet
+  const searchPending = computed(() => searchInput.value.trim() !== searchText.value ||
+    !sameCriteria(draft, criteria) || draftScript.value !== appliedScript.value)
   const deliveredOnly = computed(() => criteria.delivered === true)
   const heading = computed(() => {
+    if (scripting.value) return '程式搜尋結果'
     if (isSearching.value) return '搜尋結果'
     return currentTab.value?.heading || '篩選結果'
   })
@@ -256,13 +301,26 @@ export function useAdminOrders({ showToast }) {
     const matchesText = createOrderMatcher(searchQuery.value)
     return pool.value.filter((order) => fine(order) && matchesText(order))
   })
-  const localMatches = computed(() => {
+  // what 程式搜尋 runs on: the filters, the search and the status tab
+  const filteredMatches = computed(() => {
     const status = createOrderFilter({ paid: criteria.paid, delivered: criteria.delivered })
     return localBase.value.filter(status)
   })
+  const script = useOrderScript({
+    code: appliedScript,
+    orders: computed(() => (scripting.value && localMode.value && pool.value ? filteredMatches.value : null)),
+    ticketTypes: () => Object.fromEntries(ticketTypes().map((type) => [type.id, toRaw(type)]))
+  })
+  const localMatches = computed(() => (scripting.value
+    ? filteredMatches.value.filter(script.matches)
+    : filteredMatches.value))
+  // With 程式搜尋, a tab whose orders the code has not all run on (it runs
+  // on the open tab's) has no count: null
   const localCounts = computed(() => Object.fromEntries(STATUS_TABS.map((tab) => {
     const status = createOrderFilter({ paid: tab.paid, delivered: tab.delivered })
-    return [tab.id, localBase.value.filter(status).length]
+    const orders = localBase.value.filter(status)
+    if (!scripting.value) return [tab.id, orders.length]
+    return [tab.id, orders.every(script.hasResult) ? orders.filter(script.matches).length : null]
   })))
 
   async function loadPool({ force = false } = {}) {
@@ -344,6 +402,7 @@ export function useAdminOrders({ showToast }) {
       summaryFilterKey = ''
       ++summarySequence
       clearTimeout(summaryTimer)
+      if (reload) script.clearHistory()
       loadPool({ force: reload })
       return
     }
@@ -414,40 +473,64 @@ export function useAdminOrders({ showToast }) {
 
   /* ---------- filters, search and the query string ---------- */
 
+  // the tabs apply at once, to the draft too
   function setActiveTab(id) {
     const tab = STATUS_TABS.find((item) => item.id === id)
     if (!tab) return
-    criteria.paid = tab.paid
-    criteria.delivered = tab.delivered
+    for (const target of [criteria, draft]) {
+      target.paid = tab.paid
+      target.delivered = tab.delivered
+    }
   }
 
-  function setCriteria(next) {
-    Object.assign(criteria, next)
+  // a choice in the 篩選 panel, applied by 搜尋
+  function setDraft(next) {
+    Object.assign(draft, next)
+  }
+
+  // 搜尋: the search box, the 篩選 panel and 程式搜尋 as they are now. The
+  // code runs again even when nothing changed.
+  function applySearch() {
+    Object.assign(criteria, copyCriteria(draft))
+    searchText.value = searchInput.value.trim()
+    appliedScript.value = draftScript.value
+    if (localMode.value) pageNumber.value = 1
+    if (scripting.value) script.restart()
+  }
+
+  // a chip's ✕: that filter goes at once, from the draft too
+  function removeFilter(key) {
+    if (key === 'script') {
+      appliedScript.value = ''
+      scriptEnabled.value = false
+      return
+    }
+    Object.assign(criteria, removeChip(criteria, key))
+    Object.assign(draft, removeChip(draft, key))
   }
 
   function clearFilters() {
     const { paid, delivered } = criteria
     Object.assign(criteria, emptyCriteria(), { paid, delivered })
+    Object.assign(draft, emptyCriteria(), { paid, delivered })
+    appliedScript.value = ''
+    scriptEnabled.value = false
     clearSearch()
   }
 
   function clearSearch() {
-    clearTimeout(searchTimer)
     searchInput.value = ''
     searchText.value = ''
   }
 
-  watch(searchInput, (value) => {
-    clearTimeout(searchTimer)
-    // clearing returns at once; typing waits for a pause
-    if (!value.trim()) searchText.value = ''
-    else searchTimer = setTimeout(() => { searchText.value = value.trim() }, 250)
-  })
+  function resetScript() {
+    scriptDraft.value = DEFAULT_ORDER_SCRIPT
+  }
 
   watch([serverFilters, localMode], () => { if (started) fetchOrders({ reset: true }) })
   // the browser-side filters only page back to the start
   watch(
-    () => [searchQuery.value, ...LOCAL_FILTER_KEYS.map((key) => JSON.stringify(criteria[key]))],
+    () => [searchQuery.value, appliedScript.value, ...LOCAL_FILTER_KEYS.map((key) => JSON.stringify(criteria[key]))],
     () => { if (localMode.value) pageNumber.value = 1 }
   )
 
@@ -463,7 +546,7 @@ export function useAdminOrders({ showToast }) {
     if (sameQuery(queryOf(), query)) return
     const next = criteriaFromQuery(query)
     Object.assign(criteria, next.criteria)
-    clearTimeout(searchTimer)
+    Object.assign(draft, copyCriteria(next.criteria))
     searchInput.value = next.search
     searchText.value = next.search
   })
@@ -471,7 +554,6 @@ export function useAdminOrders({ showToast }) {
   onScopeDispose(() => {
     unsubscribe?.()
     poolController?.abort()
-    clearTimeout(searchTimer)
     clearTimeout(summaryTimer)
     ++pageSequence
     ++summarySequence
@@ -535,11 +617,16 @@ export function useAdminOrders({ showToast }) {
 
   async function exportToExcel() {
     if (exporting.value) return
+    if (scripting.value && script.state.running) {
+      showToast('程式搜尋還在執行，跑完再匯出。')
+      return
+    }
     exporting.value = true
     // Freeze what is exported before awaiting imports/reads: in local mode
     // every match (all pages), otherwise everything the filters select
     const exportFilters = { ...serverFilters.value }
     const localOrders = localMode.value ? [...localMatches.value] : null
+    const notes = scripting.value ? new Map(localOrders.map((order) => [order.id, script.noteOf(order)])) : null
     const tab = currentTab.value
     const onlyDelivered = exportFilters.delivered === true
     const label = localOrders || !tab ? '篩選結果' : tab.id === 'all' ? '' : tab.label
@@ -564,7 +651,7 @@ export function useAdminOrders({ showToast }) {
         })
       }
       const sheetPrefix = label || '全部'
-      const { rows, merges } = buildOrderRows(exportOrders)
+      const { rows, merges } = buildOrderRows(exportOrders, notes && ((order) => notes.get(order.id) || ''))
       const workbook = new ExcelJS.Workbook()
       appendJsonWorksheet(workbook, `${sheetPrefix}票券統計`, summaryRows)
       appendJsonWorksheet(workbook, `${sheetPrefix}訂單明細`, rows, merges)
@@ -588,9 +675,10 @@ export function useAdminOrders({ showToast }) {
   return {
     // 路宣 sales sit under STREET_SCHOOL, for the list filter and notices alike
     schools: [...SCHOOLS, STREET_SCHOOL],
-    criteria, searchInput, searchQuery, isSearching, localMode, activeFilterCount,
+    criteria, draft, searchInput, searchText, searchQuery, searchPending, isSearching, localMode, activeFilterCount,
     statusTabs: STATUS_TABS, activeTab, currentTab, heading, statusCounts, deliveredOnly,
-    setActiveTab, setCriteria, clearFilters, clearSearch,
+    setActiveTab, setDraft, applySearch, removeFilter, clearFilters, clearSearch,
+    scriptDraft, scriptEnabled, scripting, script, resetScript,
     currentOrders, currentStats, loading, loadError, fromCache, poolProgress, poolUpdatedAt, matchCount,
     summary, summaryError, summaryLoading, refreshSummary,
     pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,

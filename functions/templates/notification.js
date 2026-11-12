@@ -35,7 +35,11 @@ export function generateOrderNotificationHTML({
   paymentTime,
   pickupTime,
   location,
-  message
+  message,
+  // 寄信給購票人 (lib/buyerMessages.js): the order the message is about, and
+  // the heading of its kind (訂單通知, 無效訂單通知)
+  orderId = '',
+  heading = ''
 }) {
   if (type === 'survey') return generatePartySurveyInvitationHTML();
 
@@ -70,7 +74,12 @@ export function generateOrderNotificationHTML({
           ${sectionHeading('01', '通知內容')}
           <p style="margin:0;font-family:${FONT};font-size:14px;line-height:1.9;color:${C.text};word-break:break-word;">
             ${escapeHtmlPreserveBreaks(message)}
-          </p>`);
+          </p>`) +
+      (orderId
+        ? cardSection(`
+          ${sectionHeading('02', '相關訂單')}
+          ${detailList([['票券編號', escapeHtml(orderId), { mono: true }]])}`)
+        : '');
   } else {
     const schedule = (sharedTime !== null
       ? [['時間', escapeHtml(sharedTime)]]
@@ -95,7 +104,7 @@ export function generateOrderNotificationHTML({
         <td style="padding:0;">
           ${intro({
             eyebrow: TYPE_EYEBROWS[knownType],
-            heading: isCustom ? '活動通知' : label,
+            heading: isCustom ? (orderId ? heading || '訂單通知' : '活動通知') : label,
             lead: isCustom ? '' : `親愛的購票者您好：<br>請於以下時間、地點完成${task}。`
           })}
         </td>

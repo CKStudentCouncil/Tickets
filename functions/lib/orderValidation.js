@@ -68,6 +68,15 @@ export function cleanBirthday(value, now = new Date()) {
   return `${String(year).padStart(3, '0')}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
 }
 
+// 無效訂單 (invalidOrders.js): once a 無效訂單通知 has reached the buyer, or a
+// super admin recorded one sent some other way, the order's `invalid`
+// { at, via, byUid, byName, ... } is set and its tickets cannot be collected
+// (updateOrderDelivery) until a super admin clears it. Keep in sync with
+// src/utils/invalidOrders.js
+export function isInvalidOrder(order) {
+  return !!order?.invalid && typeof order.invalid === 'object'
+}
+
 // A buyer's name as compared between orders: its letters and digits only,
 // so spaces, dots and capitals do not make another person. Keep in sync
 // with src/utils/birthday.js

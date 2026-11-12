@@ -33,12 +33,22 @@
       <p class="same-person-hint">請核對證件，確認是不是同一人用多個帳號購票</p>
     </div>
 
+    <!-- 無效訂單 (src/utils/invalidOrders.js): nothing collects it -->
+    <div v-if="checks.invalid" class="banner bad invalid" role="alert">
+      <p class="invalid-title">
+        <Ban :size="18" aria-hidden="true" />
+        <span>無效訂單，不得領票</span>
+      </p>
+      <p v-if="invalidLine" class="invalid-text">{{ invalidLine }}</p>
+      <p class="invalid-hint">購票人說明後如確認可以領票，請總召到違規訂單查詢或訂單頁解除無效</p>
+    </div>
+
     <p v-if="order.delivered" class="banner bad" role="alert">
       <TriangleAlert :size="18" aria-hidden="true" />
       <span>已領票{{ deliveredBy }}，不能再領</span>
     </p>
 
-    <ol v-else class="rows" aria-label="領票檢查">
+    <ol v-else-if="!checks.invalid" class="rows" aria-label="領票檢查">
       <li v-for="row in checks.rows" :key="row.key" class="row" :class="row.state">
         <span class="mark" aria-hidden="true">
           <Check v-if="row.state === 'done'" :size="18" :stroke-width="3" />
@@ -78,7 +88,7 @@
 
     <!-- the paper tickets to hand over (not yet collected) or handed over -->
     <TicketSerialBox
-      v-if="serialRows.length"
+      v-if="serialRows.length && (order.delivered || !checks.invalid)"
       ref="serialBox"
       :rows="serialRows"
       :title="order.delivered ? '紙本票號' : '交付紙本票'"
@@ -92,7 +102,7 @@
     />
 
     <button
-      v-if="!order.delivered"
+      v-if="!order.delivered && !checks.invalid"
       type="button"
       class="collect-button"
       :class="{ ready: checks.canCollect, auto: counting }"
@@ -201,11 +211,12 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { Banknote, Check, ChevronRight, Eye, ScanLine, ShieldAlert, TriangleAlert, X } from 'lucide-vue-next'
+import { Ban, Banknote, Check, ChevronRight, Eye, ScanLine, ShieldAlert, TriangleAlert, X } from 'lucide-vue-next'
 import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { ID_CHECK_METHODS, ID_NOTE_MAX } from 'src/data/pickup'
 import { HOME_SCHOOL, accountStudent } from 'src/data/schools'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
+import { invalidText } from 'src/utils/invalidOrders'
 import { unfinishedRows } from 'src/utils/pickupChecks'
 
 // One order's pickup checklist (src/utils/pickupChecks.js): a row per check,
@@ -265,7 +276,9 @@ const itemsOf = (order) => (order.items || []).map((item) => `${item.name} × ${
 const itemsText = computed(() => itemsOf(props.order))
 const skipped = computed(() => unfinishedRows(props.checks))
 // an unpaid order is paid in the same step (checks.autoPay: admins)
-const canForce = computed(() => props.isAdmin && !props.order.delivered && skipped.value.length > 0)
+const canForce = computed(() => props.isAdmin && !props.order.delivered && !props.checks.invalid && skipped.value.length > 0)
+// when and how the 無效訂單通知 went out
+const invalidLine = computed(() => invalidText(props.order))
 const idReady = computed(() => !!idMethod.value && (idMethod.value !== 'other' || !!idNote.value))
 const counting = computed(() => props.autoMs > 0 && !props.busy && !props.order.delivered)
 
@@ -416,14 +429,34 @@ defineExpose({
   color: var(--warn);
 }
 
-.same-person {
+.same-person,
+.invalid {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
 }
 
-.same-person p {
+.same-person p,
+.invalid p {
   margin: 0;
+}
+
+.invalid-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+
+.invalid-text {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.invalid-hint {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .same-person-title {

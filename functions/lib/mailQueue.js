@@ -1,7 +1,7 @@
 import * as functions from 'firebase-functions/v1'
 import { randomUUID } from 'node:crypto'
 import { db } from './common.js'
-import { REGION, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
+import { BUYER_MESSAGE_KINDS, REGION, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
 import { SES_RECIPIENTS_PER_SECOND } from './params.js'
 import { createMailQueue } from './mailQueueCore.js'
@@ -20,6 +20,15 @@ export async function buildMessage(job) {
     from: SENDER, to: NOTIFY_TO, bcc: job.recipients,
     subject: job.subject,
     html: generateOrderNotificationHTML({ type: job.type, ...job.fields }),
+    attachments: [heroAttachment()]
+  }
+  // 寄信給購票人 (buyerMessages.js): one admin's message to one order's buyer
+  if (job.kind === 'buyerMessage') return {
+    from: SENDER, to: job.to, subject: job.subject,
+    html: generateOrderNotificationHTML({
+      type: 'custom', message: job.message, orderId: job.buyerOrderId,
+      heading: (BUYER_MESSAGE_KINDS[job.messageKind] || BUYER_MESSAGE_KINDS.message).heading
+    }),
     attachments: [heroAttachment()]
   }
   if (job.kind === 'cancellation') {
@@ -94,13 +103,16 @@ export function enqueueManualOrderResend(orderId, order, actorUid, { requestId }
 }
 
 export const enqueueNotificationBatch = (id, payload) => queue.enqueue(id, payload)
+// `options.tx`: queued in the caller's transaction (a 無效訂單通知 with its order)
+export const enqueueBuyerMessage = (id, payload, options) => queue.enqueue(id, payload, options)
 
 // 訂單取消通知, queued in cancelOrders' transaction (before its writes: the
 // queue reads its job first). The cancelled order, written in the same
 // transaction, carries cancelEmailJobId so the worker records the outcome.
 export const cancellationJobId = (orderId) => `cancellation_${orderId}`
-export function enqueueCancellationNotice(tx, orderId, actorUid) {
-  return queue.enqueue(cancellationJobId(orderId), {
+// A resend (resendCancellationNotice) is another job, under its own id.
+export function enqueueCancellationNotice(tx, orderId, actorUid, jobId = cancellationJobId(orderId)) {
+  return queue.enqueue(jobId, {
     kind: 'cancellation', cancelledOrderId: orderId, recipientCount: 1, buyerCount: 1,
     createdBy: actorUid
   }, { tx })

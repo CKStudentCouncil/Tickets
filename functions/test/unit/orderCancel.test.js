@@ -87,3 +87,16 @@ test('the 訂單取消通知 says what is refunded, or that nothing is, and keep
   assert.match(unpaid, /無須付款/)
   assert.doesNotMatch(unpaid, /退還|退款金額/)
 })
+
+test('a cancellation notice is sent again only to an address, and not while one is on its way', async () => {
+  const { cancelNoticeBlock } = await import('../../lib/orderCancel.js')
+  const order = (fields) => ({ customerEmail: 'a@example.com', ...fields })
+  for (const status of ['skipped', 'accepted', 'failed', 'uncertain', undefined]) {
+    assert.equal(cancelNoticeBlock(order({ cancelEmailStatus: status })), '', String(status))
+  }
+  for (const status of ['queued', 'pending', 'retry', 'sending']) {
+    assert.match(cancelNoticeBlock(order({ cancelEmailStatus: status })), /寄送中/, status)
+  }
+  assert.equal(cancelNoticeBlock(order({ customerEmail: '' })), '這筆訂單沒有 Email')
+  assert.equal(cancelNoticeBlock(null), '這筆訂單沒有 Email')
+})

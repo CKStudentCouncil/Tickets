@@ -138,7 +138,10 @@ const routes = [
       {
         path: '',
         name: 'admin',
-        component: () => import('pages/AdminPage.vue')
+        component: () => import('pages/AdminPage.vue'),
+        // its search and filters are in the query (useAdminOrders): changing
+        // them must not open the page anew and read every order again
+        meta: { keepOnQueryChange: true }
       },
       {
         path: 'management',
@@ -291,6 +294,13 @@ const routes = [
         path: 'scalpers',
         name: 'super-admin-scalpers',
         component: () => import('pages/ScalperPage.vue')
+      },
+      {
+        // 同名同生日: orders grouped by the buyer's name and birthday (one
+        // person on several accounts, or two people alike); read only
+        path: 'same-person',
+        name: 'super-admin-same-person',
+        component: () => import('pages/SamePersonPage.vue')
       },
       {
         // 截圖追查: read the 截圖浮水印 code from a leaked screenshot and

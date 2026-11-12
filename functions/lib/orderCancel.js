@@ -212,3 +212,51 @@ export const updateRefundStatus = functions
       return data.refunded ? refundMetadata(patch) : { refundStatus: 'pending', refundedAt: null, refundedByName: '' }
     })
   })
+
+// 寄送取消通知 after the fact: to an order cancelled without a notice
+// (cancelEmailStatus 'skipped'), or again when one failed or the buyer lost
+// it. Not while one is still on its way. Each send is a new mail job, and
+// retries of one send (same requestId) queue it once.
+const CANCEL_NOTICE_IN_FLIGHT = ['queued', 'pending', 'retry', 'sending']
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/
+
+// why a cancelled order's notice cannot be sent now, or ''
+export function cancelNoticeBlock(order) {
+  const email = String(order?.customerEmail || '').trim()
+  if (!email.includes('@')) return '這筆訂單沒有 Email'
+  if (CANCEL_NOTICE_IN_FLIGHT.includes(order.cancelEmailStatus)) return '取消通知正在寄送中，請稍候再查看'
+  return ''
+}
+
+export const resendCancellationNotice = functions
+  .region(REGION)
+  .https.onCall(async (data, context) => {
+    if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
+    const orderId = String(data?.orderId || '')
+    if (!ORDER_ID_PATTERN.test(orderId)) throw new HttpsError('invalid-argument', '訂單編號無效')
+    const requestId = String(data?.requestId || '')
+    if (!REQUEST_ID_PATTERN.test(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
+
+    const ref = cancelledOrderRef(orderId)
+    const actorRef = db.doc(`users/${context.auth.uid}`)
+    const jobId = `${cancellationJobId(orderId)}_${requestId}`
+    return db.runTransaction(async (tx) => {
+      const [actorSnap, snap] = await tx.getAll(actorRef, ref)
+      const profile = actorSnap.data() || {}
+      const rank = Object.hasOwn(ROLE_RANK, profile.role) ? ROLE_RANK[profile.role] : 0
+      if (rank < ROLE_RANK.super_admin) throw new HttpsError('permission-denied', '權限不足')
+      if (!snap.exists) throw new HttpsError('not-found', '找不到已取消的訂單')
+      // a retry of a send that went through: nothing more to do
+      if (snap.data().cancelEmailJobId === jobId) return { status: 'queued', cancelEmailStatus: snap.data().cancelEmailStatus }
+      const block = cancelNoticeBlock(snap.data())
+      if (block) throw new HttpsError('failed-precondition', block)
+
+      // queued before the write below: the queue reads its job document first
+      await enqueueCancellationNotice(tx, orderId, context.auth.uid, jobId)
+      tx.update(ref, {
+        cancelEmailJobId: jobId, cancelEmailStatus: 'queued', cancelEmailUpdatedAt: Timestamp.now(),
+        cancelEmailError: FieldValue.delete()
+      })
+      return { status: 'queued', cancelEmailStatus: 'queued' }
+    })
+  })

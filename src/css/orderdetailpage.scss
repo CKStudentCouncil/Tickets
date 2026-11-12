@@ -907,3 +907,27 @@
   }
 
 }
+/* ---------- 無效訂單 (buyer view): in place of the QR code ---------- */
+
+.order-qr-card.invalid-card {
+  border-color: rgba(201, 120, 120, .38);
+  background: rgba(201, 120, 120, .07);
+  text-align: center;
+}
+
+.invalid-card-title {
+  margin: 0;
+  color: #e0a0a0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.invalid-card-text {
+  max-width: 36ch;
+  margin: 0;
+  color: rgba(242, 240, 233, .75);
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}

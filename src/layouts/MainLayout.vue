@@ -147,7 +147,12 @@
     </header>
 
     <main class="page-container">
-      <router-view v-if="!auth.loading || route.meta.authOptional" :key="$route.fullPath" />
+      <!-- a new page for another query, except where the page keeps its own
+           state in the query (meta.keepOnQueryChange) -->
+      <router-view
+        v-if="!auth.loading || route.meta.authOptional"
+        :key="route.meta.keepOnQueryChange ? route.path : route.fullPath"
+      />
       <div v-else class="loading-screen" role="status">載入中…</div>
     </main>
 
@@ -307,11 +312,12 @@ const navGroups = computed(() => {
     //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
     auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
     auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
+    auth.isSuperAdmin && { to: '/super_admin/same-person', label: '違規訂單查詢' },
     auth.isSuperAdmin && { to: '/super_admin/survey', label: '系統問卷管理' },
     auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' },
     auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },
     auth.isSuperAdmin && { to: '/admin/performer', label: '社團與藝人管理' },
-    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' }
+    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' },
   ].filter(Boolean)
 
   if (staff.length) groups.push({ key: 'staff', caption: 'STAFF', links: staff, compact: true })
