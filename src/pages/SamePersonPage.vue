@@ -2,7 +2,7 @@
   <div class="admin-page same-person-page">
     <div class="page-heading">
       <p class="eyebrow">後台管理</p>
-      <h1>同名同生日</h1>
+      <h1>違規訂單查詢</h1>
       <p class="panel-copy heading-copy">
         列出姓名與生日都相同的訂單；可能是同一人用多個帳號購票，也可能只是同名同生日的兩個人，請再核對 Email、電話與班級；這裡只讀取訂單，不會更動任何資料
       </p>

@@ -298,7 +298,6 @@ const navGroups = computed(() => {
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
     auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
     auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛紀錄' },
-    auth.isSuperAdmin && { to: '/super_admin/same-person', label: '同名同生日' },
     auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
     auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
     auth.isAdmin && { to: '/admin', label: '後台管理' },
@@ -311,7 +310,8 @@ const navGroups = computed(() => {
     auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' },
     auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },
     auth.isSuperAdmin && { to: '/admin/performer', label: '社團與藝人管理' },
-    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' }
+    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' },
+    auth.isSuperAdmin && { to: '/super_admin/same-person', label: '違規訂單查詢' },
   ].filter(Boolean)
 
   if (staff.length) groups.push({ key: 'staff', caption: 'STAFF', links: staff, compact: true })
