@@ -267,6 +267,151 @@
   vertical-align: 1px;
 }
 
+/* ---------- 截圖 (also 黃牛檢舉, ScalperTipAdminPage.vue) ---------- */
+
+.evidence-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* a preview with its number under it; the number alone if Drive gives no preview */
+.photo-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 96px;
+  border: 1px solid var(--line);
+  color: var(--ember);
+  font-size: 12px;
+  text-align: center;
+  text-decoration: none;
+  transition: border-color 0.2s ease;
+}
+
+.photo-chip img {
+  display: block;
+  width: 100%;
+  height: 96px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.photo-chip span {
+  padding: 4px 6px;
+}
+
+.photo-chip .photo-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(242, 240, 233, 0.35);
+}
+
+.photo-chip:hover,
+.photo-chip:focus-visible {
+  border-color: rgba(228, 164, 104, 0.65);
+}
+
+/* in the form: the record's screenshots and those to add, each with 移除
+   under it, then the picker (a label around a hidden file input) */
+.photo-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-grid .photo-chip a {
+  display: block;
+  color: inherit;
+}
+
+.photo-grid .photo-chip.pending {
+  border-style: dashed;
+  border-color: rgba(228, 164, 104, 0.55);
+}
+
+.photo-chip .photo-remove {
+  min-height: 40px;
+  border: none;
+  border-top: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--lunar);
+  font: inherit;
+  cursor: pointer;
+}
+
+.photo-chip .photo-remove:hover {
+  color: var(--danger);
+}
+
+.photo-chip .photo-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.photo-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px dashed rgba(228, 164, 104, 0.55);
+  background: rgba(228, 164, 104, 0.05);
+  color: var(--ember);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.scalper-page .photo-picker span {
+  color: inherit;
+  font-size: 13px;
+}
+
+/* the whole box opens the picker; the input stays focusable for keyboards */
+.photo-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.photo-picker:hover {
+  border-color: var(--ember);
+  background: rgba(228, 164, 104, 0.1);
+}
+
+.photo-picker:focus-within {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+
+.photo-picker.disabled,
+.photo-picker.disabled input {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.photo-field {
+  gap: 10px;
+}
+
+.photo-field .hint {
+  margin: 0;
+}
+
 @media (max-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr;

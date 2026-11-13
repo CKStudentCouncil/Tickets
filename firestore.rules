@@ -588,7 +588,7 @@ service cloud.firestore {
     // order, and nobody else reads them. Limits match SCALPER_LIMITS.
     function isScalperReport(data) {
       return data.keys().hasOnly([
-          'orderId', 'serials', 'customerName', 'customerEmail', 'source', 'note', 'status',
+          'orderId', 'serials', 'customerName', 'customerEmail', 'source', 'note', 'status', 'photos',
           'createdAt', 'createdByUid', 'createdByName', 'updatedAt', 'updatedByUid', 'updatedByName'
         ])
         && isShortString(data.orderId, 40)
@@ -604,11 +604,17 @@ service cloud.firestore {
         && isShortString(data.updatedByName, 80);
     }
 
+    // Screenshots are added only by addScalperReportPhotos
+    // (functions/lib/scalperReports.js), which puts them in the council's
+    // Google Drive; the page may only take some off (trashScalperReportPhotos
+    // then trashes them). scalperReportFolders falls through to the
+    // deny-all rule below.
     match /scalperReports/{reportId} {
       allow read, delete: if isSuperAdmin();
 
       allow create: if isSuperAdmin()
         && isScalperReport(request.resource.data)
+        && !('photos' in request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.createdByUid == request.auth.uid
         && isShortString(request.resource.data.createdByName, 80);
@@ -617,7 +623,12 @@ service cloud.firestore {
       allow update: if isSuperAdmin()
         && isScalperReport(request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['createdAt', 'createdByUid', 'createdByName']);
+          .hasAny(['createdAt', 'createdByUid', 'createdByName'])
+        && (!('photos' in request.resource.data) || (
+          'photos' in resource.data
+          && request.resource.data.photos is list
+          && resource.data.photos.hasAll(request.resource.data.photos)
+        ));
     }
 
     // =========================

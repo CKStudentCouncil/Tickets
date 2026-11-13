@@ -52,6 +52,10 @@ test('檢舉黃牛 is checked with the limits, platforms and link rule of its pa
   assert.equal(page.MAX_TIP_PHOTO_BYTES, server.MAX_TIP_PHOTO_BYTES)
   assert.equal(page.MAX_TIPS_PER_DAY, server.MAX_TIPS_PER_DAY)
   assert.equal(page.TIP_FOLDER_NAME, server.TIP_FOLDER_NAME)
+  const reports = await import('../../lib/scalperReports.js')
+  assert.equal(page.MAX_REPORT_PHOTOS, reports.MAX_REPORT_PHOTOS)
+  assert.equal(page.MAX_REPORT_PHOTO_BYTES, reports.MAX_REPORT_PHOTO_BYTES)
+  assert.equal(page.REPORT_FOLDER_NAME, reports.REPORT_FOLDER_NAME)
   assert.equal(page.ORDER_ID_PATTERN.source, server.ORDER_ID_PATTERN.source)
   for (const link of ['https://www.instagram.com/p/1/', 'dcard.tw/f/ck', 'HTTP://A.TW', 'javascript:alert(1)', 'localhost:3000', 'https://u:p@a.tw', '中文', '']) {
     assert.equal(pageUtils.cleanLink(link), server.cleanLink(link), link)

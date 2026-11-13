@@ -1,5 +1,6 @@
 import {
   addDoc,
+  arrayRemove,
   collection,
   deleteDoc,
   doc,
@@ -10,7 +11,9 @@ import {
   updateDoc,
   where
 } from 'firebase/firestore'
-import { db } from 'src/boot/firebase'
+import { httpsCallable } from 'firebase/functions'
+import { db, functions } from 'src/boot/firebase'
+import { RETRYABLE } from 'src/services/orderService'
 import { parseDate } from 'src/utils/datetime'
 import { SHARED_STACK } from 'src/utils/ticketSerials'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
@@ -19,9 +22,14 @@ import { fetchTicketTypes } from 'src/services/ticketTypeService'
 // orders and paper ticket numbers they suspect were bought to be resold.
 // Only notes: nothing here changes or cancels an order (取消與退款 does).
 //   scalperReports/{id}  { orderId, serials, customerName, customerEmail,
-//                          source, note, status, created… / updated… }
+//                          source, note, status, created… / updated…,
+//                          photos: [{ fileId, name, contentType, size, url,
+//                          requestId }] }
 // The buyer's name and email are copied in when an order is linked, so the
 // note still says who it was after the order is cancelled or purged.
+// Screenshots are put in the council's Google Drive and added to a record by
+// addScalperReportPhotos (functions/lib/scalperReports.js); the page may
+// only take them off, and those taken off go to the Drive's trash.
 
 // Keep in sync with firestore.rules (scalperReports)
 export const SCALPER_STATUSES = {
@@ -38,6 +46,12 @@ export const SCALPER_LIMITS = {
   note: 1000,
   actorName: 80
 }
+
+// The screenshots are shrunk in the browser first (src/utils/invoiceFiles.js);
+// their limits are in src/data/scalperTips.js
+export { MAX_REPORT_PHOTOS, MAX_REPORT_PHOTO_BYTES } from 'src/data/scalperTips'
+
+const addPhotosCallable = httpsCallable(functions, 'addScalperReportPhotos', { timeout: 120_000 })
 
 const reportsRef = () => collection(db, 'scalperReports')
 
@@ -77,13 +91,32 @@ export async function createScalperReport(report, actor) {
   return ref.id
 }
 
-export function updateScalperReport(id, report, actor) {
+// removedPhotos: screenshots of the record to take off, as it holds them
+export function updateScalperReport(id, report, actor, removedPhotos = []) {
   return updateDoc(doc(db, 'scalperReports', id), {
     ...fieldsOf(report),
+    ...(removedPhotos.length ? { photos: arrayRemove(...removedPhotos) } : {}),
     updatedAt: serverTimestamp(),
     updatedByUid: actor.uid,
     updatedByName: clip(actor.name, SCALPER_LIMITS.actorName)
   })
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// { requestId, reportId, photos: [{ name, contentType, data }] } (data in
+// base64); returns all of the record's screenshots. Retries a lost or busy
+// call with the same requestId, so they are added once.
+export async function addScalperReportPhotos(input) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { data } = await addPhotosCallable(input)
+      return data.photos
+    } catch (error) {
+      if (!RETRYABLE.includes(error?.code) || attempt >= 3) throw error
+      await wait(500 * attempt + Math.random() * 1000)
+    }
+  }
 }
 
 export function deleteScalperReport(id) {
