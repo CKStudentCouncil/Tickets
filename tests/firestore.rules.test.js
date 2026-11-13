@@ -9,6 +9,8 @@ import {
   initializeTestEnvironment
 } from '@firebase/rules-unit-testing'
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   collectionGroup,
   deleteDoc,
@@ -1677,6 +1679,41 @@ describe('黃牛紀錄 (scalperReports)', () => {
     await assertFails(edit({ noticeError: 'x' }))
     // nor written into a new one
     await assertFails(setDoc(doc(db, 'scalperReports', 'new'), report(staff.superAdmin, { noticeStatus: 'accepted' })))
+  })
+
+  test('screenshots are added only by the function; the page may only take some off', async () => {
+    const shot = (fileId) => ({ fileId, name: `${fileId}.jpg`, contentType: 'image/jpeg', size: 1000, url: `https://drive.google.com/file/d/${fileId}/view`, requestId: 'scalper-report-photos-0001' })
+    const db = as(staff.superAdmin)
+    await assertFails(setDoc(doc(db, 'scalperReports', 'with-photos'), report(staff.superAdmin, { photos: [shot('a')] })))
+    await assertFails(setDoc(doc(db, 'scalperReports', 'empty-photos'), report(staff.superAdmin, { photos: [] })))
+
+    await seed({ photos: [shot('a'), shot('b')] })
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召',
+        ...fields
+      })
+    await assertFails(edit({ photos: arrayUnion(shot('c')) }))
+    await assertFails(edit({ photos: [shot('a'), { ...shot('b'), url: 'https://evil.example/b' }] }))
+    await assertFails(edit({ photos: 'none' }))
+    await assertSucceeds(edit({ note: '改了備註' }))
+    await assertSucceeds(edit({ photos: arrayRemove(shot('b')) }))
+    await assertSucceeds(edit({ photos: [] }))
+    await assertFails(edit({ photos: [shot('a')] }))
+  })
+
+  test('a record without screenshots cannot be given one', async () => {
+    await seed()
+    await assertFails(
+      updateDoc(doc(as(staff.superAdmin), 'scalperReports', REPORT_ID), {
+        photos: [{ fileId: 'x' }],
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召'
+      })
+    )
   })
 })
 

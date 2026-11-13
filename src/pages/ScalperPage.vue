@@ -136,6 +136,69 @@
           />
         </label>
 
+        <div class="field photo-field">
+          <span id="photo-label">截圖 <small>最多 {{ MAX_REPORT_PHOTOS }} 張，存在學生會的 Google 雲端硬碟</small></span>
+          <ul v-if="photoCount" class="photo-grid" aria-labelledby="photo-label">
+            <li v-for="(photo, index) in keptPhotos" :key="photo.fileId" class="photo-chip">
+              <a :href="photo.url" :title="photo.name" target="_blank" rel="noopener noreferrer">
+                <img
+                  v-if="!brokenThumbs.has(photo.fileId)"
+                  :src="thumbnailUrl(photo)"
+                  :alt="`截圖 ${index + 1}`"
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  @error="markBroken(photo)"
+                >
+                <span v-else class="photo-placeholder" :aria-label="`截圖 ${index + 1}`">
+                  <ImageIcon :size="22" :stroke-width="1.5" aria-hidden="true" />
+                </span>
+              </a>
+              <button type="button" class="photo-remove" :disabled="saving" :aria-label="`移除截圖 ${index + 1}`" @click="removeSavedPhoto(photo)">
+                移除
+              </button>
+            </li>
+            <li v-for="(photo, index) in tipPhotos" :key="`tip-${photo.fileId}`" class="photo-chip pending">
+              <a :href="photo.url" :title="photo.name" target="_blank" rel="noopener noreferrer">
+                <img
+                  v-if="!brokenThumbs.has(photo.fileId)"
+                  :src="thumbnailUrl(photo)"
+                  :alt="`檢舉截圖 ${index + 1}`"
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  @error="markBroken(photo)"
+                >
+                <span v-else class="photo-placeholder" :aria-label="`檢舉截圖 ${index + 1}`">
+                  <ImageIcon :size="22" :stroke-width="1.5" aria-hidden="true" />
+                </span>
+              </a>
+              <button type="button" class="photo-remove" :disabled="saving" :aria-label="`不帶入檢舉截圖 ${index + 1}`" @click="removeTipPhoto(photo)">
+                移除
+              </button>
+            </li>
+            <li v-for="item in newPhotos" :key="item.key" class="photo-chip pending">
+              <img :src="item.previewUrl" :alt="item.name" :title="item.name">
+              <button type="button" class="photo-remove" :disabled="saving" :aria-label="`移除 ${item.name}`" @click="removeNewPhoto(item)">
+                移除
+              </button>
+            </li>
+          </ul>
+          <label v-if="photoCount < MAX_REPORT_PHOTOS" class="photo-picker" :class="{ disabled: saving || preparing }">
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              aria-labelledby="photo-label"
+              aria-describedby="photo-hint"
+              :disabled="saving || preparing"
+              @change="addPhotos"
+            >
+            <ImagePlus :size="18" :stroke-width="1.75" aria-hidden="true" />
+            <span>{{ preparing ? '處理中…' : photoCount ? '再加截圖' : '加入截圖' }}</span>
+          </label>
+          <p v-if="photoError" id="photo-hint" class="hint bad" role="alert">{{ photoError }}</p>
+          <p v-else-if="photoChangesText" id="photo-hint" class="hint">{{ photoChangesText }}</p>
+        </div>
+
         <p v-if="formError" class="error-line" role="alert">{{ formError }}</p>
         <div class="form-actions">
           <button type="submit" class="btn" :disabled="saving">{{ saving ? '儲存中…' : editingId ? '儲存變更' : '新增紀錄' }}</button>
@@ -212,6 +275,30 @@
               <template v-else>{{ report.source }}</template>
             </p>
             <p v-if="report.customerEmail" class="row-meta">{{ report.customerEmail }}</p>
+            <div v-if="report.photos?.length" class="evidence-photos">
+              <a
+                v-for="(photo, index) in report.photos"
+                :key="photo.fileId"
+                :href="photo.url"
+                :title="photo.name"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="photo-chip"
+              >
+                <img
+                  v-if="!brokenThumbs.has(photo.fileId)"
+                  :src="thumbnailUrl(photo)"
+                  alt=""
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  @error="markBroken(photo)"
+                >
+                <span v-else class="photo-placeholder" aria-hidden="true">
+                  <ImageIcon :size="22" :stroke-width="1.5" />
+                </span>
+                <span>截圖 {{ index + 1 }}</span>
+              </a>
+            </div>
             <p v-if="relatedCount(report)" class="row-meta warn">
               另有 {{ relatedCount(report) }} 筆紀錄是同一個買家、訂單或票號
             </p>
@@ -257,11 +344,16 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { Image as ImageIcon, ImagePlus } from 'lucide-vue-next'
+import { createRequestId } from 'src/services/orderService'
 import { fetchCancelledOrder, fetchOrder } from 'src/services/orderService'
 import { fetchScalperTip } from 'src/services/scalperTipService'
 import {
+  MAX_REPORT_PHOTOS,
+  MAX_REPORT_PHOTO_BYTES,
   SCALPER_LIMITS,
   SCALPER_STATUSES,
+  addScalperReportPhotos,
   createScalperReport,
   deleteScalperReport,
   fetchScalperReports,
@@ -272,6 +364,7 @@ import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
 import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } from 'src/utils/ticketSerials'
+import { InvoiceFileError, blobToBase64, formatFileSize, prepareInvoiceFile } from 'src/utils/invoiceFiles'
 import { ORDER_ID_PATTERN } from 'src/utils/ticketQr'
 import { cleanOrderId, recordDraft } from 'src/utils/scalperTips'
 import { canNotify, noticeAddress, noticeCounts, noticeState, noticeTargets, wasNotified } from 'src/utils/scalperNotices'
@@ -433,7 +526,9 @@ const saving = ref(false)
 const formError = ref('')
 const formPanel = ref(null)
 
-const formTouched = computed(() => JSON.stringify(form) !== JSON.stringify(emptyForm()))
+const formTouched = computed(
+  () => JSON.stringify(form) !== JSON.stringify(emptyForm()) || newPhotos.value.length > 0 || tipPhotos.value.length > 0 || removedPhotos.value.length > 0
+)
 
 // what was typed in 紙本票號, as numbers and the pieces that are not one
 const parsedSerials = computed(() => parseSerialList(form.serialsText))
@@ -467,6 +562,7 @@ function resetForm() {
   Object.assign(form, emptyForm())
   editingId.value = ''
   formError.value = ''
+  clearPhotos()
   filledSerialsText = ''
   clearTimeout(autoLookupTimer)
   clearLookup()
@@ -484,6 +580,8 @@ async function edit(report) {
   })
   editingId.value = report.id
   formError.value = ''
+  clearPhotos()
+  savedPhotos.value = report.photos || []
   filledSerialsText = ''
   clearTimeout(autoLookupTimer)
   clearLookup()
@@ -506,25 +604,42 @@ async function save() {
     formError.value = '請填訂單編號或票號'
     return
   }
+  if (photoBytes.value > MAX_REPORT_PHOTO_BYTES) {
+    formError.value = tooBigText
+    return
+  }
   if (!auth.user?.uid) {
     formError.value = '登入狀態已失效，請重新登入'
     return
   }
 
   saving.value = true
+  const wasEditing = Boolean(editingId.value)
+  let id = editingId.value
   try {
     const report = { ...form, serials }
-    if (editingId.value) {
-      await updateScalperReport(editingId.value, report, actor())
-      toast.show('紀錄已更新')
-    } else {
-      await createScalperReport(report, actor())
-      toast.show('已新增紀錄')
-    }
+    if (id) await updateScalperReport(id, report, actor(), removedPhotos.value)
+    else id = await createScalperReport(report, actor())
+  } catch (error) {
+    formError.value = error?.code === 'permission-denied' ? '沒有權限，或資料格式不符，請重新整理後再試' : '儲存失敗，請檢查網路後重試'
+    saving.value = false
+    return
+  }
+
+  try {
+    if (newPhotos.value.length || tipPhotos.value.length) await uploadPhotos(id)
+    toast.show(wasEditing ? '紀錄已更新' : '已新增紀錄')
     resetForm()
     await load()
   } catch (error) {
-    formError.value = error?.code === 'permission-denied' ? '沒有權限，或資料格式不符，請重新整理後再試' : '儲存失敗，請檢查網路後重試'
+    if (!(error?.code || '').startsWith('functions/')) console.error('Upload screenshots error:', error)
+    // The record is saved: it stays open for editing with the screenshots
+    // still to go, so 儲存變更 tries them again (with the same requestId)
+    await load()
+    editingId.value = id
+    savedPhotos.value = reports.value.find((item) => item.id === id)?.photos || []
+    removedPhotos.value = []
+    formError.value = `紀錄已儲存，但截圖沒有上傳（${uploadErrorText(error)}）；按「儲存變更」再試一次`
   } finally {
     saving.value = false
   }
@@ -536,7 +651,8 @@ async function remove(report) {
   const what = [report.orderId, report.customerName, report.serials?.length && `票號 ${serialsText(report.serials)}`]
     .filter(Boolean)
     .join('・')
-  if (!window.confirm(`確定要刪除這筆黃牛紀錄嗎？\n${what}`)) return
+  const photos = report.photos?.length ? `\n它的 ${report.photos.length} 張截圖會移到雲端硬碟的垃圾桶` : ''
+  if (!window.confirm(`確定要刪除這筆黃牛紀錄嗎？\n${what}${photos}`)) return
 
   deleting.value = new Set([...deleting.value, report.id])
   try {
@@ -551,6 +667,129 @@ async function remove(report) {
     next.delete(report.id)
     deleting.value = next
   }
+}
+
+/* ---------- 截圖 (shrunk as 報帳 invoices are, src/utils/invoiceFiles.js) ---------- */
+
+// Drive's preview of a file anyone with the link may view; a failed one
+// leaves a placeholder, which still opens the file
+const thumbnailUrl = (photo) => `https://drive.google.com/thumbnail?id=${encodeURIComponent(photo.fileId)}&sz=w240`
+const brokenThumbs = ref(new Set())
+function markBroken(photo) {
+  brokenThumbs.value = new Set([...brokenThumbs.value, photo.fileId])
+}
+
+// the record's screenshots while it is edited, and those to take off
+const savedPhotos = ref([])
+const removedPhotos = ref([])
+const keptPhotos = computed(() => savedPhotos.value.filter((photo) => !removedPhotos.value.includes(photo)))
+// picked here, uploaded when the record is saved
+const newPhotos = ref([])
+const preparing = ref(false)
+const photoError = ref('')
+let photoKey = 0
+// one per set of new screenshots, so a retried upload adds them once
+let photoRequestId = null
+// a tip's screenshots, when the record is started from it (記入黃牛紀錄):
+// copied into the record's folder when it is saved
+const tipPhotos = ref([])
+let tipPhotosFrom = ''
+
+const photoCount = computed(() => keptPhotos.value.length + tipPhotos.value.length + newPhotos.value.length)
+const photoBytes = computed(() => newPhotos.value.reduce((total, item) => total + item.size, 0))
+const tooBigText = `新加的截圖合計超過 ${formatFileSize(MAX_REPORT_PHOTO_BYTES)}，請先儲存一部分`
+
+const photoChangesText = computed(() =>
+  [
+    tipPhotos.value.length && `儲存時帶入檢舉的 ${tipPhotos.value.length} 張`,
+    newPhotos.value.length && `儲存時上傳 ${newPhotos.value.length} 張（${formatFileSize(photoBytes.value)}）`,
+    removedPhotos.value.length && `移除 ${removedPhotos.value.length} 張`
+  ].filter(Boolean).join('，')
+)
+
+async function addPhotos(event) {
+  const picked = [...(event.target.files || [])]
+  // the same file can be picked again after it was removed
+  event.target.value = ''
+  if (!picked.length) return
+
+  photoError.value = ''
+  const room = MAX_REPORT_PHOTOS - photoCount.value
+  if (picked.length > room) photoError.value = `一筆紀錄最多 ${MAX_REPORT_PHOTOS} 張，多的沒有加入`
+
+  preparing.value = true
+  try {
+    for (const file of picked.slice(0, room)) {
+      if (file.type === 'application/pdf') {
+        photoError.value = `「${file.name}」不是圖片，請改附截圖`
+        continue
+      }
+      try {
+        newPhotos.value.push({ key: ++photoKey, ...(await prepareInvoiceFile(file)) })
+        photoRequestId = null
+      } catch (error) {
+        if (!(error instanceof InvoiceFileError)) console.error('Prepare screenshot error:', error)
+        photoError.value = error instanceof InvoiceFileError ? error.message : `無法處理「${file.name}」，請換一張`
+      }
+    }
+    if (photoBytes.value > MAX_REPORT_PHOTO_BYTES) photoError.value = tooBigText
+  } finally {
+    preparing.value = false
+  }
+}
+
+function removeNewPhoto(item) {
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+  newPhotos.value = newPhotos.value.filter((other) => other.key !== item.key)
+  photoRequestId = null
+  photoError.value = photoBytes.value > MAX_REPORT_PHOTO_BYTES ? tooBigText : ''
+}
+
+function removeTipPhoto(photo) {
+  tipPhotos.value = tipPhotos.value.filter((other) => other !== photo)
+  photoRequestId = null
+}
+
+function removeSavedPhoto(photo) {
+  removedPhotos.value = [...removedPhotos.value, photo]
+}
+
+function clearPhotos() {
+  newPhotos.value.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl))
+  newPhotos.value = []
+  savedPhotos.value = []
+  removedPhotos.value = []
+  tipPhotos.value = []
+  tipPhotosFrom = ''
+  photoError.value = ''
+  photoRequestId = null
+}
+
+onBeforeUnmount(clearPhotos)
+
+async function uploadPhotos(reportId) {
+  photoRequestId ||= createRequestId()
+  const photos = await Promise.all(newPhotos.value.map(async (item) => ({
+    name: item.name,
+    contentType: item.contentType,
+    data: await blobToBase64(item.blob)
+  })))
+  await addScalperReportPhotos({
+    requestId: photoRequestId,
+    reportId,
+    photos,
+    tipId: tipPhotosFrom,
+    tipFileIds: tipPhotos.value.map((photo) => photo.fileId)
+  })
+}
+
+function uploadErrorText(error) {
+  const code = error?.code || ''
+  if (code === 'functions/permission-denied') return '沒有權限'
+  if (['functions/invalid-argument', 'functions/not-found', 'functions/failed-precondition', 'functions/unavailable'].includes(code)) {
+    return error.message
+  }
+  return '請檢查網路後重試'
 }
 
 /* ---------- 查詢 ---------- */
@@ -645,6 +884,8 @@ async function startFromTip(id) {
   const draft = recordDraft(tip, SCALPER_LIMITS)
   resetForm()
   Object.assign(form, { orderId: draft.orderId, serialsText: draft.serials.join(' '), source: draft.source, note: draft.note })
+  tipPhotos.value = (tip.photos || []).filter((photo) => photo?.fileId).slice(0, MAX_REPORT_PHOTOS)
+  tipPhotosFrom = tip.id
   if (draft.orderId) {
     toast.show('已帶入檢舉內容')
     await lookupOrder()

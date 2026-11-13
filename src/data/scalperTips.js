@@ -44,3 +44,10 @@ export const TIP_STEPS = [
   '知道訂單編號或票號的話一起填，不知道也沒關係',
   '總副召查核後，處理進度和回覆會顯示在「我的檢舉」'
 ]
+
+// 黃牛紀錄's screenshots: put in the same Drive by addScalperReportPhotos
+// (functions/lib/scalperReports.js), each year in its own folder. Keep in
+// sync with that file; those added at once must fit one call.
+export const MAX_REPORT_PHOTOS = 10
+export const MAX_REPORT_PHOTO_BYTES = 7 * 1024 * 1024
+export const REPORT_FOLDER_NAME = 'CK Party Night 黃牛紀錄'
