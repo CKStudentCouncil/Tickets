@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { db, HttpsError, assertRole } from './common.js'
 import { REGION, SHOP_OPEN_AT } from './constants.js'
 import { getTaiwanYear, parseTaipeiDateTime } from './time.js'
-import { isValidRequestId } from './orderValidation.js'
+import { isInvalidOrder, isValidRequestId } from './orderValidation.js'
 import { applyStockReleases, stockReleaseOf, stockReleaseRef } from './orders.js'
 import { staffName } from './orderActions.js'
 import { saleDatesOf, saleRowOf, ticketTypeNamesOf, writeYearArchive } from './salesArchive.js'
@@ -217,13 +217,16 @@ async function writeSummaries(years) {
     if (current.exists && current.data().source === 'import') continue
 
     const snap = await db.collection(`salesArchives/${year}/archivedOrders`)
-      .select('createdAt', 'finalTotal', 'paid', 'delivered', 'school', 'class', 'items', 'archive.purgeId')
+      .select('createdAt', 'finalTotal', 'paid', 'delivered', 'school', 'class', 'items', 'invalid', 'archive.purgeId')
       .get()
     const orders = snap.docs.map((doc) => doc.data())
-    const rows = orders.map(saleRowOf)
+    // a 無效訂單 was void, as a cancelled order (never archived) was: not
+    // part of the sale, so not in its 營收 or any other total
+    const sold = orders.filter((order) => !isInvalidOrder(order))
+    const rows = sold.map(saleRowOf)
     await writeYearArchive(year, {
       rows,
-      names: ticketTypeNamesOf(orders),
+      names: ticketTypeNamesOf(sold),
       ...saleDatesOf(rows, year, shopOpenAt),
       source: 'purge',
       fields: { purgeIds: [...new Set(orders.map((order) => order.archive?.purgeId).filter(Boolean))].sort() }

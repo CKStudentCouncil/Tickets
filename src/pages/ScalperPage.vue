@@ -19,7 +19,9 @@
         <h2 id="form-title">{{ editingId ? '編輯紀錄' : '新增紀錄' }}</h2>
         <button v-if="editingId" type="button" class="btn-outline" :disabled="saving" @click="resetForm">取消編輯</button>
       </div>
-      <p class="panel-copy">訂單編號與票號至少填一項；票號可一次填多張，用空白或逗號分開，按「查詢」找出記著這些票號的訂單</p>
+      <p class="panel-copy">
+        訂單編號與票號至少填一項；填好訂單編號會自動帶入買家與票號；票號可一次填多張，用空白或逗號分開，按「查詢」找出記著這些票號的訂單
+      </p>
 
       <form class="report-form" novalidate @submit.prevent="save">
         <div class="lookup-row">
@@ -33,6 +35,7 @@
               spellcheck="false"
               :maxlength="SCALPER_LIMITS.orderId"
               placeholder="CKS202611050001"
+              @input="onOrderIdInput"
             >
           </label>
           <button type="button" class="btn-outline lookup-btn" :disabled="lookupBusy || !form.orderId.trim()" @click="lookupOrder">
@@ -81,11 +84,14 @@
                 <p class="row-meta">{{ buyerLine(order) }}</p>
                 <p class="row-meta">{{ itemsLine(order) }}・{{ order.paid ? '已付款' : '未付款' }}・{{ order.delivered ? '已領票' : '未領票' }}</p>
                 <p v-if="recordedSerialsText(order)" class="row-meta">票號 No. {{ recordedSerialsText(order) }}</p>
+                <p v-else class="row-meta">未記票號</p>
                 <p v-if="reportsOfOrder(order.id).length" class="row-meta warn">已有 {{ reportsOfOrder(order.id).length }} 筆紀錄</p>
               </div>
               <div class="row-side">
-                <button type="button" class="btn-outline row-action" @click="useOrder(order)">帶入這筆訂單</button>
-                <button v-if="orderSerials(order).length" type="button" class="btn-outline row-action" @click="addSerials(orderSerials(order))">
+                <button v-if="form.orderId !== order.id" type="button" class="btn-outline row-action" @click="useOrder(order)">
+                  帶入這筆訂單
+                </button>
+                <button v-if="missingSerials(order).length" type="button" class="btn-outline row-action" @click="addSerials(missingSerials(order))">
                   加入它的票號
                 </button>
               </div>
@@ -196,6 +202,20 @@
         </div>
       </div>
 
+      <!-- ---------- 黃牛票通知 ---------- -->
+      <div v-if="statusCounts.confirmed" class="notice-bar">
+        <div>
+          <p class="notice-title">黃牛票通知</p>
+          <p class="panel-copy">
+            寄信告訴「確認黃牛」紀錄上的訂購人（加價轉售的人）：本會已查到轉售，依銷售條款可拒絕入場且不退款；不會寄給向黃牛買票的人，同一筆訂單只寄一封
+          </p>
+          <p class="row-meta">{{ noticeSummary }}</p>
+        </div>
+        <button type="button" class="btn" :disabled="loading || !pendingNotices.length" @click="openNotice(pendingNotices)">
+          {{ pendingNotices.length ? `寄給尚未通知的 ${pendingNotices.length} 位` : '都已通知' }}
+        </button>
+      </div>
+
       <div class="filter-block">
         <label for="status-filter">狀態：</label>
         <select id="status-filter" v-model="statusFilter">
@@ -264,11 +284,26 @@
             <p v-if="relatedCount(report)" class="row-meta warn">
               另有 {{ relatedCount(report) }} 筆紀錄是同一個買家、訂單或票號
             </p>
+            <p v-if="noticeState(report)" class="row-meta notice-line" :class="noticeClass(report)">
+              {{ noticeState(report).text }}
+            </p>
+            <p v-else-if="report.status === 'confirmed' && !noticeAddress(report)" class="row-meta">
+              沒有買家 Email，無法寄送黃牛票通知
+            </p>
           </div>
           <div class="row-side">
             <p class="row-meta">{{ report.createdByName || '—' }}・{{ formatDateTime(report.createdAt) }}</p>
             <p v-if="wasEdited(report)" class="row-meta">{{ report.updatedByName || '—' }} 改於 {{ formatDateTime(report.updatedAt) }}</p>
             <div class="row-buttons">
+              <button
+                v-if="canNotify(report)"
+                type="button"
+                class="btn-outline row-action"
+                :disabled="deleting.has(report.id) || !!noticeState(report)?.inFlight"
+                @click="openNotice([report])"
+              >
+                {{ noticeState(report)?.inFlight ? '通知寄送中' : wasNotified(report) ? '再寄通知' : '寄送通知' }}
+              </button>
               <button type="button" class="btn-outline row-action" :disabled="saving || deleting.has(report.id)" @click="edit(report)">編輯</button>
               <button
                 type="button"
@@ -283,6 +318,8 @@
         </li>
       </ul>
     </section>
+
+    <ScalperNoticeDialog v-model="noticeOpen" :reports="noticeReports" @sent="onNoticeSent" />
   </div>
 </template>
 
@@ -309,8 +346,11 @@ import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
 import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } from 'src/utils/ticketSerials'
-import { recordDraft } from 'src/utils/scalperTips'
 import { InvoiceFileError, blobToBase64, formatFileSize, prepareInvoiceFile } from 'src/utils/invoiceFiles'
+import { ORDER_ID_PATTERN } from 'src/utils/ticketQr'
+import { cleanOrderId, recordDraft } from 'src/utils/scalperTips'
+import { canNotify, noticeAddress, noticeCounts, noticeState, noticeTargets, wasNotified } from 'src/utils/scalperNotices'
+import ScalperNoticeDialog from 'src/components/admin/ScalperNoticeDialog.vue'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -326,7 +366,7 @@ function buyerLine(order) {
 const itemsLine = (order) =>
   (Array.isArray(order.items) ? order.items : []).map((item) => `${item.name} × ${item.quantity}`).join('、') || '—'
 
-const orderSerials = (order) => recordedSerials(order).flatMap((group) => group.serials)
+const orderSerials = (order) => [...new Set(recordedSerials(order).flatMap((group) => group.serials))]
 
 const isLink = (value) => /^https?:\/\/\S+$/i.test(value || '')
 
@@ -400,6 +440,56 @@ const wasEdited = (report) => {
   return updated - created > 1000
 }
 
+/* ---------- 黃牛票通知 (ScalperNoticeDialog) ---------- */
+
+// 確認黃牛 records whose buyer has not been told, oldest first: the order
+// they were found in
+const pendingNotices = computed(() => noticeTargets([...reports.value].reverse()))
+
+const noticeSummary = computed(() => {
+  const counts = noticeCounts(reports.value)
+  return [
+    counts.sent && `已寄出 ${counts.sent} 筆`,
+    counts.inFlight && `寄送中 ${counts.inFlight} 筆`,
+    counts.uncertain && `結果待查 ${counts.uncertain} 筆`,
+    counts.waiting && `尚未寄送 ${counts.waiting} 筆`,
+    counts.sameSale && `與其他紀錄同一筆訂單、不另寄 ${counts.sameSale} 筆`,
+    counts.noEmail && `沒有 Email ${counts.noEmail} 筆`
+  ].filter(Boolean).join('・')
+})
+
+function noticeClass(report) {
+  const status = noticeState(report)?.status
+  if (status === 'failed' || status === 'uncertain') return 'bad'
+  return status === 'accepted' ? '' : 'warn'
+}
+
+const noticeOpen = ref(false)
+const noticeReports = ref([])
+
+function openNotice(list) {
+  if (!list.length) return
+  noticeReports.value = list
+  noticeOpen.value = true
+}
+
+// queued: the rows say so now; the mail worker's 已寄出 shows on 重新整理
+function onNoticeSent(sent) {
+  const now = new Date()
+  for (const { report, result } of sent) {
+    const row = reports.value.find((item) => item.id === report.id)
+    if (!row) continue
+    Object.assign(row, {
+      noticeJobId: result.jobId,
+      noticeStatus: result.noticeStatus || 'queued',
+      noticeTo: result.to,
+      noticeRequestedAt: now,
+      noticeByName: auth.displayName,
+      noticeError: ''
+    })
+  }
+}
+
 /* ---------- form ---------- */
 
 const emptyForm = () => ({
@@ -430,11 +520,24 @@ function addSerials(list) {
   form.serialsText = merged.join(' ')
 }
 
+// the order's ticket numbers not yet in 紙本票號
+const missingSerials = (order) => {
+  const typed = new Set(parsedSerials.value.serials)
+  return orderSerials(order).filter((serial) => !typed.has(serial))
+}
+
+// 紙本票號 as useOrder last filled it in: linking another order replaces
+// those numbers, never ones typed there
+let filledSerialsText = ''
+
 function useOrder(order) {
   form.orderId = order.id
   form.customerName = order.customerName || ''
   form.customerEmail = order.customerEmail || ''
-  if (!parsedSerials.value.serials.length) addSerials(orderSerials(order))
+  if (!parsedSerials.value.serials.length || form.serialsText === filledSerialsText) {
+    form.serialsText = orderSerials(order).join(' ')
+    filledSerialsText = form.serialsText
+  }
 }
 
 function resetForm() {
@@ -442,6 +545,8 @@ function resetForm() {
   editingId.value = ''
   formError.value = ''
   clearPhotos()
+  filledSerialsText = ''
+  clearTimeout(autoLookupTimer)
   clearLookup()
 }
 
@@ -459,6 +564,8 @@ async function edit(report) {
   formError.value = ''
   clearPhotos()
   savedPhotos.value = report.photos || []
+  filledSerialsText = ''
+  clearTimeout(autoLookupTimer)
   clearLookup()
   await nextTick()
   formPanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -663,29 +770,55 @@ function clearLookup() {
   lookupResults.value = []
 }
 
+// only the latest lookup shows: an earlier one still on its way when the
+// order number is typed on or 查詢 is pressed again is dropped
+let lookupSeq = 0
+
+// the orders found, or null when the lookup failed or a newer one started
 async function runLookup(find, emptyText) {
+  const seq = ++lookupSeq
   lookupBusy.value = true
   clearLookup()
   try {
-    lookupResults.value = await find()
+    const results = await find()
+    if (seq !== lookupSeq) return null
+    lookupResults.value = results
     lookupEmptyText.value = emptyText
     lookupDone.value = true
+    return results
   } catch {
-    lookupError.value = '查詢失敗，請檢查網路後重試'
+    if (seq === lookupSeq) lookupError.value = '查詢失敗，請檢查網路後重試'
+    return null
   } finally {
-    lookupBusy.value = false
+    if (seq === lookupSeq) lookupBusy.value = false
   }
 }
 
-function lookupOrder() {
-  const id = form.orderId.trim()
-  return runLookup(async () => {
+// The order typed in 訂單編號, its buyer and ticket numbers filled in when
+// it is found and the box still holds it
+async function lookupOrder() {
+  clearTimeout(autoLookupTimer)
+  const id = cleanOrderId(form.orderId)
+  const results = await runLookup(async () => {
     const order = await fetchOrder(id)
     if (order) return [order]
     const cancelled = await fetchCancelledOrder(id)
     return cancelled ? [{ ...cancelled, cancelled: true }] : []
   }, `找不到訂單 ${id}；可能打錯或已被清除，紀錄仍可照填`)
+  if (results?.length === 1 && cleanOrderId(form.orderId) === id) useOrder(results[0])
 }
+
+// A whole order number typed or pasted is looked up without pressing 查詢,
+// once typing pauses (a new-style number's first four suffix characters can
+// read as an old-style one)
+let autoLookupTimer = 0
+
+function onOrderIdInput() {
+  clearTimeout(autoLookupTimer)
+  if (ORDER_ID_PATTERN.test(cleanOrderId(form.orderId))) autoLookupTimer = setTimeout(lookupOrder, 400)
+}
+
+onBeforeUnmount(() => clearTimeout(autoLookupTimer))
 
 function lookupSerials() {
   const { serials } = parsedSerials.value

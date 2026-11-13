@@ -3,6 +3,7 @@
 // sheet) or the 匯出完整篩選結果 export of /admin, into the sale rows
 // importSalesArchive stores. Names, phones, emails, classes and seats stay
 // in the browser. Pure, so tests/salesImport.test.js runs it with node.
+import { isInvalidOrder } from './invalidOrders.js'
 import { gradeOf } from './salesAnalytics.js'
 
 const TAIPEI_MS = 8 * 60 * 60 * 1000
@@ -109,8 +110,8 @@ const hasColumns = (rows, names) => {
 }
 
 // sheets: [{ name, rows: [[cell values]] }], header first. Returns the sale
-// rows, ticket type names, orders whose time could not be read (left out),
-// and the earliest and latest order time; or { error }.
+// rows, ticket type names, orders whose time could not be read and 無效訂單
+// (both left out), and the earliest and latest order time; or { error }.
 export function readSalesWorkbook(sheets) {
   let orders
   const raw = sheets.find((sheet) => sheet.name === '原始資料' && hasColumns(sheet.rows, ['訂單ID', 'JSON']))
@@ -125,7 +126,10 @@ export function readSalesWorkbook(sheets) {
     return { error: '檔案內容無法讀取，請確認是本站後台匯出的訂單 Excel' }
   }
 
-  const timed = orders.filter((order) => order.at !== null)
+  // a 無效訂單 (the backup's raw orders keep `invalid`) was void, as a
+  // cancelled order was, so it is not part of the sale
+  const valid = orders.filter((order) => !isInvalidOrder(order))
+  const timed = valid.filter((order) => order.at !== null)
   if (!timed.length) return { error: '檔案中沒有可匯入的訂單' }
 
   const names = {}
@@ -137,7 +141,8 @@ export function readSalesWorkbook(sheets) {
   return {
     rows: timed.map(compactRowOf),
     names,
-    skipped: orders.length - timed.length,
+    skipped: valid.length - timed.length,
+    invalid: orders.length - valid.length,
     firstAt: Math.min(...times),
     lastAt: Math.max(...times)
   }

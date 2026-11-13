@@ -104,7 +104,7 @@ export function generateOrderNotificationHTML({
         <td style="padding:0;">
           ${intro({
             eyebrow: TYPE_EYEBROWS[knownType],
-            heading: isCustom ? (orderId ? heading || '訂單通知' : '活動通知') : label,
+            heading: isCustom ? heading || (orderId ? '訂單通知' : '活動通知') : label,
             lead: isCustom ? '' : `親愛的購票者您好：<br>請於以下時間、地點完成${task}。`
           })}
         </td>

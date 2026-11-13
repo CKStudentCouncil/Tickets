@@ -266,6 +266,23 @@ describe('purgeOrders', () => {
     assert.ok(summary.purgeIds.includes(second.purgeId))
   })
 
+  test('a 無效訂單 is archived but left out of the sale summary', async () => {
+    const a = await buy('a@example.com', [{ id: 'open', quantity: 1 }])
+    const b = await buy('b@example.com', [{ id: 'open', quantity: 2 }])
+    await db.doc(`orders/${b.id}`).update({ invalid: { at: Timestamp.now(), via: 'manual', byUid: SUPER.uid, byName: '總召' } })
+
+    await callPurge(purge({ orderIds: [a.id, b.id] }), as(SUPER))
+
+    const summary = await summaryOf(THIS_YEAR)
+    assert.equal(summary.orderCount, 1)
+    assert.equal(summary.ticketCount, 1)
+    assert.equal(summary.revenue, 900)
+    const rows = (await db.doc(`salesArchives/${THIS_YEAR}/rows/000`).get()).data().rows
+    assert.equal(rows.length, 1)
+    // kept whole in the archive, as every purged order is
+    assert.equal((await archivedOf(THIS_YEAR, b.id)).invalid.via, 'manual')
+  })
+
   test('a year imported from its Excel export keeps its import', async () => {
     await db.doc(`salesArchives/${THIS_YEAR}`).set({ year: THIS_YEAR, source: 'import', orderCount: 1500, rowChunks: 1 })
     await db.doc(`salesArchives/${THIS_YEAR}/rows/000`).set({ rows: [{ t: null, v: 900, p: true, d: true, s: '建國中學', g: 1, i: [] }] })

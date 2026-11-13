@@ -80,6 +80,17 @@ test('its totals are the profit\'s, on either basis', () => {
   }
 })
 
+test('a 無效訂單 is not income, on either basis', () => {
+  const invalid = order([item('open', '一般票', 900, 4)], { paid: true, invalid: { at: '2026-11-12T10:30:00Z', via: 'manual', byName: '總召' } })
+  const invalidStreet = order([item('open', '一般票', 900, 1)], { streetSale: true, paid: true, invalid: { at: '2026-11-12T10:30:00Z', via: 'mail' } })
+  for (const basis of ['realized', 'projected']) {
+    const without = buildStatement({ orders, registrations, claims, basis })
+    const withInvalid = buildStatement({ orders: [...orders, invalid, invalidStreet], registrations, claims, basis })
+    assert.deepEqual(table(withInvalid), table(without), basis)
+  }
+  assert.deepEqual(summarizeOrders([...orders, invalid, invalidStreet]), summarizeOrders(orders))
+})
+
 test('with nothing yet, it still has its frame', () => {
   const statement = buildStatement()
   assert.deepEqual(table(statement).map((row) => row[1]), ['合計', '舞會收入', '舞會支出', '結餘'])

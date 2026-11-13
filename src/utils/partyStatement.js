@@ -20,6 +20,12 @@ import { CANCEL_REASONS } from '../data/cancellations.js'
 import { parseDate } from './datetime.js'
 import { claimAmount } from './reimbursements.js'
 import { retainedOf } from './cancellations.js'
+import { isInvalidOrder } from './invalidOrders.js'
+
+// The orders the party's income counts: a 無效訂單 (utils/invalidOrders.js) is
+// void, as a cancelled order (moved to cancelledOrders) is; only what a
+// cancelled order kept comes back, as 取消訂單未退還款項
+const countedOrders = (orders) => orders.filter((order) => !isInvalidOrder(order))
 
 export const STATEMENT_BASES = {
   realized: { label: '目前', detail: '已收款的訂單與學弟賣票，已核准及已撥款的報帳' },
@@ -73,9 +79,10 @@ export function buildStatement({ orders = [], registrations = [], claims = [], c
   const realized = basis === 'realized'
   const collected = (record) => !realized || record?.paid === true
 
-  const street = orders.filter((order) => order?.streetSale === true)
-  const guests = orders.filter((order) => order?.complimentary === true)
-  const online = orders.filter((order) => order?.streetSale !== true && order?.complimentary !== true)
+  const sold = countedOrders(orders)
+  const street = sold.filter((order) => order?.streetSale === true)
+  const guests = sold.filter((order) => order?.complimentary === true)
+  const online = sold.filter((order) => order?.streetSale !== true && order?.complimentary !== true)
 
   // [項 name, 目 rows (ticket types), how many records the 項 has at all]
   const incomeSections = [
@@ -188,7 +195,7 @@ export function buildStatement({ orders = [], registrations = [], claims = [], c
 
 // Orders as the profit takes them (calculateProfit's orderSummary)
 export function summarizeOrders(orders = []) {
-  return orders.reduce((summary, order) => {
+  return countedOrders(orders).reduce((summary, order) => {
     const total = Number(order?.finalTotal) || 0
     summary.bookedAmount += total
     if (order?.paid === true) summary.paidAmount += total

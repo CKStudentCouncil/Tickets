@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from 'src/boot/firebase'
-import { RETRYABLE } from 'src/services/orderService'
+import { RETRYABLE, createRequestId } from 'src/services/orderService'
 import { parseDate } from 'src/utils/datetime'
 import { SHARED_STACK } from 'src/utils/ticketSerials'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
@@ -121,6 +121,17 @@ export async function addScalperReportPhotos(input) {
 
 export function deleteScalperReport(id) {
   return deleteDoc(doc(db, 'scalperReports', id))
+}
+
+// 黃牛票通知 (functions/lib/scalperNotices.js), super admins: one mail to the
+// buyer of a 確認黃牛 record, queued and kept on the record (notice*).
+// Retry with the same requestId; the mail is queued once. Resolves
+// { status, jobId, to, noticeStatus }
+const noticeCallable = httpsCallable(functions, 'sendScalperNotice')
+
+export async function sendScalperNotice(reportId, { subject = '', message }, requestId = createRequestId()) {
+  const { data } = await noticeCallable({ reportId, subject, message, requestId })
+  return data
 }
 
 // The orders these paper ticket numbers are recorded on (orders.serialKeys,
