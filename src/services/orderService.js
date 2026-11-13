@@ -301,6 +301,19 @@ export async function updateOrderSerials(orderId, ticketSerials, expected = []) 
   return data
 }
 
+const detailsCallable = httpsCallable(functions, 'updateOrderDetails')
+
+// 編輯購票資訊 (super admins, functions/lib/orderEdit.js): `details` the new
+// values of ORDER_DETAIL_FIELDS (src/utils/orderDetails.js), `expected` the
+// ones shown. Resolves { changed, details, changedFields, samePersonOrderIds,
+// detailsUpdatedAt, detailsUpdatedByName }; when someone changed them
+// meanwhile, the error (functions/failed-precondition) has what the order
+// holds now in its details
+export async function updateOrderDetails(orderId, details, expected, note = '') {
+  const { data } = await detailsCallable({ orderId, details, expected, note })
+  return data
+}
+
 const studentOrdersCallable = httpsCallable(functions, 'findStudentOrders')
 
 // The orders of the 建中 and 友校 accounts with this 學號 (managers):

@@ -6,6 +6,7 @@ export { cancelOrders, resendCancellationNotice, updateRefundStatus } from './li
 export { uploadLineupImage, deleteLineupImage } from './lib/lineup.js'
 export { processMailQueue } from './lib/mailQueue.js'
 export { updateOrderDelivery, updateOrderPayment, updateOrderSerials } from './lib/orderActions.js'
+export { updateOrderDetails } from './lib/orderEdit.js'
 export { registerSellerTickets, releaseSellerStock, updateSellerRegistrationQuantity } from './lib/sellers.js'
 export { registerStreetSale } from './lib/streetSales.js'
 export { purgeOrders } from './lib/orderPurge.js'

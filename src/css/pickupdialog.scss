@@ -141,3 +141,90 @@
   opacity: .45;
   cursor: not-allowed;
 }
+
+// 編輯購票資訊 (src/components/admin/OrderDetailsDialog.vue)
+.order-details-dialog {
+  width: min(92vw, 520px);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.dialog-field select,
+.dialog-field textarea {
+  padding: 0 12px;
+  border: 1px solid rgba(242, 240, 233, .2);
+  background: rgba(255, 255, 255, .04);
+  color: #f2f0e9;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.dialog-field select {
+  height: 44px;
+}
+
+.dialog-field select option {
+  background: #0d1015;
+}
+
+.dialog-field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.dialog-field select:focus,
+.dialog-field textarea:focus {
+  border-color: #e4a468;
+  outline: none;
+}
+
+.dialog-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dialog-note.warn {
+  color: #e4a468;
+}
+
+.change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid rgba(242, 240, 233, .16);
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.change-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.change-label {
+  min-width: 5em;
+  color: #b9c0c7;
+}
+
+.change-before {
+  color: #b9c0c7;
+  text-decoration: line-through;
+}
+
+.change-after {
+  color: #f2f0e9;
+  font-weight: 700;
+}
+
+.dialog-error {
+  margin: 12px 0 0;
+  color: #e07f7f;
+  font-size: 13px;
+}

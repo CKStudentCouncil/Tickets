@@ -149,6 +149,16 @@
             <button type="button" class="btn-sm" :disabled="downloadingReceipt" @click="downloadReceipt">
               {{ downloadingReceipt ? '產生中…' : '下載收據' }}
             </button>
+            <!-- 編輯購票資訊 (src/components/admin/OrderDetailsDialog.vue) -->
+            <button
+              v-if="auth.isSuperAdmin"
+              type="button"
+              class="btn-sm"
+              :disabled="loading || loadError"
+              @click="detailsOpen = true"
+            >
+              編輯購票資訊…
+            </button>
             <!-- 無效訂單 (src/utils/invalidOrders.js): super admins mark or clear it -->
             <button
               v-if="auth.isSuperAdmin && invalid"
@@ -377,6 +387,10 @@
             <dt>辦公室</dt>
             <dd>{{ order.office }}</dd>
           </div>
+          <div v-if="isAdminView && order.detailsUpdatedByName">
+            <dt>資料修改</dt>
+            <dd>{{ order.detailsUpdatedByName }}・<span class="num">{{ formatDateTime(order.detailsUpdatedAt) }}</span></dd>
+          </div>
         </dl>
       </section>
 
@@ -453,6 +467,7 @@
       </div>
 
       <CancelOrderDialog v-if="isAdminView && auth.isSuperAdmin" v-model="cancelOpen" :orders="[order]" @cancelled="onCancelled" />
+      <OrderDetailsDialog v-if="isAdminView && auth.isSuperAdmin" v-model="detailsOpen" :order="order" @saved="onDetailsSaved" @stale="loadOrder" />
       <footer class="page-footer">
         <span>臺北市立建國高級中學班聯會</span>
         <span>CK PARTY NIGHT 2026 · COSMOS</span>
@@ -470,6 +485,7 @@ import { deleteOrder, fetchCancelledOrder, fetchOrder, updateOrderDelivery, upda
 import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import OrderDetailsDialog from 'src/components/admin/OrderDetailsDialog.vue'
 import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useScanDeskStore } from 'src/stores/scanDesk'
@@ -632,6 +648,8 @@ const order = ref(null)
 // the order when it is no longer in `orders` but in cancelledOrders
 const cancelledOrder = ref(null)
 const cancelOpen = ref(false)
+// 編輯購票資訊 (super admins)
+const detailsOpen = ref(false)
 const qrCanvas = ref(null)
 const loadError = ref(false)
 const qrError = ref('')
@@ -761,6 +779,10 @@ async function removeOrder() {
   } finally {
     deleting.value = false
   }
+}
+
+function onDetailsSaved(fields) {
+  if (order.value) order.value = { ...order.value, ...fields }
 }
 
 function onCancelled({ refundAmount }) {
