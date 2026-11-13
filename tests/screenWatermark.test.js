@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CELLS, cellPx, decodeWatermark, isToken, randomToken, tileCells, tilePixels, tilePng } from '../src/utils/screenWatermark.js'
 import { TILE_PX as OLD_TILE_PX, decodeLegacyWatermark, tilePixels as oldTilePixels } from '../src/utils/screenWatermarkLegacy.js'
+import { traceScreenshot } from '../src/utils/watermarkTrace.js'
 
 // a page-like picture: light background, a dark header, blocks of "text"
 function page(width, height) {
@@ -173,4 +174,39 @@ test('the pattern from before is still read, by its own reader only', () => {
   assert.equal(decodeWatermark(old).ok, false)
   assert.equal(decodeLegacyWatermark(shot(800, 500, token, 8)).ok, false)
   assert.equal(decodeLegacyWatermark(crop(old, 0, 0, OLD_TILE_PX * 3, OLD_TILE_PX * 3)).token, token)
+})
+
+// a lookup that knows these codes, and remembers what it was asked
+function records(...codes) {
+  const asked = []
+  const lookup = async (code) => {
+    asked.push(code)
+    return codes.includes(code) ? { uid: `user-${code}` } : null
+  }
+  return { lookup, asked }
+}
+
+test('tracing a screenshot reads the present pattern first', async () => {
+  const token = 'A1B2C3D4E5'
+  const { lookup, asked } = records(token)
+  const traced = await traceScreenshot(shot(800, 500, token, 8), lookup)
+  assert.deepEqual(traced, { code: token, owner: { uid: `user-${token}` } })
+  assert.deepEqual(asked, [token])
+})
+
+test('tracing a screenshot from before November 2026 reads the old pattern', async () => {
+  for (const strength of [1, 3]) {
+    const token = strength === 1 ? '0F1E2D3C4B' : 'A1B2C3D4E5'
+    const old = overlay(page(800, 500), oldTilePixels(token, { strength }))
+    const traced = await traceScreenshot(old, records(token).lookup)
+    assert.equal(traced?.code, token, `strength ${strength}`)
+    assert.equal(traced.legacy, true)
+    assert.deepEqual(traced.owner, { uid: `user-${token}` })
+    // a code read but never handed out is still shown, as not on record
+    assert.deepEqual(await traceScreenshot(old, records().lookup), { code: token, owner: null, legacy: true })
+  }
+})
+
+test('tracing a screenshot without the pattern finds nothing', async () => {
+  assert.equal(await traceScreenshot(page(800, 500), records().lookup), null)
 })

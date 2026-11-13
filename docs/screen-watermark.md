@@ -8,7 +8,8 @@
 - **設定**：`src/config/app.js` 的 `WATERMARK_ENABLED`（開關）、`WATERMARK_STRENGTH`（強度，目前是 8；可以用 6、8、10，差別見「[讀不讀得回來](#讀不讀得回來)」）。
 - **程式**：
   - `src/utils/screenWatermark.js`：產生和解讀格子圖案、掛上圖層、偵測移除
-  - `src/utils/screenWatermarkLegacy.js`：只用來讀 2026 年 11 月以前的舊版浮水印（明暗格子）。追查頁會先試新版，讀不到再試舊版
+  - `src/utils/screenWatermarkLegacy.js`：只用來讀 2026 年 11 月以前的舊版浮水印（明暗格子）
+  - `src/utils/watermarkTrace.js`：追查頁讀截圖的順序：新版、新版的候選代碼、舊版，直到讀到有登記紀錄的代碼（新版讀到的代碼查不到紀錄時，也會再試舊版）
   - `src/composables/useWatermark.js`：登入後掛上，被移除時跳轉
   - `src/services/watermarkService.js`：登記代碼、寫入紀錄
 - **資料**：

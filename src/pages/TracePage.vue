@@ -115,8 +115,8 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { decodeWatermark, isToken } from 'src/utils/screenWatermark'
-import { decodeLegacyWatermark } from 'src/utils/screenWatermarkLegacy'
+import { isToken } from 'src/utils/screenWatermark'
+import { traceScreenshot } from 'src/utils/watermarkTrace'
 import { fetchWatermarkEvents, lookupWatermarkCode } from 'src/services/watermarkService'
 import { formatDateTime } from 'src/utils/datetime'
 
@@ -146,28 +146,13 @@ function lookupFailed(error) {
   decodeState.value = 'error'
 }
 
-async function lookup(code, how = {}) {
+async function lookup(code) {
   try {
-    found.value = { code, owner: await lookupWatermarkCode(code), ...how }
+    found.value = { code, owner: await lookupWatermarkCode(code) }
     decodeState.value = 'done'
   } catch (error) {
     lookupFailed(error)
   }
-}
-
-// A screenshot whose pattern is too weak to read for sure still gives a few
-// likely codes. One that was handed out is the one: a wrong code is as good
-// as random, and one random code in ten million is on record.
-async function lookupLikely(codes) {
-  for (const code of codes) {
-    const owner = await lookupWatermarkCode(code)
-    if (owner) {
-      found.value = { code, owner, weak: true }
-      decodeState.value = 'done'
-      return true
-    }
-  }
-  return false
 }
 
 async function readFile(file) {
@@ -196,24 +181,20 @@ async function readFile(file) {
     decodeState.value = 'error'
     return
   }
-  const result = decodeWatermark(image)
-  if (result.ok) {
-    await lookup(result.token)
-    return
-  }
+  // the present pattern, then the one pages carried before November 2026
+  let traced
   try {
-    if (await lookupLikely(result.maybe || [])) return
+    traced = await traceScreenshot(image, lookupWatermarkCode)
   } catch (error) {
     lookupFailed(error)
     return
   }
-  // the pattern pages carried before November 2026
-  const old = decodeLegacyWatermark(image)
-  if (old.ok) {
-    await lookup(old.token, { legacy: true })
+  if (!traced) {
+    decodeState.value = 'none'
     return
   }
-  decodeState.value = 'none'
+  found.value = traced
+  decodeState.value = 'done'
 }
 
 function onPick(event) {
