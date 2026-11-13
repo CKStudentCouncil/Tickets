@@ -1,9 +1,13 @@
 // 無效訂單 (functions/lib/invalidOrders.js): an order whose buyer was sent a
-// 無效訂單通知. Its `invalid` { at, via: 'mail' | 'manual', byName, note?, jobId? }
-// is set once the notice was accepted by the mail service, or when a super
-// admin recorded one sent some other way; its tickets then cannot be
-// collected. invalidNotice* follows the latest notice sent from here while it
-// is on its way. Only Cloud Functions write either (firestore.rules).
+// 無效訂單通知 or a 黃牛票通知. Its `invalid`
+// { at, via: 'mail' | 'manual' | 'scalper', byName, note?, jobId? } is set
+// once the notice was accepted by the mail service, or when a super admin
+// recorded one sent some other way; its tickets then cannot be collected.
+// invalidNotice* follows the latest 無效訂單通知 sent from here while it is
+// on its way. Only Cloud Functions write either (firestore.rules).
+
+// the notice that made the order invalid, as people read it
+const noticeName = (invalid) => (invalid?.via === 'scalper' ? '黃牛票通知' : '無效訂單通知')
 
 import { parseDate } from './datetime.js'
 import { EMAIL_STATUS_GROUPS } from './orderSearch.js'
@@ -54,7 +58,7 @@ export function shortTime(value) {
 export function invalidText(order) {
   if (!isInvalidOrder(order)) return ''
   const { at, via, byName, note } = order.invalid
-  const what = via === 'manual' ? '已另行寄出無效訂單通知' : '已寄出無效訂單通知'
+  const what = via === 'manual' ? '已另行寄出無效訂單通知' : `已寄出${noticeName(order.invalid)}`
   const extra = [byName, note].filter(Boolean).join('：')
   return `${[shortTime(at), what].filter(Boolean).join(' ')}${extra ? `（${extra}）` : ''}`
 }
@@ -69,7 +73,7 @@ function dateText(value) {
 export function buyerInvalidText(order) {
   if (!isInvalidOrder(order)) return ''
   const date = dateText(order.invalid.at)
-  return `本會已${date ? `於 ${date}` : ''}寄出無效訂單通知，這筆訂單無法領票；如有疑問，請來信 ckhssc@gl.ck.tp.edu.tw 並附上訂單編號`
+  return `本會已${date ? `於 ${date}` : ''}寄出${noticeName(order.invalid)}，這筆訂單無法領票；如有疑問，請來信 ckhssc@gl.ck.tp.edu.tw 並附上訂單編號`
 }
 
 // the latest notice's state while it does not make the order invalid:

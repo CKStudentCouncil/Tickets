@@ -19,6 +19,9 @@ test('staff read when and how the notice went out', () => {
     '11/12 18:30 已另行寄出無效訂單通知（總召：已用 Gmail 寄出）'
   )
   assert.equal(invalidText({}), '')
+  // made void by a 黃牛票通知 (functions/lib/scalperNotices.js)
+  assert.equal(invalidText({ invalid: { at, via: 'scalper', byName: '總召' } }), '11/12 18:30 已寄出黃牛票通知（總召）')
+  assert.match(buyerInvalidText({ invalid: { at, via: 'scalper' } }), /^本會已於 11 月 12 日寄出黃牛票通知，這筆訂單無法領票；/)
 })
 
 test('buyers read the date in Taiwan and where to ask, with no trailing 。', () => {

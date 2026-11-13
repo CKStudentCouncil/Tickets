@@ -13,6 +13,10 @@
           <dt>訂單</dt>
           <dd class="mono">{{ orderLine(report) || '—' }}</dd>
         </dl>
+        <p v-if="report.orderId" class="preview-count warn">
+          寄出後，訂單 {{ report.orderId }} 會成為無效訂單、無法領票；如有誤會，總召可在訂單頁解除無效
+        </p>
+        <p v-else class="preview-count">這筆紀錄沒有連結訂單，寄出後不會有訂單變成無效</p>
         <p v-if="wasNotified(report)" class="preview-count warn">{{ noticeState(report).text }}；再寄會多收到一封</p>
 
         <label class="field">
@@ -110,8 +114,9 @@ async function send() {
     return
   }
   const to = noticeAddress(report)
+  const voids = report.orderId ? `\n訂單 ${report.orderId} 會成為無效訂單，無法領票` : ''
   const again = wasNotified(report) ? '\n這位已寄過或正在寄送，會再收到一封' : ''
-  if (!window.confirm(`確定要寄送黃牛票通知給 ${to} 嗎？寄出後無法收回${again}`)) return
+  if (!window.confirm(`確定要寄送黃牛票通知給 ${to} 嗎？寄出後無法收回${voids}${again}`)) return
 
   sending.value = true
   error.value = ''

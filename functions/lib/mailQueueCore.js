@@ -76,10 +76,23 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
   // (email*), a cancelled order's cancellation notice (cancelEmail*), an
   // order's 無效訂單通知 (invalidNotice*, buyerMessages.js), or a 黃牛紀錄's
   // 黃牛票通知 (notice*, scalperNotices.js). `onAccepted`: what else the
-  // document gets once SES accepts the mail.
+  // document gets once SES accepts the mail; `voidOrder`: the order that
+  // then becomes invalid (invalidOrders.js).
   function statusTarget(job) {
     if (job.cancelledOrderId) return { ref: db.doc(`cancelledOrders/${job.cancelledOrderId}`), prefix: 'cancelEmail' }
-    if (job.scalperReportId) return { ref: db.doc(`scalperReports/${job.scalperReportId}`), prefix: 'notice' }
+    // the buyer was told their order is void: the record's order is invalid
+    // from now on, as after a 無效訂單通知, until a super admin clears it
+    if (job.scalperReportId) {
+      return {
+        ref: db.doc(`scalperReports/${job.scalperReportId}`),
+        prefix: 'notice',
+        voidOrder: job.buyerOrderId ? {
+          ref: db.doc(`orders/${job.buyerOrderId}`),
+          invalid: (id) => ({ at: Timestamp.fromMillis(now()), via: 'scalper', jobId: id,
+            byUid: job.createdBy || '', byName: job.createdByName || '', reportId: job.scalperReportId })
+        } : null
+      }
+    }
     // the notice reached the buyer: the order is invalid from now on, until a
     // super admin clears it (invalidOrders.js); a resend keeps the first time
     if (job.invalidOrderId) {
@@ -100,7 +113,9 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
     const target = statusTarget(job)
     if (!target) return
     const { ref, prefix } = target
-    const snap = await tx.get(ref)
+    // every read before the writes: the order a 黃牛票通知 voids is read too
+    const voidOrder = patch.status === 'accepted' ? target.voidOrder : null
+    const [snap, orderSnap] = await Promise.all([tx.get(ref), voidOrder ? tx.get(voidOrder.ref) : null])
     // A prior confirmation must not overwrite a newer deliberate resend.
     if (snap.exists && snap.data()[`${prefix}JobId`] === id) tx.update(ref, {
       [`${prefix}Status`]: patch.status, [`${prefix}UpdatedAt`]: FieldValue.serverTimestamp(),
@@ -108,6 +123,10 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
       ...(patch.providerMessageId ? { [`${prefix}ProviderMessageId`]: patch.providerMessageId } : {}),
       ...(patch.status === 'accepted' && target.onAccepted ? target.onAccepted(snap.data(), id) : {})
     })
+    // The mail went, so the order is void whatever became of the record
+    // since; one already invalid keeps its first mark. A cancelled or purged
+    // order is not there to mark.
+    if (orderSnap?.exists && !orderSnap.data().invalid) tx.update(voidOrder.ref, { invalid: voidOrder.invalid(id) })
   }
 
   async function claimWorker(owner) {

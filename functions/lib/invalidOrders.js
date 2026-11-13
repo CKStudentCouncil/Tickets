@@ -14,6 +14,8 @@ import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
 //   via 'mail'    a 無效訂單通知 sent with sendBuyerMessage was accepted by SES
 //                 (mailQueueCore.js, which also keeps invalidNotice* up to date)
 //   via 'manual'  a super admin recorded a notice sent some other way
+//   via 'scalper' a 黃牛票通知 on one of its 黃牛紀錄 was accepted by SES
+//                 (scalperNotices.js; also has reportId)
 // A super admin clears it (the buyer explained, or it was a mistake); that
 // also forgets a notice still on its way: the mail worker then skips it
 // (buildMessage in mailQueue.js), unless it was already being sent, and it

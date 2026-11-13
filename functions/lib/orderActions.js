@@ -153,7 +153,8 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   // 無效訂單 (invalidOrders.js): no QR code, card or admin override collects
   // it; a super admin clears the mark first (違規、取消與退款 or the order's page)
   if (isInvalidOrder(order)) {
-    throw new HttpsError('failed-precondition', '此訂單為無效訂單（已寄出無效訂單通知），不得領票；如已確認可以領票，請總召解除無效')
+    const notice = order.invalid.via === 'scalper' ? '黃牛票通知' : '無效訂單通知'
+    throw new HttpsError('failed-precondition', `此訂單為無效訂單（已寄出${notice}），不得領票；如已確認可以領票，請總召解除無效`)
   }
 
   const isAdmin = rank >= ROLE_RANK.admin

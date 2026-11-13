@@ -21,7 +21,10 @@ import { ORDER_ID_PATTERN, isValidRequestId } from './orderValidation.js'
 // the mail worker write them (firestore.rules). A notice still waiting goes
 // only while the record still asks for it: deleted, set to 已排除, or sent
 // again since, and the worker skips it.
-// The linked order, while it exists, keeps the send in its history.
+// The linked order, while it exists, keeps the send in its history, and
+// becomes a 無效訂單 once SES accepts the mail (invalid.via 'scalper',
+// mailQueueCore.js): the letter tells the buyer it is void, so its tickets
+// can no longer be collected until a super admin clears the mark.
 
 export const SCALPER_NOTICE_FIELDS = [
   'noticeJobId', 'noticeStatus', 'noticeUpdatedAt', 'noticeError', 'noticeProviderMessageId',
