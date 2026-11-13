@@ -51,4 +51,4 @@ export const WATERMARK_STRENGTH = 8
 // (`firebase functions:list`, or the deploy output, shows the run.app URL).
 // Shown on /super_admin/mcp for super admins to paste into their AI tool;
 // empty = the page says it is not set up yet.
-export const MCP_SERVER_URL = "https://mcp-i73kftqmsa-de.a.run.app"
+export const MCP_SERVER_URL = "https://mcp-i73kftqmsa-de.a.run.app/mcp"
