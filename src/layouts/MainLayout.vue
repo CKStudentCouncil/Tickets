@@ -272,8 +272,8 @@ const navGroups = computed(() => {
       links: [
         { to: '/', label: '首頁', en: 'Home' },
         { to: '/intro', label: '舞會介紹', en: 'Intro' },
+        { to: '/about', label: '關於我們', en: 'About' },
         { to: '/performer', label: '社團與藝人', en: 'Lineup' },
-        { to: '/about', label: '關於我們', en: 'About' }
       ]
     },
     {
