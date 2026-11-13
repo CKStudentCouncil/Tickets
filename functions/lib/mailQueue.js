@@ -1,7 +1,7 @@
 import * as functions from 'firebase-functions/v1'
 import { randomUUID } from 'node:crypto'
 import { db } from './common.js'
-import { BUYER_MESSAGE_KINDS, REGION, SCALPER_NOTICE, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
+import { BUYER_MESSAGE_KINDS, REGION, SCALPER_NOTICE, SCALPER_NOTICE_STATUSES, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
 import { SES_RECIPIENTS_PER_SECOND } from './params.js'
 import { createMailQueue } from './mailQueueCore.js'
@@ -44,11 +44,11 @@ export async function buildMessage(job, id) {
     return buyerMessage(job)
   }
   // 黃牛票通知 (scalperNotices.js): goes only while its 黃牛紀錄 still asks for
-  // it: deleted, set to another status than 確認黃牛, or sent again since,
-  // and a super admin has called this one off
+  // it: deleted, set to 已排除, or sent again since, and a super admin has
+  // called this one off
   if (job.kind === 'scalperNotice') {
     const snap = await db.doc(`scalperReports/${job.scalperReportId}`).get()
-    if (!snap.exists || snap.data().noticeJobId !== id || snap.data().status !== 'confirmed') return null
+    if (!snap.exists || snap.data().noticeJobId !== id || !SCALPER_NOTICE_STATUSES.includes(snap.data().status)) return null
     return {
       from: SENDER, to: job.to, subject: job.subject,
       html: generateOrderNotificationHTML({

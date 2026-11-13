@@ -1,13 +1,15 @@
 // 黃牛票通知 (functions/lib/scalperNotices.js): the mail a super admin sends
-// the buyer of a 黃牛紀錄 marked 確認黃牛, from /super_admin/scalpers.
-// notice* on the record follows the latest one sent; only Cloud Functions
-// write it (firestore.rules).
+// the buyer of a 黃牛紀錄 marked 疑似黃牛 or 確認黃牛, from
+// /super_admin/scalpers. notice* on the record follows the latest one sent;
+// only Cloud Functions write it (firestore.rules).
 
 import { INVALID_NOTICE_IN_FLIGHT, INVALID_NOTICE_LABELS, shortTime } from './invalidOrders.js'
 import { serialsText } from './ticketSerials.js'
 
-// Keep in sync with SCALPER_NOTICE in functions/lib/constants.js
+// Keep in sync with SCALPER_NOTICE and SCALPER_NOTICE_STATUSES in
+// functions/lib/constants.js: every status but 已排除
 export const SCALPER_NOTICE = { label: '黃牛票通知', heading: '黃牛票通知' }
+export const SCALPER_NOTICE_STATUSES = ['suspected', 'confirmed']
 
 // the subject a notice sent without one gets. Keep in sync with
 // defaultScalperSubject in functions/lib/scalperNotices.js
@@ -20,12 +22,16 @@ export const NOTICE_PLACEHOLDER = '{訂單}'
 // 銷售條款 第七條第七款 (no reselling above the price) and 第四條第六款 (who
 // breaks 第七條 may be refused entry, without a refund), as written in
 // src/pages/SalesPolicyPage.vue; the footer of the email has the council's
-// address
-export function scalperNoticeTemplate() {
+// address. A 疑似黃牛 record's letter says the resale is suspected, not
+// confirmed.
+export function scalperNoticeTemplate(status = 'confirmed') {
+  const found = status === 'suspected'
+    ? `本會接獲檢舉，您所購買之建中舞會票券（${NOTICE_PLACEHOLDER}）疑似有加價轉售之情形。`
+    : `本會接獲檢舉並查證，您所購買之建中舞會票券（${NOTICE_PLACEHOLDER}）有加價轉售之情形。`
   return [
     '親愛的購票者您好：',
     '',
-    `本會接獲檢舉並查證，您所購買之建中舞會票券（${NOTICE_PLACEHOLDER}）有加價轉售之情形。`,
+    found,
     '',
     '依銷售條款第七條第七款，購票人得以所購票種之原價轉售票券，惟不得非法加價轉售（黃牛行為）；違反者，依第四條第六款，本會得拒絕其入場並不退還已付之款項。',
     '',
@@ -55,8 +61,8 @@ export function noticeAddress(report) {
   return email
 }
 
-// a notice can go: the record is 確認黃牛 and has the buyer's email
-export const canNotify = (report) => report?.status === 'confirmed' && !!noticeAddress(report)
+// a notice can go: the record is 疑似黃牛 or 確認黃牛 and has the buyer's email
+export const canNotify = (report) => SCALPER_NOTICE_STATUSES.includes(report?.status) && !!noticeAddress(report)
 
 const isInFlight = (status) => INVALID_NOTICE_IN_FLIGHT.includes(status)
 // a notice that went, or may have: not sent again without asking
@@ -74,9 +80,9 @@ export function noticeState(report) {
   // sent to an address the record no longer has
   const to = report.noticeTo && report.noticeTo !== noticeAddress(report) ? `，寄至 ${report.noticeTo}` : ''
   const extra = inFlight
-    ? '；約一分鐘內寄出，改為其他狀態或刪除紀錄可取消'
+    ? '；約一分鐘內寄出，改為已排除或刪除紀錄可取消'
     : status === 'skipped'
-      ? '；寄出前紀錄已改為其他狀態、刪除或重寄'
+      ? '；寄出前紀錄已改為已排除、刪除或重寄'
       : status === 'uncertain'
         ? '；可能已寄出，請先查證再重寄'
         : ''
@@ -89,41 +95,19 @@ export function noticeState(report) {
   }
 }
 
-// one buyer's one sale: two records on the same order are one notice
-const saleKey = (report) => report.orderId || `${noticeAddress(report)}|${(report.serials || []).join(',')}`
-
-// The records 寄送黃牛票通知 sends to: 確認黃牛 with an email, never sent (or
-// failed / called off), and not on an order another record already told or
-// is telling its buyer about. In the order given.
-export function noticeTargets(reports) {
-  const told = new Set(reports.filter((report) => reachedBuyer(report.noticeStatus)).map(saleKey))
-  const targets = []
-  for (const report of reports) {
-    if (!canNotify(report) || reachedBuyer(report.noticeStatus)) continue
-    const key = saleKey(report)
-    if (told.has(key)) continue
-    told.add(key)
-    targets.push(report)
-  }
-  return targets
-}
-
-// The 確認黃牛 records by where their notice stands. waiting: what
-// noticeTargets sends to; sameSale: not sent to, as another record on the
-// same order already was or will be
+// The 疑似黃牛 and 確認黃牛 records by where their notice stands. waiting:
+// none sent yet, or the last one failed or was called off
 export function noticeCounts(reports) {
-  const counts = { sent: 0, inFlight: 0, uncertain: 0, waiting: noticeTargets(reports).length, sameSale: 0, noEmail: 0 }
-  let unsent = 0
+  const counts = { sent: 0, inFlight: 0, uncertain: 0, waiting: 0, noEmail: 0 }
   for (const report of reports) {
-    if (report.status !== 'confirmed') continue
+    if (!SCALPER_NOTICE_STATUSES.includes(report.status)) continue
     const status = report.noticeStatus
     if (status === 'accepted') counts.sent += 1
     else if (isInFlight(status)) counts.inFlight += 1
     else if (status === 'uncertain') counts.uncertain += 1
     else if (!noticeAddress(report)) counts.noEmail += 1
-    else unsent += 1
+    else counts.waiting += 1
   }
-  counts.sameSale = unsent - counts.waiting
   return counts
 }
 

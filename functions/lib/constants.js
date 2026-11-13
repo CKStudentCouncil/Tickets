@@ -152,5 +152,6 @@ export const BUYER_MESSAGE_KINDS = {
 }
 
 // 黃牛票通知 (scalperNotices.js): told to the buyer of a 黃牛紀錄 marked
-// 確認黃牛. Keep in sync with src/utils/scalperNotices.js
+// 疑似黃牛 or 確認黃牛 (never 已排除). Keep in sync with src/utils/scalperNotices.js
 export const SCALPER_NOTICE = { label: '黃牛票通知', heading: '黃牛票通知' }
+export const SCALPER_NOTICE_STATUSES = ['suspected', 'confirmed']

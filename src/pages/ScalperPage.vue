@@ -225,15 +225,12 @@
         <div>
           <p class="notice-title">黃牛票通知</p>
           <p class="panel-copy">
-            寄信告訴「確認黃牛」紀錄上的訂購人（加價轉售的人）：本會已查到轉售，依銷售條款可拒絕入場且不退款；不會寄給向黃牛買票的人，同一筆訂單只寄一封
+            在「疑似黃牛」或「確認黃牛」的紀錄按「寄送通知」，寫信告訴該紀錄的訂購人（加價轉售的人）本會發現轉售，依銷售條款可拒絕入場且不退款；一次寄一位，不會寄給向黃牛買票的人
           </p>
-          <p class="row-meta" :class="{ warn: !statusCounts.confirmed }">
-            {{ statusCounts.confirmed ? noticeSummary : '還沒有「確認黃牛」的紀錄；按紀錄的「編輯」，把狀態改為確認黃牛並填好買家 Email，就能寄送' }}
+          <p class="row-meta" :class="{ warn: !noticeSummary }">
+            {{ noticeSummary || '沒有疑似或確認黃牛的紀錄可寄送' }}
           </p>
         </div>
-        <button type="button" class="btn" :disabled="loading || !pendingNotices.length" @click="openNotice(pendingNotices)">
-          {{ pendingNotices.length ? `寄給尚未通知的 ${pendingNotices.length} 位` : statusCounts.confirmed ? '都已通知' : '沒有可寄送的對象' }}
-        </button>
       </div>
 
       <div class="filter-block">
@@ -307,7 +304,7 @@
             <p v-if="noticeState(report)" class="row-meta notice-line" :class="noticeClass(report)">
               {{ noticeState(report).text }}
             </p>
-            <p v-else-if="report.status === 'confirmed' && !noticeAddress(report)" class="row-meta">
+            <p v-else-if="report.status !== 'cleared' && !noticeAddress(report)" class="row-meta">
               沒有買家 Email，無法寄送黃牛票通知
             </p>
           </div>
@@ -320,7 +317,7 @@
                 type="button"
                 class="btn-outline row-action"
                 :disabled="deleting.has(report.id) || !!noticeState(report)?.inFlight"
-                @click="openNotice([report])"
+                @click="openNotice(report)"
               >
                 {{ noticeState(report)?.inFlight ? '通知寄送中' : wasNotified(report) ? '再寄通知' : '寄送通知' }}
               </button>
@@ -339,7 +336,7 @@
       </ul>
     </section>
 
-    <ScalperNoticeDialog v-model="noticeOpen" :reports="noticeReports" @sent="onNoticeSent" />
+    <ScalperNoticeDialog v-model="noticeOpen" :report="noticeReport" @sent="onNoticeSent" />
   </div>
 </template>
 
@@ -369,7 +366,7 @@ import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } fr
 import { InvoiceFileError, blobToBase64, formatFileSize, prepareInvoiceFile } from 'src/utils/invoiceFiles'
 import { ORDER_ID_PATTERN } from 'src/utils/ticketQr'
 import { cleanOrderId, recordDraft } from 'src/utils/scalperTips'
-import { canNotify, noticeAddress, noticeCounts, noticeState, noticeTargets, wasNotified } from 'src/utils/scalperNotices'
+import { canNotify, noticeAddress, noticeCounts, noticeState, wasNotified } from 'src/utils/scalperNotices'
 import ScalperNoticeDialog from 'src/components/admin/ScalperNoticeDialog.vue'
 
 const auth = useAuthStore()
@@ -462,10 +459,6 @@ const wasEdited = (report) => {
 
 /* ---------- 黃牛票通知 (ScalperNoticeDialog) ---------- */
 
-// 確認黃牛 records whose buyer has not been told, oldest first: the order
-// they were found in
-const pendingNotices = computed(() => noticeTargets([...reports.value].reverse()))
-
 const noticeSummary = computed(() => {
   const counts = noticeCounts(reports.value)
   return [
@@ -473,7 +466,6 @@ const noticeSummary = computed(() => {
     counts.inFlight && `寄送中 ${counts.inFlight} 筆`,
     counts.uncertain && `結果待查 ${counts.uncertain} 筆`,
     counts.waiting && `尚未寄送 ${counts.waiting} 筆`,
-    counts.sameSale && `與其他紀錄同一筆訂單、不另寄 ${counts.sameSale} 筆`,
     counts.noEmail && `沒有 Email ${counts.noEmail} 筆`
   ].filter(Boolean).join('・')
 })
@@ -484,30 +476,27 @@ function noticeClass(report) {
   return status === 'accepted' ? '' : 'warn'
 }
 
+// one record at a time: each letter is read before it goes
 const noticeOpen = ref(false)
-const noticeReports = ref([])
+const noticeReport = ref(null)
 
-function openNotice(list) {
-  if (!list.length) return
-  noticeReports.value = list
+function openNotice(report) {
+  noticeReport.value = report
   noticeOpen.value = true
 }
 
-// queued: the rows say so now; the mail worker's 已寄出 shows on 重新整理
-function onNoticeSent(sent) {
-  const now = new Date()
-  for (const { report, result } of sent) {
-    const row = reports.value.find((item) => item.id === report.id)
-    if (!row) continue
-    Object.assign(row, {
-      noticeJobId: result.jobId,
-      noticeStatus: result.noticeStatus || 'queued',
-      noticeTo: result.to,
-      noticeRequestedAt: now,
-      noticeByName: auth.displayName,
-      noticeError: ''
-    })
-  }
+// queued: the row says so now; the mail worker's 已寄出 shows on 重新整理
+function onNoticeSent(report, result) {
+  const row = reports.value.find((item) => item.id === report.id)
+  if (!row) return
+  Object.assign(row, {
+    noticeJobId: result.jobId,
+    noticeStatus: result.noticeStatus || 'queued',
+    noticeTo: result.to,
+    noticeRequestedAt: new Date(),
+    noticeByName: auth.displayName,
+    noticeError: ''
+  })
 }
 
 /* ---------- form ---------- */

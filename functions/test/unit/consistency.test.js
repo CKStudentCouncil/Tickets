@@ -327,8 +327,9 @@ test('寄信給購票人: the dialog\'s kinds, limits and default subject are th
 test('黃牛票通知: the page gives the server\'s subject, and sends to the addresses it takes', async () => {
   const page = await import(srcFile('utils/scalperNotices.js'))
   const server = await import('../../lib/scalperNotices.js')
-  const { SCALPER_NOTICE } = await import('../../lib/constants.js')
+  const { SCALPER_NOTICE, SCALPER_NOTICE_STATUSES } = await import('../../lib/constants.js')
   assert.deepEqual(page.SCALPER_NOTICE, SCALPER_NOTICE)
+  assert.deepEqual(page.SCALPER_NOTICE_STATUSES, SCALPER_NOTICE_STATUSES)
   for (const orderId of ['CKS202611050001', '']) {
     assert.equal(page.defaultScalperSubject(orderId), server.defaultScalperSubject(orderId), orderId)
   }

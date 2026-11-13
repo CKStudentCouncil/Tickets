@@ -1,16 +1,16 @@
 import * as functions from 'firebase-functions/v1'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError } from './common.js'
-import { REGION, ROLE_RANK, SCALPER_NOTICE } from './constants.js'
+import { REGION, ROLE_RANK, SCALPER_NOTICE, SCALPER_NOTICE_STATUSES } from './constants.js'
 import { SENDER_EMAIL } from './mailSender.js'
 import { enqueueScalperNotice } from './mailQueue.js'
 import { BUYER_MESSAGE_LIMITS } from './buyerMessages.js'
 import { staffName } from './orderActions.js'
 import { ORDER_ID_PATTERN, isValidRequestId } from './orderValidation.js'
 
-// 黃牛票通知: a super admin tells the buyer of a 黃牛紀錄 marked 確認黃牛
-// (scalperReports, /super_admin/scalpers) that their tickets were found
-// resold above their price (銷售條款 第七條第七款). It goes to whoever
+// 黃牛票通知: a super admin tells the buyer of a 黃牛紀錄 marked 疑似黃牛 or
+// 確認黃牛 (scalperReports, /super_admin/scalpers) that their tickets were
+// found resold above their price (銷售條款 第七條第七款). It goes to whoever
 // ordered the tickets and resold them, never to whoever bought from them:
 // the record's customerEmail, copied from the order. The mail is the custom
 // notice (templates/notification.js) sent to the record's email alone,
@@ -19,8 +19,8 @@ import { ORDER_ID_PATTERN, isValidRequestId } from './orderValidation.js'
 // scalperReports/{id}.notice* follows the latest notice, as an order's
 // email* follows its confirmation (mailQueueCore.js). Only this function and
 // the mail worker write them (firestore.rules). A notice still waiting goes
-// only while the record still asks for it: deleted, set to another status
-// than 確認黃牛, or sent again since, and the worker skips it.
+// only while the record still asks for it: deleted, set to 已排除, or sent
+// again since, and the worker skips it.
 // The linked order, while it exists, keeps the send in its history.
 
 export const SCALPER_NOTICE_FIELDS = [
@@ -81,7 +81,7 @@ export const sendScalperNotice = functions.region(REGION).https.onCall(async (da
     const to = noticeAddressOf(report)
     // a retry of a send that went through
     if (report.noticeJobId === jobId) return { status: 'queued', jobId, to, noticeStatus: report.noticeStatus || 'queued' }
-    if (report.status !== 'confirmed') throw new HttpsError('failed-precondition', '只有「確認黃牛」的紀錄可以寄送黃牛票通知')
+    if (!SCALPER_NOTICE_STATUSES.includes(report.status)) throw new HttpsError('failed-precondition', '已排除的紀錄不能寄送黃牛票通知')
     if (!to) throw new HttpsError('failed-precondition', '這筆紀錄沒有可寄送的買家 Email')
 
     // the linked order, when it is still there, keeps the send in its history

@@ -86,13 +86,21 @@ describe('sendScalperNotice', () => {
     assert.equal(history[0].reportId, REPORT_ID)
   })
 
-  test('only to a 確認黃牛 record with an email', async () => {
-    await reportRef().update({ status: 'suspected' })
-    await assert.rejects(sendNotice(notice('request-id-0000001'), SUPER), { code: 'failed-precondition', message: /確認黃牛/ })
+  test('to a 疑似黃牛 or 確認黃牛 record with an email, never an 已排除 one', async () => {
+    await reportRef().update({ status: 'cleared' })
+    await assert.rejects(sendNotice(notice('request-id-0000001'), SUPER), { code: 'failed-precondition', message: /已排除/ })
     await reportRef().update({ status: 'confirmed', customerEmail: '' })
     await assert.rejects(sendNotice(notice('request-id-0000002'), SUPER), { code: 'failed-precondition', message: /Email/ })
     await assert.rejects(sendNotice({ ...notice('request-id-0000003'), reportId: 'missing' }, SUPER), { code: 'not-found' })
     assert.equal((await jobsOfReport()).length, 0)
+
+    // 疑似黃牛 goes too
+    await reportRef().update({ status: 'suspected', customerEmail: 'seller@example.com' })
+    await sendNotice(notice('request-id-0000004'), SUPER)
+    const { queue, sent } = worker()
+    await queue.runWorker()
+    assert.equal(sent.length, 1)
+    assert.equal((await reportNow()).noticeStatus, 'accepted')
   })
 
   test('refuses what it cannot read', async () => {
