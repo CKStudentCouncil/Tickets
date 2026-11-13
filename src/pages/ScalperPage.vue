@@ -221,16 +221,18 @@
       </div>
 
       <!-- ---------- 黃牛票通知 ---------- -->
-      <div v-if="statusCounts.confirmed" class="notice-bar">
+      <div v-if="reports.length" class="notice-bar">
         <div>
           <p class="notice-title">黃牛票通知</p>
           <p class="panel-copy">
             寄信告訴「確認黃牛」紀錄上的訂購人（加價轉售的人）：本會已查到轉售，依銷售條款可拒絕入場且不退款；不會寄給向黃牛買票的人，同一筆訂單只寄一封
           </p>
-          <p class="row-meta">{{ noticeSummary }}</p>
+          <p class="row-meta" :class="{ warn: !statusCounts.confirmed }">
+            {{ statusCounts.confirmed ? noticeSummary : '還沒有「確認黃牛」的紀錄；按紀錄的「編輯」，把狀態改為確認黃牛並填好買家 Email，就能寄送' }}
+          </p>
         </div>
         <button type="button" class="btn" :disabled="loading || !pendingNotices.length" @click="openNotice(pendingNotices)">
-          {{ pendingNotices.length ? `寄給尚未通知的 ${pendingNotices.length} 位` : '都已通知' }}
+          {{ pendingNotices.length ? `寄給尚未通知的 ${pendingNotices.length} 位` : statusCounts.confirmed ? '都已通知' : '沒有可寄送的對象' }}
         </button>
       </div>
 
