@@ -120,6 +120,9 @@
         <p v-if="importSummary.skipped" class="import-note">
           有 {{ importSummary.skipped }} 筆訂單的建立時間無法辨識，不會匯入
         </p>
+        <p v-if="importSummary.invalid" class="import-note">
+          有 {{ importSummary.invalid }} 筆無效訂單，不列入銷售資料，不會匯入
+        </p>
         <p v-if="importSummary.replaces && !importSummary.error" class="import-note">
           已經匯入過 {{ importSummary.year }} 年的資料，這次匯入會取代它
         </p>
@@ -685,8 +688,8 @@
 
       <p class="page-footnote" :class="partClass(4)">
         日期與時段以台灣時間計算；「同期」只比較往年開賣後同一天、同一時刻為止的資料，「全期」比較往年整段銷售期間；
-        開賣前成立的訂單（例如測試訂單）算在第 1 天，往年結束日之後的訂單算在最後一天；營收是訂單金額，包含還沒付款的訂單，
-        平均客單價不含 NT$0 的訂單
+        開賣前成立的訂單（例如測試訂單）算在第 1 天，往年結束日之後的訂單算在最後一天；營收是訂單金額，包含還沒付款的訂單；
+        無效訂單與已取消的訂單不列入報表；平均客單價不含 NT$0 的訂單
       </p>
     </div>
   </div>

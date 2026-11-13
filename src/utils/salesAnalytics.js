@@ -5,6 +5,7 @@
 import { HOME_SCHOOL, SCHOOLS, STREET_SCHOOL } from '../data/schools.js'
 import { CHANNEL_OPTIONS, IDENTITY_OPTIONS } from '../data/surveyQuestions.js'
 import { parseDate } from './datetime.js'
+import { isInvalidOrder } from './invalidOrders.js'
 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
@@ -93,10 +94,13 @@ export function gradeOf(school, className) {
 }
 
 // A live order as the report reads it. `buyer` (the account) only counts
-// orders per buyer; archived rows have none.
+// orders per buyer; archived rows have none. `invalid`: a 無效訂單
+// (src/utils/invalidOrders.js), void like a cancelled order (which has left
+// `orders`), so the report leaves it out; it still holds its tickets.
 export function saleRowOf(order) {
   return {
     at: parseDate(order?.createdAt)?.getTime() ?? null,
+    invalid: isInvalidOrder(order),
     total: Number(order?.finalTotal) || 0,
     paid: order?.paid === true,
     streetSale: order?.streetSale === true,

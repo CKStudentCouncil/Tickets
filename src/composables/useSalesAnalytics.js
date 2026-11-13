@@ -71,13 +71,17 @@ export function useSalesAnalytics({ year = null } = {}) {
   const loading = ref(true)
   const liveError = ref(false)
   const updatedAt = ref(null)
-  // replaced whole on every snapshot, so a few thousand orders are not made deeply reactive
-  const rows = shallowRef([])
+  // every order read, replaced whole on every snapshot, so a few thousand
+  // orders are not made deeply reactive
+  const allRows = shallowRef([])
+  // the ones the report counts: a 無效訂單 is void, as a cancelled order
+  // (moved out of `orders`) is, so neither is in 營收 or any other figure
+  const rows = computed(() => allRows.value.filter((row) => !row.invalid))
 
   if (live) {
     const unsubscribe = subscribeAllOrders({
       onData: ({ orders, fromCache }) => {
-        rows.value = orders.map(saleRowOf)
+        allRows.value = orders.map(saleRowOf)
         loading.value = false
         if (!fromCache) {
           updatedAt.value = new Date()
@@ -120,7 +124,8 @@ export function useSalesAnalytics({ year = null } = {}) {
       }))
       // null: unlimited; 0: no stock set
       .filter((type) => type.stock),
-    rows.value,
+    // a 無效訂單 still holds the tickets it took
+    allRows.value,
     sellerTakes.value,
     now.value.getTime()
   )))
@@ -204,7 +209,7 @@ export function useSalesAnalytics({ year = null } = {}) {
         pastError.value = `${year} 年沒有封存的銷售資料；清除所有訂單或匯入往年資料後才有`
         return
       }
-      rows.value = archive.source === 'import'
+      allRows.value = archive.source === 'import'
         ? rowsFromArchive(await fetchArchiveRows(year), archive.byTicketType)
         : (await fetchArchivedOrders(year)).map(saleRowOf)
       pastArchive.value = archive
@@ -268,7 +273,7 @@ export function useSalesAnalytics({ year = null } = {}) {
   const importSummary = computed(() => {
     const parsed = importParsed.value
     if (!parsed) return null
-    if (parsed.error) return { year: null, orderCount: 0, revenue: 0, outside: 0, skipped: 0, replaces: false, error: parsed.error }
+    if (parsed.error) return { year: null, orderCount: 0, revenue: 0, outside: 0, skipped: 0, invalid: 0, replaces: false, error: parsed.error }
 
     const { openDate, closeDate } = importDraft.value
     const start = taipeiDayStart(openDate)
@@ -285,6 +290,7 @@ export function useSalesAnalytics({ year = null } = {}) {
       revenue: parsed.rows.reduce((sum, row) => sum + row.v, 0),
       outside: error ? 0 : parsed.rows.filter((row) => row.t < start || row.t >= end + DAY_MS).length,
       skipped: parsed.skipped,
+      invalid: parsed.invalid || 0,
       replaces: Boolean(existing),
       error
     }
