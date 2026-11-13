@@ -3,8 +3,9 @@
 // /super_admin/scalpers. notice* on the record follows the latest one sent;
 // only Cloud Functions write it (firestore.rules).
 
-import { INVALID_NOTICE_IN_FLIGHT, INVALID_NOTICE_LABELS, shortTime } from './invalidOrders.js'
-import { serialsText } from './ticketSerials.js'
+import { INVALID_NOTICE_IN_FLIGHT, INVALID_NOTICE_LABELS, isInvalidOrder, shortTime } from './invalidOrders.js'
+import { cleanOrderId } from './scalperTips.js'
+import { orderStacks, recordedSerials, serialsText } from './ticketSerials.js'
 
 // Keep in sync with SCALPER_NOTICE and SCALPER_NOTICE_STATUSES in
 // functions/lib/constants.js: every status but 已排除
@@ -113,3 +114,64 @@ export function noticeCounts(reports) {
 
 // whether sending to this record again asks first: one went, or may have
 export const wasNotified = (report) => reachedBuyer(report?.noticeStatus)
+
+// the orders whose tickets caughtTickets counts: those the 疑似黃牛 and
+// 確認黃牛 records link, each once
+export const caughtOrderIds = (reports) => [
+  ...new Set(
+    reports
+      .filter((report) => SCALPER_NOTICE_STATUSES.includes(report?.status))
+      .map((report) => cleanOrderId(report.orderId))
+      .filter(Boolean)
+  )
+]
+
+// 抓到的黃牛票: the tickets of the 疑似黃牛 and 確認黃牛 records, each counted
+// once. A record whose order was found (ordersById: caughtOrderIds' orders,
+// cancelled ones with cancelled: true) counts that order's tickets; one
+// without counts its paper ticket numbers, those of a counted order aside.
+//   tickets    every ticket caught
+//   confirmed  those on a 確認黃牛 record
+//   invalid    those whose order was made invalid or was cancelled
+//   orders     the orders counted
+//   unknown    records counting nothing: the order is gone, no numbers noted
+export function caughtTickets(reports, ordersById = new Map()) {
+  const caught = reports.filter((report) => SCALPER_NOTICE_STATUSES.includes(report?.status))
+  const orderOf = (report) => ordersById.get(cleanOrderId(report.orderId))
+
+  // order id → { count, confirmed, invalid }
+  const orders = new Map()
+  const onOrders = new Set()
+  for (const report of caught) {
+    const order = orderOf(report)
+    if (!order) continue
+    const entry = orders.get(order.id) || {
+      count: orderStacks(order).reduce((total, stack) => total + stack.count, 0),
+      confirmed: false,
+      invalid: isInvalidOrder(order) || !!order.cancelled
+    }
+    entry.confirmed ||= report.status === 'confirmed'
+    orders.set(order.id, entry)
+    for (const group of recordedSerials(order)) group.serials.forEach((serial) => onOrders.add(serial))
+    for (const serial of report.serials || []) onOrders.add(serial)
+  }
+
+  // paper ticket number → on a 確認黃牛 record
+  const loose = new Map()
+  let unknown = 0
+  for (const report of caught) {
+    if (orderOf(report)) continue
+    const serials = (report.serials || []).filter((serial) => !onOrders.has(serial))
+    if (!report.serials?.length) unknown += 1
+    for (const serial of serials) loose.set(serial, loose.get(serial) || report.status === 'confirmed')
+  }
+
+  const result = { tickets: loose.size, confirmed: 0, invalid: 0, orders: orders.size, unknown }
+  for (const entry of orders.values()) {
+    result.tickets += entry.count
+    if (entry.confirmed) result.confirmed += entry.count
+    if (entry.invalid) result.invalid += entry.count
+  }
+  for (const confirmed of loose.values()) if (confirmed) result.confirmed += 1
+  return result
+}

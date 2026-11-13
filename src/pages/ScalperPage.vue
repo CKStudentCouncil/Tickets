@@ -13,6 +13,23 @@
       </div>
     </div>
 
+    <!-- ---------- 抓到的黃牛票 ---------- -->
+    <section class="caught-card" aria-labelledby="caught-title">
+      <p id="caught-title" class="caught-label">抓到的黃牛票</p>
+      <p class="caught-value" aria-live="polite">
+        <template v-if="caughtReady">{{ caught.tickets }}<span class="caught-unit">張</span></template>
+        <template v-else>—</template>
+      </p>
+      <p v-if="caughtError" class="caught-meta bad" role="alert">
+        訂單載入失敗，算不出張數
+        <button type="button" class="btn-outline row-action" :disabled="caughtLoading" @click="loadCaughtOrders">重試</button>
+      </p>
+      <p v-else class="caught-meta">{{ caughtMeta }}</p>
+      <p v-if="caughtReady && caught.unknown" class="caught-meta warn">
+        另有 {{ caught.unknown }} 筆紀錄找不到訂單、也沒記票號，沒有算進去
+      </p>
+    </section>
+
     <!-- ---------- 新增／編輯 ---------- -->
     <section ref="formPanel" class="panel first-panel" aria-labelledby="form-title">
       <div class="panel-head">
@@ -355,6 +372,7 @@ import {
   addScalperReportPhotos,
   createScalperReport,
   deleteScalperReport,
+  fetchLinkedOrders,
   fetchScalperReports,
   findOrdersBySerials,
   updateScalperReport
@@ -366,7 +384,15 @@ import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } fr
 import { InvoiceFileError, blobToBase64, formatFileSize, prepareInvoiceFile } from 'src/utils/invoiceFiles'
 import { ORDER_ID_PATTERN } from 'src/utils/ticketQr'
 import { cleanOrderId, recordDraft } from 'src/utils/scalperTips'
-import { canNotify, noticeAddress, noticeCounts, noticeState, wasNotified } from 'src/utils/scalperNotices'
+import {
+  canNotify,
+  caughtOrderIds,
+  caughtTickets,
+  noticeAddress,
+  noticeCounts,
+  noticeState,
+  wasNotified
+} from 'src/utils/scalperNotices'
 import ScalperNoticeDialog from 'src/components/admin/ScalperNoticeDialog.vue'
 
 const auth = useAuthStore()
@@ -398,6 +424,7 @@ async function load() {
   loadError.value = ''
   try {
     reports.value = await fetchScalperReports()
+    loadCaughtOrders()
   } catch (error) {
     loadError.value = error?.code === 'permission-denied' ? '沒有權限讀取黃牛紀錄' : '紀錄載入失敗，請檢查網路後重試'
   } finally {
@@ -450,6 +477,47 @@ function relatedCount(report) {
         (other.serials || []).some((serial) => serials.has(serial)))
   ).length
 }
+
+/* ---------- 抓到的黃牛票 ---------- */
+
+// the linked orders' ticket counts: a record holds only the order number
+// and maybe some paper ticket numbers. Read again with every 重新整理, as a
+// notice sent makes an order invalid
+const caughtOrders = ref(new Map())
+const caughtLoaded = ref(false)
+const caughtLoading = ref(false)
+const caughtError = ref(false)
+let caughtSeq = 0
+
+async function loadCaughtOrders() {
+  const seq = ++caughtSeq
+  caughtLoading.value = true
+  caughtError.value = false
+  try {
+    const found = await fetchLinkedOrders(caughtOrderIds(reports.value))
+    if (seq !== caughtSeq) return
+    caughtOrders.value = found
+    caughtLoaded.value = true
+  } catch {
+    if (seq === caughtSeq) caughtError.value = true
+  } finally {
+    if (seq === caughtSeq) caughtLoading.value = false
+  }
+}
+
+const caught = computed(() => caughtTickets(reports.value, caughtOrders.value))
+const caughtReady = computed(() => caughtLoaded.value && !caughtError.value)
+
+const caughtMeta = computed(() => {
+  if (!caughtReady.value) return loading.value || caughtLoading.value ? '計算中…' : '—'
+  const { tickets, orders, confirmed, invalid } = caught.value
+  if (!tickets) return '還沒有疑似或確認黃牛的票'
+  return [
+    orders && `${orders} 筆訂單`,
+    `確認黃牛 ${confirmed} 張`,
+    `已失效 ${invalid} 張`
+  ].filter(Boolean).join('・')
+})
 
 const wasEdited = (report) => {
   const created = parseDate(report.createdAt)?.getTime() || 0

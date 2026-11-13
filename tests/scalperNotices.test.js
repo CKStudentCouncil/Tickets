@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   NOTICE_PLACEHOLDER,
   canNotify,
+  caughtOrderIds,
+  caughtTickets,
   defaultScalperSubject,
   fillNotice,
   noticeCounts,
@@ -94,4 +96,51 @@ test('staff read where the latest notice stands, with no trailing 。', () => {
   }
   assert.equal(wasNotified(record('a', { noticeStatus: 'uncertain' })), true)
   assert.equal(wasNotified(record('a', { noticeStatus: 'failed' })), false)
+})
+
+const order = (id, quantity, fields = {}) => ({
+  id,
+  items: [{ id: 't1', name: '一售票', price: 350, quantity }],
+  ...fields
+})
+
+test('抓到的黃牛票 counts each order once, by its tickets', () => {
+  const reports = [
+    record('a', { orderId: 'CKS20261112AAAAAA', serials: [], status: 'suspected' }),
+    // a second record on the same order, typed in lowercase
+    record('b', { orderId: 'cks20261112aaaaaa ', serials: [], status: 'confirmed' }),
+    record('c', { orderId: 'CKS20261104BBBBBB', serials: ['803', '804', '805'], status: 'suspected' }),
+    // 已排除 records count nothing
+    record('d', { orderId: 'CKS20261112CCCCCC', serials: [], status: 'cleared' })
+  ]
+  assert.deepEqual(caughtOrderIds(reports), ['CKS20261112AAAAAA', 'CKS20261104BBBBBB'])
+
+  const orders = new Map([
+    ['CKS20261112AAAAAA', order('CKS20261112AAAAAA', 2, { invalid: { via: 'scalper' } })],
+    ['CKS20261104BBBBBB', order('CKS20261104BBBBBB', 3, {
+      ticketSerials: [{ stack: 't1', name: '一售票', serials: ['803', '804', '805'] }]
+    })],
+    ['CKS20261112CCCCCC', order('CKS20261112CCCCCC', 4)]
+  ])
+  assert.deepEqual(caughtTickets(reports, orders), { tickets: 5, confirmed: 2, invalid: 2, orders: 2, unknown: 0 })
+})
+
+test('抓到的黃牛票 counts the numbers of a record without an order', () => {
+  const reports = [
+    record('a', { orderId: 'CKS20261104BBBBBB', serials: [], status: 'suspected' }),
+    // 803 is on the counted order; 0901 and 0902 are not, and 0902 twice is one ticket
+    record('b', { orderId: '', serials: ['803', '0901', '0902'], status: 'confirmed' }),
+    record('c', { orderId: '', serials: ['0902'], status: 'suspected' }),
+    // a purged order and no numbers: nothing to count
+    record('d', { orderId: 'CKS20261101GONE00', serials: [], status: 'suspected' })
+  ]
+  const orders = new Map([
+    ['CKS20261104BBBBBB', order('CKS20261104BBBBBB', 3, {
+      cancelled: true,
+      ticketSerials: [{ stack: 't1', name: '一售票', serials: ['803', '804', '805'] }]
+    })]
+  ])
+  assert.deepEqual(caughtTickets(reports, orders), { tickets: 5, confirmed: 2, invalid: 3, orders: 1, unknown: 1 })
+  // before the orders are read, only the numbers count
+  assert.equal(caughtTickets(reports).tickets, 3)
 })

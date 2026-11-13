@@ -57,6 +57,61 @@
   margin: 22px 0 8px;
 }
 
+/* ---------- 抓到的黃牛票 ---------- */
+
+.caught-card {
+  margin-top: 36px;
+  padding: 20px 22px;
+  border: 1px solid rgba(228, 164, 104, 0.35);
+  background: rgba(228, 164, 104, 0.05);
+}
+
+.caught-card p {
+  margin: 0;
+}
+
+.caught-label {
+  color: var(--ember);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.caught-card .caught-value {
+  margin-top: 6px;
+  color: var(--off-white);
+  font-size: clamp(30px, 5vw, 40px);
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.caught-unit {
+  margin-left: 6px;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* 0.55 white, as the page's other small text */
+.caught-card .caught-meta {
+  margin-top: 8px;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.caught-card .caught-meta.warn {
+  color: var(--ember);
+}
+
+.caught-card .caught-meta.bad {
+  color: var(--danger);
+}
+
+.caught-meta .row-action {
+  margin-left: 8px;
+}
+
 /* ---------- 黃牛票通知 ---------- */
 
 .notice-bar {

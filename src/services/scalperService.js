@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from 'src/boot/firebase'
-import { RETRYABLE, createRequestId } from 'src/services/orderService'
+import { RETRYABLE, createRequestId, fetchCancelledOrder, fetchOrder } from 'src/services/orderService'
 import { parseDate } from 'src/utils/datetime'
 import { SHARED_STACK } from 'src/utils/ticketSerials'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
@@ -132,6 +132,19 @@ const noticeCallable = httpsCallable(functions, 'sendScalperNotice')
 export async function sendScalperNotice(reportId, { subject = '', message }, requestId = createRequestId()) {
   const { data } = await noticeCallable({ reportId, subject, message, requestId })
   return data
+}
+
+// The records' orders by id, for 抓到的黃牛票 (caughtTickets in
+// src/utils/scalperNotices.js): from orders, or from cancelledOrders with
+// cancelled: true; purged ones are left out
+export async function fetchLinkedOrders(orderIds) {
+  const found = await Promise.all(orderIds.map(async (id) => {
+    const order = await fetchOrder(id)
+    if (order) return order
+    const cancelled = await fetchCancelledOrder(id)
+    return cancelled && { ...cancelled, cancelled: true }
+  }))
+  return new Map(found.filter(Boolean).map((order) => [order.id, order]))
 }
 
 // The orders these paper ticket numbers are recorded on (orders.serialKeys,
