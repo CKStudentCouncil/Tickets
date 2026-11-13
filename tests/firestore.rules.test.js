@@ -1656,6 +1656,28 @@ describe('黃牛紀錄 (scalperReports)', () => {
     await assertFails(edit({ updatedByUid: staff.superAdmin.uid }))
     await assertSucceeds(edit({}))
   })
+
+  test('the 黃牛票通知 sent is the functions\' to write: an edit keeps it as it was', async () => {
+    const sent = { noticeJobId: 'scalperNotice_report-1_request-id-0000001', noticeStatus: 'accepted', noticeTo: 'buyer@example.com', noticeByName: '總召' }
+    await seed(sent)
+    const db = as(staff.superAdmin)
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        note: '已寄出通知',
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召',
+        ...fields
+      })
+    // a record that was sent one is still edited as before
+    await assertSucceeds(edit({}))
+    await assertFails(edit({ noticeStatus: 'failed' }))
+    await assertFails(edit({ noticeJobId: 'scalperNotice_report-1_other-request-01' }))
+    await assertFails(edit({ noticeTo: 'someone@example.com' }))
+    await assertFails(edit({ noticeError: 'x' }))
+    // nor written into a new one
+    await assertFails(setDoc(doc(db, 'scalperReports', 'new'), report(staff.superAdmin, { noticeStatus: 'accepted' })))
+  })
 })
 
 describe('檢舉黃牛 (scalperTips)', () => {

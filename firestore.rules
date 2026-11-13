@@ -586,11 +586,20 @@ service cloud.firestore {
     // (/super_admin/scalpers, src/services/scalperService.js). Notes only:
     // they hold a copy of the buyer's name and email, never change an
     // order, and nobody else reads them. Limits match SCALPER_LIMITS.
+    // notice* follows the latest 黃牛票通知; only sendScalperNotice and the
+    // mail worker write it (functions/lib/scalperNotices.js).
+    function scalperNoticeFields() {
+      return [
+        'noticeJobId', 'noticeStatus', 'noticeUpdatedAt', 'noticeError', 'noticeProviderMessageId',
+        'noticeRequestedAt', 'noticeByUid', 'noticeByName', 'noticeTo'
+      ];
+    }
+
     function isScalperReport(data) {
       return data.keys().hasOnly([
           'orderId', 'serials', 'customerName', 'customerEmail', 'source', 'note', 'status',
           'createdAt', 'createdByUid', 'createdByName', 'updatedAt', 'updatedByUid', 'updatedByName'
-        ])
+        ].concat(scalperNoticeFields()))
         && isShortString(data.orderId, 40)
         && data.serials is list && data.serials.size() <= 20
         && (data.orderId.size() > 0 || data.serials.size() > 0)
@@ -609,15 +618,16 @@ service cloud.firestore {
 
       allow create: if isSuperAdmin()
         && isScalperReport(request.resource.data)
+        && !request.resource.data.keys().hasAny(scalperNoticeFields())
         && request.resource.data.createdAt == request.time
         && request.resource.data.createdByUid == request.auth.uid
         && isShortString(request.resource.data.createdByName, 80);
 
-      // who wrote it first stays as it was
+      // who wrote it first, and the notice sent, stay as they were
       allow update: if isSuperAdmin()
         && isScalperReport(request.resource.data)
         && !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['createdAt', 'createdByUid', 'createdByName']);
+          .hasAny(['createdAt', 'createdByUid', 'createdByName'].concat(scalperNoticeFields()));
     }
 
     // =========================

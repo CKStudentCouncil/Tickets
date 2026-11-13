@@ -1,7 +1,7 @@
 import * as functions from 'firebase-functions/v1'
 import { randomUUID } from 'node:crypto'
 import { db } from './common.js'
-import { BUYER_MESSAGE_KINDS, REGION, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
+import { BUYER_MESSAGE_KINDS, REGION, SCALPER_NOTICE, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
 import { SES_RECIPIENTS_PER_SECOND } from './params.js'
 import { createMailQueue } from './mailQueueCore.js'
@@ -42,6 +42,20 @@ export async function buildMessage(job, id) {
       if (!snap.exists || snap.data().invalidNoticeJobId !== id) return null
     }
     return buyerMessage(job)
+  }
+  // 黃牛票通知 (scalperNotices.js): goes only while its 黃牛紀錄 still asks for
+  // it: deleted, set to another status than 確認黃牛, or sent again since,
+  // and a super admin has called this one off
+  if (job.kind === 'scalperNotice') {
+    const snap = await db.doc(`scalperReports/${job.scalperReportId}`).get()
+    if (!snap.exists || snap.data().noticeJobId !== id || snap.data().status !== 'confirmed') return null
+    return {
+      from: SENDER, to: job.to, subject: job.subject,
+      html: generateOrderNotificationHTML({
+        type: 'custom', message: job.message, orderId: job.buyerOrderId || '', heading: SCALPER_NOTICE.heading
+      }),
+      attachments: [heroAttachment()]
+    }
   }
   if (job.kind === 'cancellation') {
     const snap = await db.doc(`cancelledOrders/${job.cancelledOrderId}`).get()
@@ -117,6 +131,8 @@ export function enqueueManualOrderResend(orderId, order, actorUid, { requestId }
 export const enqueueNotificationBatch = (id, payload) => queue.enqueue(id, payload)
 // `options.tx`: queued in the caller's transaction (a 無效訂單通知 with its order)
 export const enqueueBuyerMessage = (id, payload, options) => queue.enqueue(id, payload, options)
+// `options.tx`: queued in sendScalperNotice's transaction, with its 黃牛紀錄
+export const enqueueScalperNotice = (id, payload, options) => queue.enqueue(id, payload, options)
 
 // 訂單取消通知, queued in cancelOrders' transaction (before its writes: the
 // queue reads its job first). The cancelled order, written in the same

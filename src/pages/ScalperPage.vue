@@ -151,6 +151,20 @@
         </div>
       </div>
 
+      <!-- ---------- 黃牛票通知 ---------- -->
+      <div v-if="statusCounts.confirmed" class="notice-bar">
+        <div>
+          <p class="notice-title">黃牛票通知</p>
+          <p class="panel-copy">
+            寄信告訴「確認黃牛」紀錄上的訂購人（加價轉售的人）：本會已查到轉售，依銷售條款可拒絕入場且不退款；不會寄給向黃牛買票的人，同一筆訂單只寄一封
+          </p>
+          <p class="row-meta">{{ noticeSummary }}</p>
+        </div>
+        <button type="button" class="btn" :disabled="loading || !pendingNotices.length" @click="openNotice(pendingNotices)">
+          {{ pendingNotices.length ? `寄給尚未通知的 ${pendingNotices.length} 位` : '都已通知' }}
+        </button>
+      </div>
+
       <div class="filter-block">
         <label for="status-filter">狀態：</label>
         <select id="status-filter" v-model="statusFilter">
@@ -195,11 +209,26 @@
             <p v-if="relatedCount(report)" class="row-meta warn">
               另有 {{ relatedCount(report) }} 筆紀錄是同一個買家、訂單或票號
             </p>
+            <p v-if="noticeState(report)" class="row-meta notice-line" :class="noticeClass(report)">
+              {{ noticeState(report).text }}
+            </p>
+            <p v-else-if="report.status === 'confirmed' && !noticeAddress(report)" class="row-meta">
+              沒有買家 Email，無法寄送黃牛票通知
+            </p>
           </div>
           <div class="row-side">
             <p class="row-meta">{{ report.createdByName || '—' }}・{{ formatDateTime(report.createdAt) }}</p>
             <p v-if="wasEdited(report)" class="row-meta">{{ report.updatedByName || '—' }} 改於 {{ formatDateTime(report.updatedAt) }}</p>
             <div class="row-buttons">
+              <button
+                v-if="canNotify(report)"
+                type="button"
+                class="btn-outline row-action"
+                :disabled="deleting.has(report.id) || !!noticeState(report)?.inFlight"
+                @click="openNotice([report])"
+              >
+                {{ noticeState(report)?.inFlight ? '通知寄送中' : wasNotified(report) ? '再寄通知' : '寄送通知' }}
+              </button>
               <button type="button" class="btn-outline row-action" :disabled="saving || deleting.has(report.id)" @click="edit(report)">編輯</button>
               <button
                 type="button"
@@ -214,6 +243,8 @@
         </li>
       </ul>
     </section>
+
+    <ScalperNoticeDialog v-model="noticeOpen" :reports="noticeReports" @sent="onNoticeSent" />
   </div>
 </template>
 
@@ -236,6 +267,8 @@ import { useToastStore } from 'src/stores/toast'
 import { formatDateTime, parseDate } from 'src/utils/datetime'
 import { parseSerialList, recordedSerials, recordedSerialsText, serialsText } from 'src/utils/ticketSerials'
 import { recordDraft } from 'src/utils/scalperTips'
+import { canNotify, noticeAddress, noticeCounts, noticeState, noticeTargets, wasNotified } from 'src/utils/scalperNotices'
+import ScalperNoticeDialog from 'src/components/admin/ScalperNoticeDialog.vue'
 
 const auth = useAuthStore()
 const toast = useToastStore()
@@ -323,6 +356,56 @@ const wasEdited = (report) => {
   const created = parseDate(report.createdAt)?.getTime() || 0
   const updated = parseDate(report.updatedAt)?.getTime() || 0
   return updated - created > 1000
+}
+
+/* ---------- 黃牛票通知 (ScalperNoticeDialog) ---------- */
+
+// 確認黃牛 records whose buyer has not been told, oldest first: the order
+// they were found in
+const pendingNotices = computed(() => noticeTargets([...reports.value].reverse()))
+
+const noticeSummary = computed(() => {
+  const counts = noticeCounts(reports.value)
+  return [
+    counts.sent && `已寄出 ${counts.sent} 筆`,
+    counts.inFlight && `寄送中 ${counts.inFlight} 筆`,
+    counts.uncertain && `結果待查 ${counts.uncertain} 筆`,
+    counts.waiting && `尚未寄送 ${counts.waiting} 筆`,
+    counts.sameSale && `與其他紀錄同一筆訂單、不另寄 ${counts.sameSale} 筆`,
+    counts.noEmail && `沒有 Email ${counts.noEmail} 筆`
+  ].filter(Boolean).join('・')
+})
+
+function noticeClass(report) {
+  const status = noticeState(report)?.status
+  if (status === 'failed' || status === 'uncertain') return 'bad'
+  return status === 'accepted' ? '' : 'warn'
+}
+
+const noticeOpen = ref(false)
+const noticeReports = ref([])
+
+function openNotice(list) {
+  if (!list.length) return
+  noticeReports.value = list
+  noticeOpen.value = true
+}
+
+// queued: the rows say so now; the mail worker's 已寄出 shows on 重新整理
+function onNoticeSent(sent) {
+  const now = new Date()
+  for (const { report, result } of sent) {
+    const row = reports.value.find((item) => item.id === report.id)
+    if (!row) continue
+    Object.assign(row, {
+      noticeJobId: result.jobId,
+      noticeStatus: result.noticeStatus || 'queued',
+      noticeTo: result.to,
+      noticeRequestedAt: now,
+      noticeByName: auth.displayName,
+      noticeError: ''
+    })
+  }
 }
 
 /* ---------- form ---------- */

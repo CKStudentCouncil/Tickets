@@ -150,3 +150,7 @@ export const BUYER_MESSAGE_KINDS = {
   message: { label: '通知', heading: '訂單通知' },
   invalid: { label: '無效訂單通知', heading: '無效訂單通知' }
 }
+
+// 黃牛票通知 (scalperNotices.js): told to the buyer of a 黃牛紀錄 marked
+// 確認黃牛. Keep in sync with src/utils/scalperNotices.js
+export const SCALPER_NOTICE = { label: '黃牛票通知', heading: '黃牛票通知' }

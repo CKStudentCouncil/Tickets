@@ -73,11 +73,13 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
   }
 
   // The document whose email fields follow a job: an order's confirmation
-  // (email*), a cancelled order's cancellation notice (cancelEmail*), or an
-  // order's 無效訂單通知 (invalidNotice*, buyerMessages.js). `onAccepted`:
-  // what else the document gets once SES accepts the mail.
+  // (email*), a cancelled order's cancellation notice (cancelEmail*), an
+  // order's 無效訂單通知 (invalidNotice*, buyerMessages.js), or a 黃牛紀錄's
+  // 黃牛票通知 (notice*, scalperNotices.js). `onAccepted`: what else the
+  // document gets once SES accepts the mail.
   function statusTarget(job) {
     if (job.cancelledOrderId) return { ref: db.doc(`cancelledOrders/${job.cancelledOrderId}`), prefix: 'cancelEmail' }
+    if (job.scalperReportId) return { ref: db.doc(`scalperReports/${job.scalperReportId}`), prefix: 'notice' }
     // the notice reached the buyer: the order is invalid from now on, until a
     // super admin clears it (invalidOrders.js); a resend keeps the first time
     if (job.invalidOrderId) {

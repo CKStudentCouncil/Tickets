@@ -57,6 +57,46 @@
   margin: 22px 0 8px;
 }
 
+/* ---------- 黃牛票通知 ---------- */
+
+.notice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin: 20px 0 8px;
+  padding: 16px 18px;
+  border: 1px solid rgba(201, 120, 120, 0.4);
+  background: rgba(201, 120, 120, 0.04);
+}
+
+.notice-bar > div {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.notice-bar p {
+  margin: 0;
+}
+
+.notice-bar .panel-copy {
+  margin-top: 6px;
+}
+
+.notice-title {
+  color: #e09a9a;
+  font-size: 14px;
+}
+
+.notice-bar .btn {
+  min-height: 44px;
+}
+
+.row-meta.bad {
+  color: var(--danger);
+}
+
 /* ---------- form ---------- */
 
 .report-form {
