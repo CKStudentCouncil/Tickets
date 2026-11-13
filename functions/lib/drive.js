@@ -131,6 +131,16 @@ export async function uploadFile({ name, contentType, content, folderId, descrip
   })
 }
 
+// A copy of a file this app made, into the folder; returns { id, webViewLink }.
+// One already gone fails with status 404.
+export async function copyFile(fileId, { name, folderId, description = '' }) {
+  return call(`${API}/files/${encodeURIComponent(fileId)}/copy?fields=id,webViewLink`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ name, parents: [folderId], description })
+  })
+}
+
 // Anyone with the file's link can view it, signed in or not; it does not
 // show up in anyone's Drive search
 export const LINK_VIEWER = { type: 'anyone', role: 'reader', allowFileDiscovery: false }
@@ -204,24 +214,31 @@ export async function trashFiles(files, label) {
 
 // Uploads [{ driveName, name, contentType, content, description }] into the
 // folder, each viewable by anyone with its link; returns what is saved of
-// them: [{ fileId, name, contentType, size, url }]. If one fails, those
-// already up are trashed and the error is thrown.
+// them: [{ fileId, name, contentType, size, url }]. A file given as
+// { copyOf (a fileId this app made), size } instead of content is copied
+// (one gone fails with `copySource` set). If one fails, those already up
+// are trashed and the error is thrown.
 export async function uploadSharedFiles(folderId, files, label) {
   const uploaded = []
   try {
     for (const file of files) {
-      const { id, webViewLink } = await uploadFile({
-        name: file.driveName,
-        contentType: file.contentType,
-        content: file.content,
-        folderId,
-        description: file.description
-      })
+      const { id, webViewLink } = file.copyOf
+        ? await copyFile(file.copyOf, { name: file.driveName, folderId, description: file.description }).catch((error) => {
+          if (error.status === 404) error.copySource = true
+          throw error
+        })
+        : await uploadFile({
+          name: file.driveName,
+          contentType: file.contentType,
+          content: file.content,
+          folderId,
+          description: file.description
+        })
       uploaded.push({
         fileId: id,
         name: file.name,
         contentType: file.contentType,
-        size: file.content.length,
+        size: file.copyOf ? Number(file.size) || 0 : file.content.length,
         url: webViewLink || `https://drive.google.com/file/d/${id}/view`
       })
       // after the push, so a failure here trashes this file with the rest

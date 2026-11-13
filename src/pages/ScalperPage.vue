@@ -138,7 +138,7 @@
 
         <div class="field photo-field">
           <span id="photo-label">截圖 <small>最多 {{ MAX_REPORT_PHOTOS }} 張，存在學生會的 Google 雲端硬碟</small></span>
-          <ul v-if="keptPhotos.length || newPhotos.length" class="photo-grid" aria-labelledby="photo-label">
+          <ul v-if="photoCount" class="photo-grid" aria-labelledby="photo-label">
             <li v-for="(photo, index) in keptPhotos" :key="photo.fileId" class="photo-chip">
               <a :href="photo.url" :title="photo.name" target="_blank" rel="noopener noreferrer">
                 <img
@@ -154,6 +154,24 @@
                 </span>
               </a>
               <button type="button" class="photo-remove" :disabled="saving" :aria-label="`移除截圖 ${index + 1}`" @click="removeSavedPhoto(photo)">
+                移除
+              </button>
+            </li>
+            <li v-for="(photo, index) in tipPhotos" :key="`tip-${photo.fileId}`" class="photo-chip pending">
+              <a :href="photo.url" :title="photo.name" target="_blank" rel="noopener noreferrer">
+                <img
+                  v-if="!brokenThumbs.has(photo.fileId)"
+                  :src="thumbnailUrl(photo)"
+                  :alt="`檢舉截圖 ${index + 1}`"
+                  loading="lazy"
+                  referrerpolicy="no-referrer"
+                  @error="markBroken(photo)"
+                >
+                <span v-else class="photo-placeholder" :aria-label="`檢舉截圖 ${index + 1}`">
+                  <ImageIcon :size="22" :stroke-width="1.5" aria-hidden="true" />
+                </span>
+              </a>
+              <button type="button" class="photo-remove" :disabled="saving" :aria-label="`不帶入檢舉截圖 ${index + 1}`" @click="removeTipPhoto(photo)">
                 移除
               </button>
             </li>
@@ -178,7 +196,7 @@
             <span>{{ preparing ? '處理中…' : photoCount ? '再加截圖' : '加入截圖' }}</span>
           </label>
           <p v-if="photoError" id="photo-hint" class="hint bad" role="alert">{{ photoError }}</p>
-          <p v-else-if="newPhotos.length || removedPhotos.length" id="photo-hint" class="hint">{{ photoChangesText }}</p>
+          <p v-else-if="photoChangesText" id="photo-hint" class="hint">{{ photoChangesText }}</p>
         </div>
 
         <p v-if="formError" class="error-line" role="alert">{{ formError }}</p>
@@ -509,7 +527,7 @@ const formError = ref('')
 const formPanel = ref(null)
 
 const formTouched = computed(
-  () => JSON.stringify(form) !== JSON.stringify(emptyForm()) || newPhotos.value.length > 0 || removedPhotos.value.length > 0
+  () => JSON.stringify(form) !== JSON.stringify(emptyForm()) || newPhotos.value.length > 0 || tipPhotos.value.length > 0 || removedPhotos.value.length > 0
 )
 
 // what was typed in 紙本票號, as numbers and the pieces that are not one
@@ -609,7 +627,7 @@ async function save() {
   }
 
   try {
-    if (newPhotos.value.length) await uploadPhotos(id)
+    if (newPhotos.value.length || tipPhotos.value.length) await uploadPhotos(id)
     toast.show(wasEditing ? '紀錄已更新' : '已新增紀錄')
     resetForm()
     await load()
@@ -672,13 +690,18 @@ const photoError = ref('')
 let photoKey = 0
 // one per set of new screenshots, so a retried upload adds them once
 let photoRequestId = null
+// a tip's screenshots, when the record is started from it (記入黃牛紀錄):
+// copied into the record's folder when it is saved
+const tipPhotos = ref([])
+let tipPhotosFrom = ''
 
-const photoCount = computed(() => keptPhotos.value.length + newPhotos.value.length)
+const photoCount = computed(() => keptPhotos.value.length + tipPhotos.value.length + newPhotos.value.length)
 const photoBytes = computed(() => newPhotos.value.reduce((total, item) => total + item.size, 0))
 const tooBigText = `新加的截圖合計超過 ${formatFileSize(MAX_REPORT_PHOTO_BYTES)}，請先儲存一部分`
 
 const photoChangesText = computed(() =>
   [
+    tipPhotos.value.length && `儲存時帶入檢舉的 ${tipPhotos.value.length} 張`,
     newPhotos.value.length && `儲存時上傳 ${newPhotos.value.length} 張（${formatFileSize(photoBytes.value)}）`,
     removedPhotos.value.length && `移除 ${removedPhotos.value.length} 張`
   ].filter(Boolean).join('，')
@@ -722,6 +745,11 @@ function removeNewPhoto(item) {
   photoError.value = photoBytes.value > MAX_REPORT_PHOTO_BYTES ? tooBigText : ''
 }
 
+function removeTipPhoto(photo) {
+  tipPhotos.value = tipPhotos.value.filter((other) => other !== photo)
+  photoRequestId = null
+}
+
 function removeSavedPhoto(photo) {
   removedPhotos.value = [...removedPhotos.value, photo]
 }
@@ -731,6 +759,8 @@ function clearPhotos() {
   newPhotos.value = []
   savedPhotos.value = []
   removedPhotos.value = []
+  tipPhotos.value = []
+  tipPhotosFrom = ''
   photoError.value = ''
   photoRequestId = null
 }
@@ -744,7 +774,13 @@ async function uploadPhotos(reportId) {
     contentType: item.contentType,
     data: await blobToBase64(item.blob)
   })))
-  await addScalperReportPhotos({ requestId: photoRequestId, reportId, photos })
+  await addScalperReportPhotos({
+    requestId: photoRequestId,
+    reportId,
+    photos,
+    tipId: tipPhotosFrom,
+    tipFileIds: tipPhotos.value.map((photo) => photo.fileId)
+  })
 }
 
 function uploadErrorText(error) {
@@ -848,6 +884,8 @@ async function startFromTip(id) {
   const draft = recordDraft(tip, SCALPER_LIMITS)
   resetForm()
   Object.assign(form, { orderId: draft.orderId, serialsText: draft.serials.join(' '), source: draft.source, note: draft.note })
+  tipPhotos.value = (tip.photos || []).filter((photo) => photo?.fileId).slice(0, MAX_REPORT_PHOTOS)
+  tipPhotosFrom = tip.id
   if (draft.orderId) {
     toast.show('已帶入檢舉內容')
     await lookupOrder()

@@ -13,6 +13,9 @@ import { getTaiwanDateKey } from './time.js'
 // folder per party year, each viewable by anyone with its link, then added
 // to the record. The page may only take screenshots off a record; those
 // taken off, and all of a deleted record's, go to the Drive's trash.
+// A record started from a tip (記入黃牛紀錄 on 黃牛檢舉) takes the tip's
+// screenshots too: they are copied in the Drive, so the tip and the record
+// each keep and trash their own.
 //
 //   scalperReports/{id}.photos  [{ fileId, name, contentType, size, url,
 //                               requestId }]: requestId is the call that
@@ -27,21 +30,30 @@ export const MAX_REPORT_PHOTO_BYTES = 7 * 1024 * 1024
 export const REPORT_FOLDER_NAME = 'CK Party Night 黃牛紀錄'
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-// Firestore's own ids (20 characters) and the rules tests' ones
+// Firestore's own ids (20 characters) and the rules tests' ones; tips are
+// saved under their requestId
 const REPORT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
 
 const invalid = (message) => new HttpsError('invalid-argument', message)
 
-// { requestId, reportId, photos: [{ name, contentType, data (base64) }] };
+// { requestId, reportId, photos: [{ name, contentType, data (base64) }],
+// tipId, tipFileIds: the fileIds of that tip's screenshots to copy in };
 // returns the photos' content decoded
 export function sanitizeReportPhotosInput(data) {
   if (!isValidRequestId(data?.requestId)) throw invalid('上傳請求無效，請重新整理後再試')
   const reportId = data?.reportId
   if (typeof reportId !== 'string' || !REPORT_ID_PATTERN.test(reportId)) throw invalid('找不到這筆紀錄')
 
+  const rawTipFileIds = Array.isArray(data?.tipFileIds) ? data.tipFileIds : []
+  if (!rawTipFileIds.every((id) => typeof id === 'string' && DRIVE_ID_PATTERN.test(id))) throw invalid('檢舉的截圖無效')
+  const tipFileIds = [...new Set(rawTipFileIds)]
+  const tipId = tipFileIds.length ? data?.tipId : ''
+  if (tipFileIds.length && (typeof tipId !== 'string' || !REPORT_ID_PATTERN.test(tipId))) throw invalid('找不到這筆檢舉')
+
   const files = Array.isArray(data?.photos) ? data.photos : []
-  if (!files.length) throw invalid('請選擇截圖')
-  if (files.length > MAX_REPORT_PHOTOS) throw invalid(`一筆紀錄最多 ${MAX_REPORT_PHOTOS} 張截圖`)
+  if (!files.length && !tipFileIds.length) throw invalid('請選擇截圖')
+  if (files.length + tipFileIds.length > MAX_REPORT_PHOTOS) throw invalid(`一筆紀錄最多 ${MAX_REPORT_PHOTOS} 張截圖`)
   const photos = files.map((file) => {
     const contentType = String(file?.contentType || '')
     if (!PHOTO_TYPES.includes(contentType)) throw invalid('截圖只接受 JPG、PNG 或 WEBP 圖片')
@@ -56,7 +68,21 @@ export function sanitizeReportPhotosInput(data) {
     throw invalid('截圖一次合計最多 7 MB，請分次上傳')
   }
 
-  return { requestId: data.requestId, reportId, photos }
+  return { requestId: data.requestId, reportId, photos, tipId, tipFileIds }
+}
+
+// The tip's screenshots named in tipFileIds, ready to be copied, in the
+// order given; throws if the tip is gone or does not have one of them
+export function tipPhotosToCopy(tip, tipFileIds) {
+  if (!tipFileIds.length) return []
+  if (!tip) throw new HttpsError('not-found', '這筆檢舉已被刪除，它的截圖無法帶入；請移除後再儲存')
+  const byId = new Map((Array.isArray(tip.photos) ? tip.photos : []).map((photo) => [photo?.fileId, photo]))
+  return tipFileIds.map((fileId) => {
+    const photo = byId.get(fileId)
+    const type = FILE_TYPES[photo?.contentType]
+    if (!photo || !type) throw invalid('檢舉沒有這張截圖，請重新整理後再試')
+    return { copyOf: fileId, name: String(photo.name || '').slice(0, 100) || `screenshot.${type.ext}`, contentType: photo.contentType, ext: type.ext, size: photo.size }
+  })
 }
 
 // What the record is about, for the names in the Drive folder
@@ -98,21 +124,27 @@ export const addScalperReportPhotos = functions
     const current = reportPhotos(report)
     // the same call already added them (e.g. the response was lost)
     if (current.some((photo) => photo?.requestId === input.requestId)) return { photos: current }
-    if (current.length + input.photos.length > MAX_REPORT_PHOTOS) {
+    if (current.length + input.photos.length + input.tipFileIds.length > MAX_REPORT_PHOTOS) {
       throw invalid(`一筆紀錄最多 ${MAX_REPORT_PHOTOS} 張截圖，已有 ${current.length} 張`)
     }
+    const tipSnap = input.tipFileIds.length ? await db.doc(`scalperTips/${input.tipId}`).get() : null
+    // the tip's first, as the page shows them
+    const files = [...tipPhotosToCopy(tipSnap?.exists ? tipSnap.data() : null, input.tipFileIds), ...input.photos]
 
     let uploaded
     try {
       const dateKey = getTaiwanDateKey()
       const folderId = await savedFolder(folderRef(PARTY_YEAR), `${REPORT_FOLDER_NAME} ${PARTY_YEAR}`)
-      uploaded = await uploadSharedFiles(folderId, input.photos.map((photo, index) => ({
+      uploaded = await uploadSharedFiles(folderId, files.map((photo, index) => ({
         ...photo,
         driveName: reportPhotoFileName(report, input.reportId, photo, current.length + index, dateKey),
         description: reportPhotoDescription(report, input.reportId)
       })), 'scalperReports')
     } catch (error) {
       console.error('[addScalperReportPhotos] Drive upload failed:', error)
+      if (error.copySource) {
+        throw new HttpsError('failed-precondition', '檢舉的截圖已不在雲端硬碟，請移除後再儲存')
+      }
       // the owner deleted the folder: the next try makes a new one
       if (error.status === 404) await folderRef(PARTY_YEAR).delete().catch(() => {})
       if (error.auth) throw new HttpsError('failed-precondition', '截圖目前無法上傳，請稍後再試')

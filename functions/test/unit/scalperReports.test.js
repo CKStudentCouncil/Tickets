@@ -7,7 +7,8 @@ import {
   removedPhotos,
   reportPhotoDescription,
   reportPhotoFileName,
-  sanitizeReportPhotosInput
+  sanitizeReportPhotosInput,
+  tipPhotosToCopy
 } from '../../lib/scalperReports.js'
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)])
@@ -77,4 +78,38 @@ test('screenshots taken off a record, or all of a deleted one, are the ones tras
   assert.deepEqual(removedPhotos({ photos: [a] }, { photos: [a, b] }), [])
   assert.deepEqual(removedPhotos(undefined, { photos: [a] }), [])
   assert.deepEqual(removedPhotos({ note: 'x' }, { note: 'y' }), [])
+})
+
+test('a record started from a tip takes the tip\'s screenshots, with or without new ones', () => {
+  const input = sanitizeReportPhotosInput({ ...INPUT, photos: [], tipId: 'scalper-tip-request-0001', tipFileIds: ['f1', 'f2', 'f1'] })
+  assert.equal(input.tipId, 'scalper-tip-request-0001')
+  assert.deepEqual(input.tipFileIds, ['f1', 'f2'])
+  assert.deepEqual(input.photos, [])
+  assert.equal(sanitizeReportPhotosInput({ ...INPUT, tipId: 'x', tipFileIds: [] }).tipId, '')
+
+  assert.equal(code(() => sanitizeReportPhotosInput({ ...INPUT, photos: [], tipFileIds: ['f1'] })), 'invalid-argument')
+  assert.equal(code(() => sanitizeReportPhotosInput({ ...INPUT, tipId: 'a/b', tipFileIds: ['f1'] })), 'invalid-argument')
+  assert.equal(code(() => sanitizeReportPhotosInput({ ...INPUT, tipId: 'tip-1', tipFileIds: ['../x'] })), 'invalid-argument')
+  assert.equal(code(() => sanitizeReportPhotosInput({ ...INPUT, tipId: 'tip-1', tipFileIds: [7] })), 'invalid-argument')
+  // the tip's count toward the 10 with the new ones
+  const ids = Array.from({ length: MAX_REPORT_PHOTOS }, (_, i) => `f${i}`)
+  assert.equal(code(() => sanitizeReportPhotosInput({ ...INPUT, tipId: 'tip-1', tipFileIds: ids })), 'invalid-argument')
+  assert.equal(sanitizeReportPhotosInput({ ...INPUT, photos: [], tipId: 'tip-1', tipFileIds: ids }).tipFileIds.length, MAX_REPORT_PHOTOS)
+})
+
+test('only screenshots the tip has are copied, in the order asked', () => {
+  const tip = {
+    photos: [
+      { fileId: 'f1', name: 'IMG_1.jpg', contentType: 'image/jpeg', size: 1000, url: 'u1' },
+      { fileId: 'f2', name: '', contentType: 'image/png', size: 2000, url: 'u2' }
+    ]
+  }
+  assert.deepEqual(tipPhotosToCopy(tip, ['f2', 'f1']), [
+    { copyOf: 'f2', name: 'screenshot.png', contentType: 'image/png', ext: 'png', size: 2000 },
+    { copyOf: 'f1', name: 'IMG_1.jpg', contentType: 'image/jpeg', ext: 'jpg', size: 1000 }
+  ])
+  assert.deepEqual(tipPhotosToCopy(null, []), [])
+  assert.equal(code(() => tipPhotosToCopy(null, ['f1'])), 'not-found')
+  assert.equal(code(() => tipPhotosToCopy(tip, ['f3'])), 'invalid-argument')
+  assert.equal(code(() => tipPhotosToCopy({ photos: [{ fileId: 'f1', contentType: 'text/html' }] }, ['f1'])), 'invalid-argument')
 })
