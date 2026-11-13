@@ -121,6 +121,15 @@ const routes = [
         meta: { requiresAuth: true }
       },
       {
+        // MCP 唯讀連線: an AI tool's sign-in, approved by a super admin or
+        // developer (the page and mcpAuthorization check the role)
+        path: 'mcp/authorize',
+        name: 'mcp-authorize',
+        component: () => import('pages/McpAuthorizePage.vue'),
+        // the 購票教學 would cover the page a super admin came to approve on
+        meta: { requiresAuth: true, noBuyGuide: true }
+      },
+      {
         path: 'comingsoon',
         name: 'comingsoon',
         component: () => import('pages/ComingSoonPage.vue')
@@ -322,6 +331,13 @@ const routes = [
         path: 'trace',
         name: 'super-admin-trace',
         component: () => import('pages/TracePage.vue')
+      },
+      {
+        // AI 資料連線: the MCP address, how to connect an AI tool, and
+        // revoking this account's grants (functions/lib/mcp)
+        path: 'mcp',
+        name: 'super-admin-mcp',
+        component: () => import('pages/McpPage.vue')
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and

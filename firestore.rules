@@ -878,6 +878,20 @@ service cloud.firestore {
         && request.resource.data.recordedAt == request.time;
     }
 
+    // MCP 唯讀連線 (functions/lib/mcp, /super_admin/mcp): a super admin cuts
+    // off every MCP grant an account approved before now; the mcp function
+    // reads it on each request. Any super admin may cut off any account's
+    // grants (a lost laptop), which only makes them sign in again; nobody
+    // deletes the record or sets a time other than now.
+    match /mcpAccess/{uid} {
+      allow get: if isSuperAdmin();
+
+      allow create, update: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['revokedBefore', 'revokedByUid'])
+        && request.resource.data.revokedBefore == request.time
+        && request.resource.data.revokedByUid == request.auth.uid;
+    }
+
     // =========================
     // Everything else is denied
     // =========================

@@ -305,6 +305,7 @@ const navGroups = computed(() => {
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
     auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
     auth.isSuperAdmin && { to: '/super_admin/trace', label: '截圖追查' },
+    auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI 資料連線' },
     auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
     auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
     auth.isAdmin && { to: '/admin', label: '後台管理' },
@@ -327,10 +328,11 @@ const navGroups = computed(() => {
 })
 
 // 購票教學 opens by itself on a device's first visit to the shop side
+// (not on pages for staff, nor those marked noBuyGuide)
 const BUY_GUIDE_SEEN_KEY = 'cksc.buyGuideSeen'
 const buyGuideOpen = ref(false)
 watch(
-  () => !auth.loading && !!route.name && !route.meta.isAdminSection,
+  () => !auth.loading && !!route.name && !route.meta.isAdminSection && !route.meta.noBuyGuide,
   (ready) => {
     if (ready && !isGuideSeen(BUY_GUIDE_SEEN_KEY)) buyGuideOpen.value = true
   },
