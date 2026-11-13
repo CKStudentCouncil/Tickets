@@ -312,7 +312,7 @@ const navGroups = computed(() => {
     auth.isSuperAdmin && { to: '/admin/account', label: '帳號管理' },
     //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
     auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
-    auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI 資料連線' },
+    auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI資料連線' },
     auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
     auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛注記管理' },
     auth.isSuperAdmin && { to: '/super_admin/scalper-tips', label: '黃牛檢舉管理' },
