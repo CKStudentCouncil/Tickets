@@ -2,7 +2,7 @@
   <div class="guest-page mcp-authorize">
     <header class="page-header">
       <p class="eyebrow"><span /> CK TICKETS / MCP</p>
-      <h1>授權<em>AI 工具</em></h1>
+      <h1>授權<em> AI 工具</em></h1>
       <p class="header-intro">有個 AI 工具想用你的帳號連線到 CK Tickets。允許後，它就能讀取系統裡的資料來回答你的問題</p>
     </header>
 
