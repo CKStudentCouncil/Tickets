@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { Filter, Timestamp } from 'firebase-admin/firestore'
 
 import { pkceMatches, signToken, signingKey, verifyToken } from '../../lib/mcp/tokens.js'
@@ -326,4 +327,10 @@ test('files are shown as images, PDFs or text when small enough', () => {
   assert.equal(fileKind('application/pdf', 50 * 1024 * 1024), 'too_large')
   assert.equal(fileKind('application/json', 1000), 'text')
   assert.equal(fileKind('application/zip', 1000), 'other')
+})
+
+test('the mcp service account is set by its full email, which the deploy can grant secrets to', () => {
+  const env = readFileSync(new URL('../../.env', import.meta.url), 'utf8')
+  const account = /^MCP_SERVICE_ACCOUNT=(.*)$/m.exec(env)?.[1]?.trim()
+  assert.match(account || '', /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9-]+\.iam\.gserviceaccount\.com$/)
 })
