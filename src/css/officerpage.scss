@@ -91,3 +91,19 @@
   .badges .secondary-button { flex: 1; min-height: 44px; }
   .badges { width: 100%; }
 }
+
+/* the two side-by-side cards share one height, with their buttons on one line */
+.officer-page .action-grid {
+  align-items: stretch;
+
+  > .card { display: flex; flex-direction: column; }
+
+  .register-form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 18px;
+
+    > .primary-button:last-child { margin-top: auto; }
+  }
+}

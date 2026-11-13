@@ -74,6 +74,12 @@ test('the grade of a 建中 student comes from the class they typed', () => {
   assert.equal(gradeOf('北一女中', '329'), 0)
 })
 
+test('a 無效訂單 is marked, so the report leaves it out of 營收 and every other figure', () => {
+  assert.equal(order('2026-11-05T13:00:00+08:00').invalid, false)
+  assert.equal(order('2026-11-05T13:00:00+08:00', { invalid: null }).invalid, false)
+  assert.equal(order('2026-11-05T13:00:00+08:00', { invalid: { at: ts('2026-11-12T10:30:00Z'), via: 'manual' } }).invalid, true)
+})
+
 test('a sale counts its days from the opening day in Taiwan', () => {
   const sale = thisYear([])
   assert.deepEqual([sale.year, sale.openDate, sale.days], [2026, '2026-11-05', 3])

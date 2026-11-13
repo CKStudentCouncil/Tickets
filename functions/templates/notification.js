@@ -35,7 +35,11 @@ export function generateOrderNotificationHTML({
   paymentTime,
   pickupTime,
   location,
-  message
+  message,
+  // 寄信給購票人 (lib/buyerMessages.js): the order the message is about, and
+  // the heading of its kind (訂單通知, 無效訂單通知)
+  orderId = '',
+  heading = ''
 }) {
   if (type === 'survey') return generatePartySurveyInvitationHTML();
 
@@ -44,11 +48,19 @@ export function generateOrderNotificationHTML({
   const isCustom = knownType === 'custom';
   const showPayment = !isCustom && knownType !== 'pickup';
   const showPickup = !isCustom && knownType !== 'payment';
+  // 繳費暨取票 happens at one time and place: one 時間 row (a notice prepared
+  // with two different times still lists both)
+  const sharedTime = knownType === 'both' && (!paymentTime || !pickupTime || paymentTime === pickupTime)
+    ? paymentTime || pickupTime
+    : null;
 
   const preheaderParts = [];
 
   if (isCustom) {
     preheaderParts.push(escapeHtml(String(message || '').slice(0, 80)));
+  } else if (sharedTime !== null) {
+    preheaderParts.push(`時間：${escapeHtml(sharedTime)}`);
+    preheaderParts.push(`地點：${escapeHtml(location)}`);
   } else {
     if (showPayment) preheaderParts.push(`繳費時間：${escapeHtml(paymentTime)}`);
     if (showPickup) preheaderParts.push(`取票時間：${escapeHtml(pickupTime)}`);
@@ -62,13 +74,20 @@ export function generateOrderNotificationHTML({
           ${sectionHeading('01', '通知內容')}
           <p style="margin:0;font-family:${FONT};font-size:14px;line-height:1.9;color:${C.text};word-break:break-word;">
             ${escapeHtmlPreserveBreaks(message)}
-          </p>`);
+          </p>`) +
+      (orderId
+        ? cardSection(`
+          ${sectionHeading('02', '相關訂單')}
+          ${detailList([['票券編號', escapeHtml(orderId), { mono: true }]])}`)
+        : '');
   } else {
-    const schedule = [
-      showPayment ? ['繳費時間', escapeHtml(paymentTime)] : null,
-      showPickup ? ['取票時間', escapeHtml(pickupTime)] : null,
-      ['地點', escapeHtml(location)]
-    ].filter(Boolean);
+    const schedule = (sharedTime !== null
+      ? [['時間', escapeHtml(sharedTime)]]
+      : [
+          showPayment ? ['繳費時間', escapeHtml(paymentTime)] : null,
+          showPickup ? ['取票時間', escapeHtml(pickupTime)] : null
+        ]
+    ).concat([['地點', escapeHtml(location)]]).filter(Boolean);
 
     cardRows =
       cardSection(`
@@ -85,7 +104,7 @@ export function generateOrderNotificationHTML({
         <td style="padding:0;">
           ${intro({
             eyebrow: TYPE_EYEBROWS[knownType],
-            heading: isCustom ? '活動通知' : label,
+            heading: isCustom ? heading || (orderId ? '訂單通知' : '活動通知') : label,
             lead: isCustom ? '' : `親愛的購票者您好：<br>請於以下時間、地點完成${task}。`
           })}
         </td>
@@ -111,7 +130,6 @@ export function generateOrderNotificationHTML({
   return renderEmail({
     title: `${label} - 2026 CK PARTY NIGHT`,
     preheader: preheaderParts.join('，'),
-    content,
-    heroCaption: 'Notification'
+    content
   });
 }

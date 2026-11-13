@@ -3,14 +3,14 @@
 import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getBuyerKey } from '../../lib/orderValidation.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 // createOrder is a 2nd gen callable: one request carries the data and the auth
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 const callRelease = fft.wrap(functions.releaseOrderStock)
 const callPlan = fft.wrap(functions.planStockShards)
 
@@ -483,6 +483,84 @@ describe('createOrder', () => {
       callCreate(order([{ id: 'open', quantity: 1 }]), as('case@example.com')),
       { code: 'failed-precondition' }
     )
+  })
+})
+
+describe('一人一帳號: the same name and birthday buys with one account', () => {
+  const person = (extra = {}) => ({ customerName: '王小明', customerBirthday: '095/08/17', ...extra })
+  const buyAs = (email, extra, items = [{ id: 'open', quantity: 1 }]) => callCreate(order(items, person(extra)), as(email))
+
+  test('every order needs a birthday, kept on it as 民國 yyy/mm/dd', async () => {
+    await assert.rejects(
+      callCreate(order([{ id: 'open', quantity: 1 }], { customerBirthday: '' }), as('nobirthday@example.com')),
+      { code: 'invalid-argument', message: /生日/ }
+    )
+    const { id } = await buyAs('first@example.com', { customerBirthday: '95/8/17' })
+    const saved = (await db.doc(`orders/${id}`).get()).data()
+    assert.equal(saved.customerBirthday, '095/08/17')
+    assert.match(saved.personKey, /^[0-9a-f]{64}$/)
+  })
+
+  // the other accounts' orders an order lists (samePersonOrderIds), sorted
+  const marks = async (id) => [...((await db.doc(`orders/${id}`).get()).data().samePersonOrderIds || [])].sort()
+
+  test('a second account is not refused the type the first one bought; both orders list each other', async () => {
+    const { id: first } = await buyAs('first@example.com')
+    const { id: second } = await buyAs('second@example.com')
+    assert.deepEqual(await marks(first), [second])
+    assert.deepEqual(await marks(second), [first])
+
+    // typed otherwise, the same person still
+    const { id: third } = await buyAs('third@example.com', { customerName: ' 王 小明 ', customerBirthday: '0950817' })
+    assert.deepEqual(await marks(third), [first, second].sort())
+    assert.deepEqual(await marks(first), [second, third].sort())
+    assert.equal(await soldOf('open'), 3)
+
+    // the first account buys on to its own limit; its own orders are not listed
+    const { id: more } = await buyAs('first@example.com', {}, [{ id: 'open', quantity: 3 }])
+    assert.deepEqual(await marks(more), [second, third].sort())
+    await assert.rejects(buyAs('first@example.com'), { code: 'failed-precondition', message: /每人限購 4 張/ })
+    assert.equal(await soldOf('open'), 6)
+  })
+
+  test('another birthday or another name is another person', async () => {
+    await buyAs('first@example.com')
+    assert.deepEqual(await marks((await buyAs('twin@example.com', { customerBirthday: '095/08/18' })).id), [])
+    assert.deepEqual(await marks((await buyAs('friend@example.com', { customerName: '王大明' })).id), [])
+  })
+
+  test('another type is not marked, unless the type excludes it; types without a limit are open', async () => {
+    await setTypes({ campus: { eligibleBuyerIdentity: 'all_users', excludedTicketTypeIds: ['open'] } })
+    const { id: first } = await buyAs('first@example.com')
+    assert.deepEqual(await marks((await buyAs('second@example.com', {}, [{ id: 'small', quantity: 1 }])).id), [])
+    assert.deepEqual(await marks((await buyAs('third@example.com', {}, [{ id: 'small', quantity: 1 }])).id), [])
+    const { id: campus } = await buyAs('second@example.com', {}, [{ id: 'campus', quantity: 1 }])
+    // every other account's order under the name and birthday, the 限量票 ones too
+    const thirds = (await db.collection('orders').where('customerEmail', '==', 'third@example.com').get()).docs.map((doc) => doc.id)
+    assert.deepEqual(await marks(campus), [first, ...thirds].sort())
+    assert.ok((await marks(first)).includes(campus))
+  })
+
+  test('two accounts at once: both get the tickets and list each other', async () => {
+    const results = await Promise.allSettled([buyAs('race1@example.com'), buyAs('race2@example.com')])
+    assert.deepEqual(results.map((result) => result.status), ['fulfilled', 'fulfilled'])
+    const [a, b] = results.map((result) => result.value.id)
+    assert.deepEqual(await marks(a), [b])
+    assert.deepEqual(await marks(b), [a])
+    assert.equal(await soldOf('open'), 2)
+  })
+
+  test('a deleted order frees the name and birthday for another account', async () => {
+    const { id } = await buyAs('first@example.com', {}, [{ id: 'open', quantity: 2 }])
+
+    const snap = await db.doc(`orders/${id}`).get()
+    await db.doc(`orders/${id}`).delete()
+    await callRelease(snap, { params: { orderId: id }, eventId: 'person-1' })
+    await callRelease(snap, { params: { orderId: id }, eventId: 'person-2' }) // duplicate delivery
+
+    const accounts = (await db.doc(`personPurchases/${snap.data().personKey}`).get()).data().accounts
+    assert.deepEqual(Object.values(accounts), [{ open: 0 }])
+    assert.deepEqual(await marks((await buyAs('second@example.com')).id), [])
   })
 })
 

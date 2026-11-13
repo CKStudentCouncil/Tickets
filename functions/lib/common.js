@@ -14,6 +14,9 @@ export const getBucket = () => getStorage().bucket()
 
 export const HttpsError = functions.https.HttpsError
 
+// Firestore's gRPC code when create() finds the document already there
+export const ALREADY_EXISTS = 6
+
 // Staff role rank of an account: manager 1, admin 2, super_admin 3,
 // developer 4, else 0
 export async function getRoleRank(uid) {

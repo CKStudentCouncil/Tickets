@@ -1,9 +1,11 @@
 import * as functions from 'firebase-functions/v1'
-import { Timestamp } from 'firebase-admin/firestore'
+import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
-import { ORDER_ID_PATTERN } from './orderValidation.js'
+import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
+import { cardMatchesEmail, cleanStudentId, requiresIdCard, requiresStudentCard, ticketTypeMap } from './studentCards.js'
+import { sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
 
 function actionInput(data, field, expectedField) {
   if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
@@ -34,7 +36,9 @@ function metadata(order, field, prefix) {
   }
 }
 
-async function changeStatus(data, context, { field, expectedField, prefix, minRole, verify }) {
+// `serials`: collecting records the paper tickets' numbers staff sent
+// (data.ticketSerials, ticketSerials.js), and a reset forgets them
+async function changeStatus(data, context, { field, expectedField, prefix, minRole, verify, serials = false }) {
   if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
   const input = actionInput(data, field, expectedField)
   const orderRef = db.doc(`orders/${input.orderId}`)
@@ -57,42 +61,144 @@ async function changeStatus(data, context, { field, expectedField, prefix, minRo
       throw new HttpsError(code, current && field === 'delivered' ? '此訂單已領票' : '訂單狀態已變更，請重新確認', metadata(order, field, prefix))
     }
 
-    const verification = verify ? verify({ data, input, order, rank }) : {}
+    // `alsoPaid`: a pickup that marks the order paid in the same write
+    const { alsoPaid, ...verification } = verify ? verify({ data, input, order, rank }) : {}
+    // the paper tickets handed over; the last read, before the writes
+    const recorded = serials && input.value ? serialsInput(data.ticketSerials, order) || [] : []
+    const duplicates = await serialDuplicates(tx, recorded, input.orderId)
+    const forgotten = serials && !input.value ? serialsOf(order) : []
+
     const updatedAt = Timestamp.now()
     const actorName = staffName(profile, context)
-    const patch = {
-      [field]: input.value,
-      [`${prefix}UpdatedAt`]: updatedAt,
-      [`${prefix}UpdatedByName`]: actorName,
-      [`${prefix}UpdatedByUid`]: context.auth.uid
-    }
-    tx.update(orderRef, patch)
-    tx.create(historyRef, {
-      action: prefix,
-      previousValue: current,
-      value: input.value,
-      actorUid: context.auth.uid,
-      actorName,
-      occurredAt: updatedAt,
-      ...verification
+    const stamp = (key) => ({
+      [`${key}UpdatedAt`]: updatedAt,
+      [`${key}UpdatedByName`]: actorName,
+      [`${key}UpdatedByUid`]: context.auth.uid
     })
-    return metadata(patch, field, prefix)
+    const patch = { [field]: input.value, ...stamp(prefix), ...(alsoPaid ? { paid: true, ...stamp('payment') } : {}) }
+    tx.update(orderRef, {
+      ...patch,
+      ...(recorded.length ? { ticketSerials: recorded, serialKeys: serialKeysOf(recorded) } : {}),
+      ...(forgotten.length ? { ticketSerials: FieldValue.delete(), serialKeys: FieldValue.delete() } : {})
+    })
+    const event = { actorUid: context.auth.uid, actorName, occurredAt: updatedAt }
+    if (alsoPaid) {
+      tx.create(orderRef.collection('history').doc(), {
+        action: 'payment', previousValue: false, value: true, ...event, paymentVerification: alsoPaid
+      })
+    }
+    tx.create(historyRef, {
+      action: prefix, previousValue: current, value: input.value, ...event, ...verification,
+      ...(recorded.length ? { ticketSerials: recorded } : {}),
+      ...(forgotten.length ? { previousSerials: forgotten } : {})
+    })
+    return {
+      ...metadata(patch, field, prefix),
+      ...(alsoPaid ? metadata(patch, 'paid', 'payment') : {}),
+      ...(serials ? { ticketSerials: recorded, serialDuplicates: duplicates } : {})
+    }
   })
 }
 
-function verifyDelivery({ data, input, order, rank }) {
+// Other ways staff may check who is collecting, when the student card can't
+// be scanned (ID_CHECK_METHODS in src/data/pickup.js)
+export const ID_CHECK_METHODS = new Set(['kuclass', 'other_id', 'other'])
+export const ID_NOTE_MAX = 200
+
+// { idVerification, idNote? } from data.idCheck, or null when none was given
+function idCheckException(data) {
+  const check = data.idCheck
+  if (check === undefined || check === null) return null
+  if (typeof check !== 'object' || !ID_CHECK_METHODS.has(check.method)) {
+    throw new HttpsError('invalid-argument', '查驗方式無效')
+  }
+  const note = typeof check.note === 'string' ? check.note.trim() : ''
+  if (note.length > ID_NOTE_MAX) throw new HttpsError('invalid-argument', `查驗說明最多 ${ID_NOTE_MAX} 字`)
+  if (check.method === 'other' && !note) throw new HttpsError('failed-precondition', '選「其他」時請寫下怎麼查驗身分')
+  return { idVerification: check.method, ...(note ? { idNote: note } : {}) }
+}
+
+// what the desk's camera read of the order off the card (src/utils/idCardOcr.js)
+const ID_CARD_READS = new Set(['name_birthday', 'birthday', 'name'])
+
+// 領票須查驗身分證或健保卡 (requiresIdCard): staff compared the buyer's ID
+// card or NHI card with the order's name and birthday and said so
+// (idCardChecked; with idCardRead when the desk's camera read them off the
+// card, which is kept as scanned_…), or an admin overrides it. {} for other
+// orders. The reading happens in the staff member's browser, so it is their
+// word like the tick itself
+function idCardCheck({ data, order, override }, ticketTypes) {
+  if (!requiresIdCard(order, ticketTypes)) return {}
+  if (data.idCardChecked === true) {
+    return { idCardVerification: ID_CARD_READS.has(data.idCardRead) ? `scanned_${data.idCardRead}` : 'checked' }
+  }
+  if (override) return { idCardVerification: 'admin_override', overrideReason: requireOverrideReason(data) }
+  throw new HttpsError(
+    'failed-precondition',
+    '此訂單的票種領票須查驗身分證或健保卡：請核對證件上的姓名與生日，再按「已核對證件」'
+  )
+}
+
+// Collecting checks two things. The ticket: its QR code, or an admin's
+// override. Who collects, for orders with a 限建中在學學生 type: the buyer's
+// student card (學號 = the order's school account, photo checked by staff),
+// another check staff record (酷課雲, another ID), or an admin's override;
+// for orders with a 須查驗身分證或健保卡 type: that card, looked at by staff
+// (idCardCheck). Either may come first at the desk; all arrive together here.
+function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   if (!input.value) {
     if (rank < ROLE_RANK.admin) throw new HttpsError('permission-denied', '只有管理員可以重設領票狀態')
     return { codeVerification: 'not_required', overrideReason: requireOverrideReason(data) }
   }
+  // 無效訂單 (invalidOrders.js): no QR code, card or admin override collects
+  // it; a super admin clears the mark first (違規、取消與退款 or the order's page)
+  if (isInvalidOrder(order)) {
+    const notice = order.invalid.via === 'scalper' ? '黃牛票通知' : '無效訂單通知'
+    throw new HttpsError('failed-precondition', `此訂單為無效訂單（已寄出${notice}），不得領票；如已確認可以領票，請總召解除無效`)
+  }
 
-  if (typeof data.ticketCode === 'string' && typeof order.ticketCode === 'string' && order.ticketCode && data.ticketCode === order.ticketCode) {
-    return { codeVerification: 'verified' }
+  const isAdmin = rank >= ROLE_RANK.admin
+  const studentId = cleanStudentId(data.studentId)
+  const cardOk = data.studentCardChecked === true && cardMatchesEmail(order.customerEmail, studentId)
+  const codeOk = typeof data.ticketCode === 'string' && typeof order.ticketCode === 'string' && !!order.ticketCode && data.ticketCode === order.ticketCode
+  const override = isAdmin && typeof data.overrideReason === 'string' && data.overrideReason.trim()
+
+  // the money first: nobody walks in on a ticket that was never paid for.
+  // An unpaid order is paid at the desk in the same step it is collected
+  // (markPaid), so a buyer is never left paid but not collected: by any
+  // staff when the buyer has both their ticket QR code and their own
+  // student card, otherwise by an admin (who could mark it paid anyway)
+  let alsoPaid = null
+  if (order.paid !== true && order.complimentary !== true) {
+    if (data.markPaid !== true) {
+      throw new HttpsError('failed-precondition', '此訂單尚未付款：請收款後按「收款，領票」')
+    }
+    if (codeOk && cardOk) alsoPaid = 'pickup_scan'
+    else if (isAdmin) alsoPaid = 'pickup_admin'
+    else throw new HttpsError('failed-precondition', '此訂單尚未付款：需掃到票券 QR Code 和購票人的學生證，或由管理員收款並領票')
   }
-  if (rank < ROLE_RANK.admin) {
-    throw new HttpsError('permission-denied', '請掃描有效的票券 QR Code；驗證不符需由管理員核對身分')
+  const paid = alsoPaid ? { alsoPaid } : {}
+
+  let code
+  if (codeOk) {
+    code = { codeVerification: 'verified' }
+  } else if (isAdmin && cardOk && data.skipQr === true) {
+    // 忘了 QR Code: an admin lets the student card stand in for it
+    code = { codeVerification: 'student_card' }
+  } else if (isAdmin) {
+    code = { codeVerification: 'admin_override', overrideReason: requireOverrideReason(data) }
+  } else {
+    throw new HttpsError('permission-denied', '請掃描有效的票券 QR Code；購票人忘了 QR Code 或驗證不符需由管理員處理')
   }
-  return { codeVerification: 'admin_override', overrideReason: requireOverrideReason(data) }
+
+  const idCard = idCardCheck({ data, order, override }, ticketTypes)
+  const verified = (id = {}) => ({ ...code, ...id, ...idCard, ...paid })
+  if (cardOk) return verified({ idVerification: 'student_card', studentId })
+  if (!requiresStudentCard(order, ticketTypes)) return verified()
+  const exception = idCheckException(data)
+  if (exception) return verified(exception)
+  if (override) return verified({ idVerification: 'admin_override', overrideReason: requireOverrideReason(data) })
+  throw new HttpsError('failed-precondition', '此訂單含限建中在學學生的票種：請掃描購票人的學生證，或選擇其他查驗方式')
 }
 
 function requireOverrideReason(data) {
@@ -102,11 +208,72 @@ function requireOverrideReason(data) {
   return data.overrideReason.trim()
 }
 
-export const updateOrderDelivery = functions.region(REGION).https.onCall((data, context) =>
-  changeStatus(data, context, {
-    field: 'delivered', expectedField: 'expectedDelivered', prefix: 'delivery', minRole: 'manager', verify: verifyDelivery
+export const updateOrderDelivery = functions.region(REGION).https.onCall(async (data, context) => {
+  // which ticket types need the student card or an ID card; read once, outside the
+  // transaction, as createOrder's stock transactions read it too
+  const ticketTypes = data?.delivered === true && context.auth?.uid
+    ? ticketTypeMap((await db.doc('settings/ticketTypes').get()).data())
+    : new Map()
+  return changeStatus(data, context, {
+    field: 'delivered',
+    expectedField: 'expectedDelivered',
+    prefix: 'delivery',
+    minRole: 'manager',
+    verify: (args) => verifyDelivery(args, ticketTypes),
+    serials: true
   })
-)
+})
+
+// 改票號: the paper tickets' numbers of an order already collected, when
+// the one recorded was not the one handed over (or none was recorded).
+// { orderId, ticketSerials: [{ stack, serials }], expectedSerials } with the
+// numbers the screen showed, so two desks do not overwrite each other. Door
+// staff may correct the orders they collected themselves; admins any.
+export const updateOrderSerials = functions.region(REGION).https.onCall(async (data, context) => {
+  if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
+  if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
+    throw new HttpsError('invalid-argument', '訂單編號無效')
+  }
+  const orderRef = db.doc(`orders/${data.orderId}`)
+  const actorRef = db.doc(`users/${context.auth.uid}`)
+
+  return db.runTransaction(async (tx) => {
+    const [actorSnap, orderSnap] = await tx.getAll(actorRef, orderRef)
+    const profile = actorSnap.data() || {}
+    const rank = Object.hasOwn(ROLE_RANK, profile.role) ? ROLE_RANK[profile.role] : 0
+    if (rank < ROLE_RANK.manager) throw new HttpsError('permission-denied', '權限不足')
+    if (!orderSnap.exists) throw new HttpsError('not-found', '找不到訂單')
+
+    const order = orderSnap.data()
+    if (order.delivered !== true) throw new HttpsError('failed-precondition', '這筆訂單還沒領票，領票時再記票號')
+    if (rank < ROLE_RANK.admin && order.deliveryUpdatedByUid !== context.auth.uid) {
+      throw new HttpsError('permission-denied', '只能修改自己經手領票的票號；其他訂單請管理員修改')
+    }
+
+    const previous = serialsOf(order)
+    const next = serialsInput(data.ticketSerials, order)
+    const expected = serialsInput(data.expectedSerials, order)
+    if (!next || !expected) throw new HttpsError('invalid-argument', '請提供目前與新的票號')
+    if (!sameSerials(previous, expected)) {
+      throw new HttpsError('failed-precondition', '票號已被其他人修改，請重新確認', { ticketSerials: previous })
+    }
+    const duplicates = await serialDuplicates(tx, next, data.orderId)
+    if (sameSerials(previous, next)) return { ticketSerials: previous, serialDuplicates: duplicates }
+
+    tx.update(orderRef, next.length
+      ? { ticketSerials: next, serialKeys: serialKeysOf(next) }
+      : { ticketSerials: FieldValue.delete(), serialKeys: FieldValue.delete() })
+    tx.create(orderRef.collection('history').doc(), {
+      action: 'serials',
+      previousSerials: previous,
+      ticketSerials: next,
+      actorUid: context.auth.uid,
+      actorName: staffName(profile, context),
+      occurredAt: Timestamp.now()
+    })
+    return { ticketSerials: next, serialDuplicates: duplicates }
+  })
+})
 
 export const updateOrderPayment = functions.region(REGION).https.onCall((data, context) =>
   changeStatus(data, context, {

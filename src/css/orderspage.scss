@@ -76,9 +76,9 @@
     gap: 12px;
     margin: 0 0 22px;
     color: var(--ember);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.16em;
 
     span { width: 30px; height: 1px; background: currentColor; }
   }
@@ -150,9 +150,9 @@
   gap: 12px;
   margin: 0 0 20px;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
 
   span { width: 24px; height: 1px; background: currentColor; }
 }
@@ -224,6 +224,100 @@
   .outline-button { margin-top: 26px; }
 }
 
+/* ---------- cancelled orders: a plain list, no QR code ---------- */
+
+.cancelled-orders {
+  margin-top: 56px;
+
+  h2 {
+    margin: 0 0 18px;
+    font-size: clamp(20px, 2.4vw, 24px);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.cancelled-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--off-white);
+  text-decoration: none;
+  transition: background-color 0.2s ease;
+
+  &:hover { background: rgba(255, 255, 255, 0.02); }
+
+  svg { flex: none; color: var(--lunar); }
+}
+
+.cancelled-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cancelled-items {
+  color: rgba(242, 238, 229, 0.7);
+  font-size: 14px;
+  text-decoration: line-through;
+  text-decoration-color: rgba(242, 238, 229, 0.35);
+}
+
+.cancelled-meta {
+  color: var(--lunar);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+
+  .mono { font-family: 'SFMono-Regular', Menlo, Consolas, monospace; }
+}
+
+.cancelled-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-size: 13px;
+  text-align: right;
+}
+
+.refund-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  color: var(--lunar);
+  font-size: 11px;
+  white-space: nowrap;
+
+  // orange stays with buttons and links: an owed refund is plain text with a dot
+  &.pending {
+    border-color: rgba(242, 238, 229, 0.45);
+    color: var(--off-white);
+
+    &::before {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-right: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      vertical-align: 1px;
+    }
+  }
+
+  &.done { border-color: rgba(119, 191, 139, 0.45); color: #9ad0a8; }
+}
+
 /* ---------- no tickets: copy beside an empty ticket ---------- */
 
 .no-tickets {
@@ -275,6 +369,8 @@
   padding: 14px 18px;
   overflow: hidden;
   isolation: isolate;
+  /* the empty state's ticket is a drawing (aria-hidden): its lettering is
+     sized to the drawing, not set as text to read */
   font-size: 8px;
   letter-spacing: 0.2em;
   white-space: nowrap;
@@ -441,9 +537,9 @@
   justify-content: space-between;
   gap: 16px;
   color: rgba(242, 238, 229, 0.82);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.2em;
 }
 
 .art-serial {
@@ -509,6 +605,14 @@
   &.status-collected {
     border-color: var(--line-strong);
     color: var(--lunar);
+
+    .status-dot { box-shadow: none; }
+  }
+
+  /* 無效訂單 (src/utils/invalidOrders.js) */
+  &.status-invalid {
+    border-color: rgba(224, 160, 160, 0.5);
+    color: #e0a0a0;
 
     .status-dot { box-shadow: none; }
   }
@@ -585,9 +689,9 @@
     padding: 0 9px;
     border-inline: 1px solid var(--line-strong);
     color: var(--lunar);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.12em;
     line-height: 1.25;
   }
 
@@ -717,9 +821,9 @@
   .total-label {
     margin-right: 6px;
     color: var(--lunar);
-    font-size: 9.5px;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.16em;
   }
 
   .currency {
@@ -858,9 +962,9 @@
 
 .stub-label {
   color: var(--ember);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.16em;
 }
 
 .stub-hint {
@@ -900,9 +1004,9 @@
   pointer-events: none;
 
   small {
-    font-size: 8px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.32em;
+    letter-spacing: 0.2em;
   }
 }
 
@@ -968,7 +1072,8 @@
 .qr-modal {
   position: relative;
   width: min(380px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  max-height: calc(100vh - 48px);
+  max-height: calc(var(--q-dialog-viewport-height, 100dvh) - 48px);
   padding: 32px 26px 26px;
   overflow-y: auto;
   border: 1px solid var(--line);
@@ -1020,9 +1125,9 @@
 .qr-eyebrow {
   margin: 0 0 12px;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.24em;
+  letter-spacing: 0.18em;
 }
 
 .qr-title {
@@ -1038,9 +1143,9 @@
 .qr-order {
   margin: 8px 0 0;
   color: var(--lunar);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
 
   span {
     margin-left: 6px;
@@ -1220,7 +1325,9 @@
     &::before { background-position: 50% 17%; }
   }
 
-  .art-top { font-size: 8.5px; letter-spacing: 0.22em; }
+  /* tighter, so CK PARTY NIGHT · 2026 stays on one line beside the serial
+     on 320px phones */
+  .art-top { font-size: 11px; letter-spacing: 0.1em; }
   .art-serial { font-size: 14px; }
   .ticket-wordmark { width: min(260px, 86%); }
 
@@ -1315,4 +1422,19 @@
 @keyframes pulse {
   0%, 100% { opacity: 0.3; }
   50% { opacity: 1; }
+}
+
+/* ---------- 無效訂單: the stub keeps its place, without a QR code ---------- */
+
+.ticket-stub.void {
+  cursor: default;
+
+  .qr-thumb { visibility: hidden; }
+  .stub-label { color: #e0a0a0; }
+}
+
+.stub-stamp.void {
+  border-color: rgba(224, 160, 160, 0.9);
+  outline-color: rgba(224, 160, 160, 0.35);
+  color: #e0a0a0;
 }

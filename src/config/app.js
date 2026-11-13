@@ -35,3 +35,26 @@ export const EVENT_VENUE = '建中明道樓後停車場'
 // Typed by a super admin to confirm 清除所有訂單 on /admin; purgeOrders
 // checks it too. Keep in sync with functions/lib/orderPurge.js
 export const PURGE_CONFIRM_PHRASE = 'DELETE ALL ORDERS'
+
+// 截圖浮水印: a pattern over every signed-in page that carries a code
+// naming the account (src/composables/useWatermark.js). Its cells differ in
+// colour, blue against yellow, not in brightness, which is what makes it
+// invisible on light backgrounds too. Strength is how many levels of blue
+// (of 255) the most and the least blue cells differ by:
+//   6   the faintest that still reads back after a chat app's usual
+//       compression
+//   8   also reads from small pieces and after heavier compression; by the
+//       numbers about a third as visible as the pattern before it was at
+//       its faintest
+//   10  also reads from most screenshots shrunk to 800 px
+// (docs/screen-watermark.md, scripts/watermark-poc/README.md).
+// false = no watermark.
+export const WATERMARK_ENABLED = true
+export const WATERMARK_STRENGTH = 8
+
+// MCP 唯讀連線 (functions/lib/mcp): the address of the deployed mcp
+// function with /mcp on the end, e.g. https://mcp-xxxxxxxxxx-de.a.run.app/mcp
+// (`firebase functions:list`, or the deploy output, shows the run.app URL).
+// Shown on /super_admin/mcp for super admins to paste into their AI tool;
+// empty = the page says it is not set up yet.
+export const MCP_SERVER_URL = "https://mcp-i73kftqmsa-de.a.run.app/mcp"

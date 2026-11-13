@@ -52,6 +52,20 @@ test('every order, its line items and all its raw fields are in the backup', () 
   assert.equal(summary.rows.find((row) => row.label === '備份者').value, '總召')
 })
 
+test('the order sheet lists the paper ticket numbers handed over, after who collected', () => {
+  const collected = {
+    ...orders[0], delivered: true, deliveryUpdatedByName: '領票人員',
+    ticketSerials: [{ stack: 'open', name: '一階票', serials: ['0124', '0125'] }, { stack: 'free', name: '自由票', serials: ['0031'] }]
+  }
+  const [, orderSheet, , rawSheet] = buildOrderBackup([collected, { ...orders[1], ticketSerials: [{ stack: 'open', name: '一階票', serials: ['0007'] }] }])
+  const headers = orderSheet.columns.map((column) => column.header)
+  assert.equal(headers[headers.indexOf('領票更新者') + 1], '票號')
+  assert.deepEqual(orderSheet.rows.map((row) => row.ticketSerials), ['一階票 0124–0125、自由票 0031', '0007'])
+  assert.deepEqual(JSON.parse(rawSheet.rows[0].json).ticketSerials, collected.ticketSerials)
+  // none recorded
+  assert.equal(buildOrderBackup(orders)[1].rows[0].ticketSerials, '')
+})
+
 test('totals keep order value and collected payment apart', () => {
   assert.deepEqual(backupTotals(orders), { orders: 2, tickets: 4, revenue: 2300, paidRevenue: 2300, deliveredOrders: 0 })
   assert.deepEqual(toPlain({ a: [ts('2026-01-01T00:00:00Z'), new Date('2026-01-02T00:00:00Z'), null] }), {

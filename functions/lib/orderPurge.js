@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { db, HttpsError, assertRole } from './common.js'
 import { REGION, SHOP_OPEN_AT } from './constants.js'
 import { getTaiwanYear, parseTaipeiDateTime } from './time.js'
-import { isValidRequestId } from './orderValidation.js'
+import { isInvalidOrder, isValidRequestId } from './orderValidation.js'
 import { applyStockReleases, stockReleaseOf, stockReleaseRef } from './orders.js'
 import { staffName } from './orderActions.js'
 import { saleDatesOf, saleRowOf, ticketTypeNamesOf, writeYearArchive } from './salesArchive.js'
@@ -81,6 +81,13 @@ export function archiveYearOf(order, fallbackYear) {
   return at ? getTaiwanYear(at) : fallbackYear
 }
 
+// Whether a deleted order went out with a purge rather than on its own: a
+// purge writes its archived copy in the same transaction as the delete.
+// For orders with a createdAt, whose archive year needs no fallback.
+export async function wasPurged(orderId, order) {
+  return (await archivedOrderRef(archiveYearOf(order, getTaiwanYear()), orderId).get()).exists
+}
+
 // The documents deleting one order writes: its archived copy, the order, its
 // release marker and the counters its release changes (written once per
 // transaction however many orders share them, see applyStockReleases).
@@ -94,6 +101,7 @@ export function purgeWriteKeys(orderId, order) {
 
   keys.push(`marker/${orderId}`)
   if (release.buyerKey) keys.push(`buyer/${release.buyerKey}`)
+  if (release.personKey) keys.push(`person/${release.personKey}`)
   if (release.stockShards) {
     Object.entries(release.stockShards).forEach(([id, allocation]) => {
       keys.push(`legacy/${id}`)
@@ -209,13 +217,16 @@ async function writeSummaries(years) {
     if (current.exists && current.data().source === 'import') continue
 
     const snap = await db.collection(`salesArchives/${year}/archivedOrders`)
-      .select('createdAt', 'finalTotal', 'paid', 'delivered', 'school', 'class', 'items', 'archive.purgeId')
+      .select('createdAt', 'finalTotal', 'paid', 'delivered', 'school', 'class', 'items', 'invalid', 'archive.purgeId')
       .get()
     const orders = snap.docs.map((doc) => doc.data())
-    const rows = orders.map(saleRowOf)
+    // a 無效訂單 was void, as a cancelled order (never archived) was: not
+    // part of the sale, so not in its 營收 or any other total
+    const sold = orders.filter((order) => !isInvalidOrder(order))
+    const rows = sold.map(saleRowOf)
     await writeYearArchive(year, {
       rows,
-      names: ticketTypeNamesOf(orders),
+      names: ticketTypeNamesOf(sold),
       ...saleDatesOf(rows, year, shopOpenAt),
       source: 'purge',
       fields: { purgeIds: [...new Set(orders.map((order) => order.archive?.purgeId).filter(Boolean))].sort() }

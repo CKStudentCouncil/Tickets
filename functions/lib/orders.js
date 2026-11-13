@@ -12,19 +12,23 @@ import {
   TICKET_TYPE_ID_PATTERN,
   allocateStock,
   checkSaleOpen,
+  checkExcludedTypes,
   checkTicketType,
   getBuyerType,
+  isAdminOnlyType,
   isEduAccount,
   getStudentOnlyUntil,
   generateOrderId,
   getAvailable,
   getBuyerKey,
   getCurrentCaps,
+  getPersonKey,
   getStockLimit,
   isValidRequestId,
   planShardCaps,
   planShards,
-  sanitizeOrderInput
+  sanitizeOrderInput,
+  sharesPersonWithOtherAccount
 } from './orderValidation.js'
 import { CREATE_ORDER_MIN_INSTANCES, GATE_PASS, ORDER_LIMIT_PER_ACCOUNT } from './params.js'
 import { CHECKOUT_ACTION, TURNSTILE_SECRET, checkTurnstile } from './turnstile.js'
@@ -36,6 +40,8 @@ import { GatePassError, sameQuantities, verifyGatePass } from './gatePass.js'
 import { gateOutcome, withCheckoutLog } from './checkoutLog.js'
 
 const ORDER_ID_ATTEMPTS = 3
+// other accounts' orders one order lists under its name and birthday (一人一帳號)
+const SAME_PERSON_LIMIT = 20
 // Tries at the stock before giving up, each after a fresh look at the shards:
 // when the locked shards filled up meanwhile or another checkout won the lock
 const STOCK_ATTEMPTS = 8
@@ -60,13 +66,17 @@ const DEFINITE_ORDER_ERRORS = new Set(['invalid-argument', 'failed-precondition'
 //                                   placed before the shards (still counts against
 //                                   stock) and how many each shard may sell
 //   buyerPurchases/{sha256(email)}  { quantities: { [ticketTypeId]: n } }, per account email
+//   personPurchases/{sha256(姓名|生日)}  { accounts: { [buyerKey]: { [ticketTypeId]: n } } } —
+//                                   which accounts hold tickets under one name and
+//                                   birthday (一人一帳號, sharesPersonWithOtherAccount)
 //   orderRequests/{requestId}       { userId, orderId } or owned rejection — checkout recovery
 //   rateLimits/{uid}_{slot}         { count }  — only when ORDER_LIMIT_PER_ACCOUNT > 0
 //   turnstilePasses/{requestId}     { uid } — only when ENFORCE_TURNSTILE is on
 //   stockReleases/{orderId}         marks a deleted order as already released
-//   settings/ticketSoldOut          { [ticketTypeId]: stock } — public (settings/*),
+//   settings/ticketSoldOut          { [ticketTypeId]: stock } — staff only,
 //                                   the limited types found sold out at that stock,
-//                                   for the storefront's 售罄 label; a release
+//                                   for the 售罄 label (settings/storefront has it
+//                                   for the public, storefront.js); a release
 //                                   clears its types, a stock change makes the
 //                                   entry stale
 
@@ -232,6 +242,13 @@ function planStaleCaps() {
   })
 }
 
+// The buyer's staff rank, read only when the order has a 測試票 (only staff
+// may buy one), so other checkouts read nothing more. `getRank` reads it
+// once per checkout.
+async function roleRankFor(ticketTypes, ticketTypeIds, getRank) {
+  return ticketTypeIds.some((id) => isAdminOnlyType(ticketTypes.get(id))) ? getRank() : 0
+}
+
 // Unlocked look before the transaction, so a sold-out type turns buyers away
 // without opening one and the transaction locks only shards with room.
 // Returns null when this requestId was already resolved (the transaction
@@ -245,13 +262,14 @@ function planStaleCaps() {
 // checkout at once would fight over all of them. `seed` maps the types the
 // stock gate has no count for to the generation it reported; their counts are
 // set from this look (once), unless the type was reset since.
-async function chooseShards({ ticketTypeIds, quantities, requestRef, order, account, seed, planned = false }) {
+async function chooseShards({ ticketTypeIds, quantities, requestRef, order, account, getRank, seed, planned = false }) {
   const refs = [settingsRef, soldOutRef, ...ticketTypeIds.map(legacyRef), ...(requestRef ? [requestRef] : [])]
   const [settingsSnap, soldOutSnap, ...snaps] = await db.getAll(...refs)
   const legacySnaps = snaps.slice(0, ticketTypeIds.length)
   if (requestRef && snaps.at(-1).exists) return null
 
   const ticketTypes = ticketTypesOf(settingsSnap)
+  const roleRank = await roleRankFor(ticketTypes, ticketTypeIds, getRank)
   const now = new Date()
   const limited = []
 
@@ -262,7 +280,8 @@ async function chooseShards({ ticketTypeIds, quantities, requestRef, order, acco
       school: order.school,
       email: account.email,
       studentConfirmed: order.studentConfirmed,
-      studentDeclared: order.studentDeclared
+      studentDeclared: order.studentDeclared,
+      roleRank
     })
     const stock = getStockLimit(ticketType)
     if (stock !== null) limited.push({ id, ticketType, stock, legacySnap: legacySnaps[i] })
@@ -270,7 +289,7 @@ async function chooseShards({ ticketTypeIds, quantities, requestRef, order, acco
   if (limited.length === 0) return { chosen: {}, emptied: [] }
   if (!planned && limited.some(({ stock, legacySnap }) => !currentCapsOf(legacySnap, stock))) {
     await planStaleCaps()
-    return chooseShards({ ticketTypeIds, quantities, requestRef, order, account, seed, planned: true })
+    return chooseShards({ ticketTypeIds, quantities, requestRef, order, account, getRank, seed, planned: true })
   }
 
   const shardSnaps = await db.getAll(...limited.flatMap(({ id }) => ALL_SHARDS.map((k) => shardRef(id, k))))
@@ -438,6 +457,9 @@ export const createOrder = onCall(
     region: REGION,
     concurrency: 250,
     cpu: 1,
+    // 250 checkouts at once on one instance do not fit in the default 256 MiB
+    // next to firebase-admin; an instance killed for memory fails them all
+    memory: '512MiB',
     timeoutSeconds: 60,
     minInstances: CREATE_ORDER_MIN_INSTANCES,
     secrets: [TURNSTILE_SECRET, GATE_PASS_SECRET, ...STOCK_GATE_SECRETS]
@@ -476,11 +498,16 @@ export const createOrder = onCall(
     const schoolCode = SCHOOL_CODES[order.school]
     const ticketTypeIds = [...quantities.keys()]
 
-    const buyerRef = db.doc(`buyerPurchases/${getBuyerKey(order.customerEmail)}`)
+    const buyerKey = getBuyerKey(order.customerEmail)
+    const buyerRef = db.doc(`buyerPurchases/${buyerKey}`)
+    const personKey = getPersonKey(order.customerName, order.customerBirthday)
+    const personRef = db.doc(`personPurchases/${personKey}`)
     const legacyRefs = ticketTypeIds.map(legacyRef)
     // types the gate has no count for -> its generation when this checkout was let through
     const seed = new Map()
-    const choose = () => log.time('lookMs', () => chooseShards({ ticketTypeIds, quantities, requestRef, order, account, seed }))
+    let rankRead = null
+    const getRank = () => (rankRead ??= getRoleRank(account.uid))
+    const choose = () => log.time('lookMs', () => chooseShards({ ticketTypeIds, quantities, requestRef, order, account, getRank, seed }))
     let idAttempt = 1
     let stockAttempt = 1
     let admission = null
@@ -516,11 +543,11 @@ export const createOrder = onCall(
           const maxAttempts = stockAttempt <= FAST_STOCK_ATTEMPTS ? 1 : LATE_TX_ATTEMPTS
           log.count('txAttempts')
           const result = await log.time('txMs', () => db.runTransaction(async (tx) => {
-            const refs = [settingsRef, buyerRef, orderRef, ...(requestRef ? [requestRef] : []), ...legacyRefs]
+            const refs = [settingsRef, buyerRef, personRef, orderRef, ...(requestRef ? [requestRef] : []), ...legacyRefs]
             const snaps = await tx.getAll(...refs)
-            const [settingsSnap, buyerSnap, orderSnap] = snaps
-            const requestSnap = requestRef ? snaps[3] : null
-            const legacySnaps = snaps.slice(requestRef ? 4 : 3)
+            const [settingsSnap, buyerSnap, personSnap, orderSnap] = snaps
+            const requestSnap = requestRef ? snaps[4] : null
+            const legacySnaps = snaps.slice(requestRef ? 5 : 4)
 
             // the same checkout was already committed (e.g. the response was lost)
             if (requestSnap?.exists) {
@@ -542,9 +569,13 @@ export const createOrder = onCall(
             if (orderSnap.exists) throw new OrderIdTaken()
 
             const ticketTypes = ticketTypesOf(settingsSnap)
+            const roleRank = await roleRankFor(ticketTypes, ticketTypeIds, getRank)
 
             const now = new Date()
             const bought = buyerSnap.data()?.quantities || {}
+            // the accounts holding tickets under this name and birthday
+            const accounts = personSnap.data()?.accounts || {}
+            let sharedPerson = false
             const items = ticketTypeIds.map((id) => {
               const ticketType = ticketTypeOf(ticketTypes, id)
               const quantity = quantities.get(id)
@@ -555,8 +586,14 @@ export const createOrder = onCall(
                 email: account.email,
                 studentConfirmed: order.studentConfirmed,
                 studentDeclared: order.studentDeclared,
+                roleRank,
                 alreadyBought: Number(bought[id] || 0)
               })
+              // 一人一帳號: another account bought it, or a type it excludes,
+              // under the same name and birthday. Not refused; marked below
+              if (sharesPersonWithOtherAccount(ticketType, { accounts, buyerKey })) sharedPerson = true
+              // 排斥票種: not for buyers who have (or are buying) a type it excludes
+              checkExcludedTypes(ticketType, { ticketTypes, bought, quantities })
 
               return {
                 id,
@@ -570,7 +607,18 @@ export const createOrder = onCall(
               }
             })
 
-            // Stock and buyer allowance commit together with the new order.
+            // 一人一帳號: the orders other accounts placed under this name and
+            // birthday (cancelled ones have left `orders`). Read before any
+            // write; personRef, written below, keeps two such checkouts at
+            // once from missing each other
+            const samePersonRefs = sharedPerson
+              ? (await tx.get(db.collection('orders').where('personKey', '==', personKey).limit(SAME_PERSON_LIMIT))).docs
+                .filter((doc) => getBuyerKey(doc.data().customerEmail) !== buyerKey)
+                .map((doc) => doc.ref)
+              : []
+
+            // Stock, the buyer allowance and the person's account commit
+            // together with the new order.
             const stockShards = await reserveStock(tx, items, ticketTypes, legacySnaps, stockLook?.chosen || {})
 
             Object.entries(stockShards).forEach(([id, allocation]) => {
@@ -585,6 +633,19 @@ export const createOrder = onCall(
                 quantities: Object.fromEntries(
                   items.map((item) => [item.id, Number(bought[item.id] || 0) + item.quantity])
                 ),
+                updatedAt: FieldValue.serverTimestamp()
+              },
+              { merge: true }
+            )
+
+            tx.set(
+              personRef,
+              {
+                accounts: {
+                  [buyerKey]: Object.fromEntries(
+                    items.map((item) => [item.id, Number(accounts[buyerKey]?.[item.id] || 0) + item.quantity])
+                  )
+                },
                 updatedAt: FieldValue.serverTimestamp()
               },
               { merge: true }
@@ -608,6 +669,10 @@ export const createOrder = onCall(
               originalTotal: finalTotal,
               finalTotal,
               userId: account.uid, // the buyer's key to read the order (firestore.rules)
+              personKey, // personPurchases' document, given back by releaseOrderStock
+              // 一人一帳號: other accounts' orders under this name and birthday,
+              // shown to door staff (src/components/PickupStation.vue)
+              ...(samePersonRefs.length ? { samePersonOrderIds: samePersonRefs.map((ref) => ref.id) } : {}),
               ticketCode: randomBytes(9).toString('base64url'),
               stockCounted: true, // releaseOrderStock only refunds orders that were counted
               stockShards, // { [ticketTypeId]: { [shard]: n } }, refunded by releaseOrderStock
@@ -616,6 +681,9 @@ export const createOrder = onCall(
               emailStatus: 'pending',
               createdAt: FieldValue.serverTimestamp()
             })
+
+            // and each of them lists this one
+            samePersonRefs.forEach((ref) => tx.update(ref, { samePersonOrderIds: FieldValue.arrayUnion(orderRef.id) }))
 
             if (requestRef) {
               tx.set(requestRef, { userId: account.uid, orderId: orderRef.id, createdAt: FieldValue.serverTimestamp() })
@@ -683,8 +751,9 @@ async function giveBack(admission, error) {
 
 export const stockReleaseRef = (orderId) => db.doc(`stockReleases/${orderId}`)
 
-// What deleting an order gives back to the stock and to the buyer's
-// per-person allowance, or null when it gives back nothing.
+// What deleting an order gives back to the stock, to the buyer's per-person
+// allowance and to the person's account (一人一帳號), or null when it gives
+// back nothing.
 export function stockReleaseOf(order) {
   // orders created before the counters existed were never counted
   if (order?.stockCounted !== true) return null
@@ -705,7 +774,9 @@ export function stockReleaseOf(order) {
     quantities,
     // orders placed before the shards were counted in the legacy counter
     stockShards: order.stockShards && typeof order.stockShards === 'object' ? order.stockShards : null,
-    buyerKey: order.customerEmail ? getBuyerKey(order.customerEmail) : null
+    buyerKey: order.customerEmail ? getBuyerKey(order.customerEmail) : null,
+    // orders placed before birthdays were asked for have none
+    personKey: order.customerEmail && typeof order.personKey === 'string' && order.personKey ? order.personKey : null
   }
 }
 
@@ -716,9 +787,10 @@ export function applyStockReleases(tx, releases) {
   const shardSold = new Map() // ticketTypeId -> Map(shard -> tickets)
   const legacy = new Map() // ticketTypeId -> { sold, dropCaps }
   const buyers = new Map() // buyerKey -> Map(ticketTypeId -> tickets)
+  const persons = new Map() // personKey -> Map(buyerKey -> Map(ticketTypeId -> tickets))
   const legacyOf = (id) => legacy.get(id) || legacy.set(id, { sold: 0, dropCaps: false }).get(id)
 
-  releases.forEach(({ quantities, stockShards, buyerKey }) => {
+  releases.forEach(({ quantities, stockShards, buyerKey, personKey }) => {
     if (stockShards) {
       Object.entries(stockShards).forEach(([id, allocation]) => {
         const sold = shardSold.get(id) || shardSold.set(id, new Map()).get(id)
@@ -739,6 +811,12 @@ export function applyStockReleases(tx, releases) {
 
     if (buyerKey) {
       const bought = buyers.get(buyerKey) || buyers.set(buyerKey, new Map()).get(buyerKey)
+      quantities.forEach((quantity, id) => bought.set(id, (bought.get(id) || 0) + quantity))
+    }
+
+    if (personKey && buyerKey) {
+      const accounts = persons.get(personKey) || persons.set(personKey, new Map()).get(personKey)
+      const bought = accounts.get(buyerKey) || accounts.set(buyerKey, new Map()).get(buyerKey)
       quantities.forEach((quantity, id) => bought.set(id, (bought.get(id) || 0) + quantity))
     }
   })
@@ -765,10 +843,24 @@ export function applyStockReleases(tx, releases) {
       { merge: true }
     )
   })
+
+  persons.forEach((accounts, personKey) => {
+    tx.set(
+      db.doc(`personPurchases/${personKey}`),
+      {
+        accounts: Object.fromEntries([...accounts].map(([buyerKey, bought]) => [
+          buyerKey,
+          Object.fromEntries([...bought].map(([id, quantity]) => [id, FieldValue.increment(-quantity)]))
+        ])),
+        updatedAt: FieldValue.serverTimestamp()
+      },
+      { merge: true }
+    )
+  })
 }
 
-// When an admin deletes an order, give its tickets back to the stock and to
-// the buyer's per-person allowance. The marker document makes this safe if
+// When an admin deletes an order, give its tickets back to the stock, to
+// the buyer's per-person allowance and to the person's account. The marker document makes this safe if
 // the trigger is delivered more than once, and lets purgeOrders release the
 // orders it deletes itself. Either way the tickets are back, so the stock
 // gate counts them again from the shards.

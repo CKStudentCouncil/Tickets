@@ -83,7 +83,7 @@
   gap: 14px;
   margin: 0;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: .28em;
 
@@ -140,8 +140,8 @@
   font-weight: 600;
   letter-spacing: .08em;
 
-  :deep(.q-icon) { font-size: 17px; transition: transform .25s ease; }
-  &:hover :deep(.q-icon) { transform: translateX(3px); }
+  :deep(.icon) { font-size: 17px; transition: transform .25s ease; }
+  &:hover :deep(.icon) { transform: translateX(3px); }
 }
 
 .storefront .primary-link {
@@ -185,7 +185,7 @@
   dt {
     margin-bottom: 10px;
     color: var(--ember);
-    font-size: 9px;
+    font-size: 11px;
     letter-spacing: .16em;
 
     span { margin-left: 12px; color: var(--lunar); letter-spacing: .08em; }
@@ -210,7 +210,7 @@
   font-size: 9px;
   letter-spacing: .15em;
 
-  :deep(.q-icon) { font-size: 18px; color: var(--ember); }
+  :deep(.icon) { font-size: 18px; color: var(--ember); }
 }
 
 .collection {
@@ -238,7 +238,7 @@
 .eyebrow {
   margin: 0 0 15px;
   color: var(--ember);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: .22em;
 }
@@ -295,7 +295,7 @@
   margin-bottom: 24px;
 
   p { margin: 0; font-size: 14px; font-weight: 500; letter-spacing: .08em; }
-  > span { color: var(--lunar); font-size: 8px; letter-spacing: .16em; }
+  > span { color: var(--lunar); font-size: 11px; letter-spacing: .12em; }
 }
 
 .product-grid { display: grid; gap: 16px; }
@@ -324,7 +324,7 @@
   border-bottom: 1px dashed var(--line);
 }
 
-.ticket-number { color: var(--lunar); font-size: 8px; letter-spacing: .15em; }
+.ticket-number { color: var(--lunar); font-size: 11px; letter-spacing: .12em; }
 
 .status-chip {
   display: inline-flex;
@@ -332,7 +332,7 @@
   gap: 7px;
   flex: none;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: .08em;
 }
 
@@ -350,7 +350,7 @@
 }
 
 .ticket-name { flex: 1; min-width: 0; }
-.ticket-limit { margin: 8px 0 0; color: var(--lunar); font-size: 10px; line-height: 1.6; }
+.ticket-limit { margin: 8px 0 0; color: var(--lunar); font-size: 13px; line-height: 1.6; }
 
 .ticket-price {
   display: flex;
@@ -358,7 +358,7 @@
   gap: 7px;
   flex: none;
 
-  span { color: var(--lunar); font-size: 9px; }
+  span { color: var(--lunar); font-size: 12px; }
   strong { font-size: 28px; font-weight: 500; letter-spacing: -.03em; }
 }
 
@@ -373,7 +373,7 @@
   border-radius: 50%;
   color: var(--ember);
 
-  :deep(.q-icon) { font-size: 16px; }
+  :deep(.icon) { font-size: 16px; }
 }
 
 .is-muted .ticket-arrow { color: var(--lunar); }
@@ -450,7 +450,7 @@
     img { object-position: 50% 35%; }
   }
   .hero-content { align-items: center; justify-content: flex-end; padding-block: 330px 44px; text-align: center; }
-  .hero-eyebrow { font-size: 8px; gap: 10px; letter-spacing: .2em; }
+  .hero-eyebrow { font-size: 11px; gap: 10px; letter-spacing: .2em; }
   .hero-eyebrow span { width: 20px; }
   .hero-title { width: min(100%, 440px); font-size: clamp(44px, 12vw, 76px); margin-bottom: 23px; }
   .hero-tagline { margin-bottom: 10px; font-size: 17px; letter-spacing: .12em; }
@@ -460,7 +460,7 @@
   .storefront .primary-link { padding-inline: 20px; }
   .hero-details { padding-block: 24px 30px; }
   .event-details { gap: 22px; }
-  .event-detail dt { font-size: 8px; }
+  .event-detail dt { font-size: 11px; }
   .event-detail dt span { display: none; }
   .event-detail dd { font-size: 16px; letter-spacing: .02em; }
   .collection { padding-block: 64px 80px; }
@@ -489,6 +489,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .loading-dot { animation: none; }
-  .product-card, .primary-link, .secondary-link, :deep(.q-icon) { transition: none; }
-  .product-card:hover, .primary-link:hover :deep(.q-icon), .secondary-link:hover :deep(.q-icon) { transform: none; }
+  .product-card, .primary-link, .secondary-link, :deep(.icon) { transition: none; }
+  .product-card:hover, .primary-link:hover :deep(.icon), .secondary-link:hover :deep(.icon) { transform: none; }
 }

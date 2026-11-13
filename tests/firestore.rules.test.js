@@ -9,11 +9,15 @@ import {
   initializeTestEnvironment
 } from '@firebase/rules-unit-testing'
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
@@ -144,6 +148,20 @@ describe('orders (PARTY-2)', () => {
     await assertSucceeds(deleteDoc(doc(db, 'orders', ORDER_ID)))
   })
 
+  test('a paid order is cancelled with cancelOrders, never deleted; 公關票 and 路宣 still are', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'orders', 'CKS202611050002'), { ...ORDER, paid: true })
+      await setDoc(doc(db, 'orders', 'PR20261105ABC234'), { ...ORDER, paid: true, complimentary: true, school: '公關票' })
+      await setDoc(doc(db, 'orders', 'ST20261105ABC234'), { ...ORDER, paid: true, delivered: true, streetSale: true, school: '路宣' })
+    })
+    for (const who of [staff.admin, staff.superAdmin, staff.developer]) {
+      await assertFails(deleteDoc(doc(as(who), 'orders', 'CKS202611050002')))
+    }
+    await assertSucceeds(deleteDoc(doc(as(staff.admin), 'orders', 'PR20261105ABC234')))
+    await assertSucceeds(deleteDoc(doc(as(staff.admin), 'orders', 'ST20261105ABC234')))
+  })
+
   test('all staff roles are denied direct status, identity and metadata rewrites', async () => {
     for (const who of Object.values(staff)) {
       const target = doc(as(who), 'orders', ORDER_ID)
@@ -187,6 +205,48 @@ describe('orders (PARTY-2)', () => {
     await assertFails(getDoc(doc(as(staff.superAdmin), 'ticketSales', 'campus_ticket', 'shards', '0')))
     await assertFails(setDoc(doc(as(staff.superAdmin), 'ticketSales', 'campus_ticket', 'shards', '0'), { sold: 0 }))
     await assertFails(setDoc(doc(anon(), 'buyerPurchases', 'x'), { quantities: {} }))
+    // 一人一帳號: who bought under which name and birthday
+    await assertFails(getDoc(doc(as(staff.superAdmin), 'personPurchases', 'x')))
+    await assertFails(setDoc(doc(as(buyer), 'personPurchases', 'x'), { accounts: {} }))
+  })
+})
+
+describe('取消訂單 (cancelledOrders)', () => {
+  const CANCELLED_ID = 'CKS202611050009'
+  const CANCELLED = { ...ORDER, paid: true, cancelReason: 'buyer_request', refundAmount: 700, refundStatus: 'pending', cancelYear: 2026 }
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'cancelledOrders', CANCELLED_ID), CANCELLED))
+  })
+
+  test('the buyer reads their own, with a userId filter; nobody else', async () => {
+    await assertSucceeds(getDoc(doc(as(buyer), 'cancelledOrders', CANCELLED_ID)))
+    await assertSucceeds(getDocs(query(collection(as(buyer), 'cancelledOrders'), where('userId', '==', buyer.uid))))
+    await assertFails(getDocs(collection(as(buyer), 'cancelledOrders')))
+    const other = { uid: 'other-uid', email: 'other@example.com' }
+    await assertFails(getDoc(doc(as(other), 'cancelledOrders', CANCELLED_ID)))
+    await assertFails(getDocs(query(collection(as(other), 'cancelledOrders'), where('userId', '==', buyer.uid))))
+    await assertFails(getDoc(doc(anon(), 'cancelledOrders', CANCELLED_ID)))
+  })
+
+  test('door staff open one; only super admins and developers list them all', async () => {
+    for (const who of [staff.manager, staff.admin]) {
+      await assertSucceeds(getDoc(doc(as(who), 'cancelledOrders', CANCELLED_ID)))
+      await assertFails(getDocs(query(collection(as(who), 'cancelledOrders'), where('cancelYear', '==', 2026))))
+    }
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(query(collection(as(who), 'cancelledOrders'), where('cancelYear', '==', 2026))))
+    }
+  })
+
+  test('only the functions write them: no client cancels, refunds or restores', async () => {
+    for (const who of [buyer, ...Object.values(staff)]) {
+      const db = as(who)
+      await assertFails(setDoc(doc(db, 'cancelledOrders', 'CKS202611050010'), CANCELLED))
+      await assertFails(updateDoc(doc(db, 'cancelledOrders', CANCELLED_ID), { refundStatus: 'done' }))
+      await assertFails(updateDoc(doc(db, 'cancelledOrders', CANCELLED_ID), { refundAmount: 0 }))
+      await assertFails(deleteDoc(doc(db, 'cancelledOrders', CANCELLED_ID)))
+    }
   })
 })
 
@@ -437,8 +497,14 @@ describe('developers', () => {
 })
 
 describe('settings and public content', () => {
-  test('everyone can read; only super admins can write', async () => {
-    await assertSucceeds(getDoc(doc(anon(), 'settings', 'ticketTypes')))
+  test('only staff read the ticket configuration; only super admins write it', async () => {
+    const outsider = { uid: 'buyer-uid', email: 'buyer@example.com' }
+    for (const db of [anon(), as(outsider)]) {
+      await assertFails(getDoc(doc(db, 'settings', 'ticketTypes')))
+    }
+    for (const who of [staff.manager, staff.admin, staff.superAdmin]) {
+      await assertSucceeds(getDoc(doc(as(who), 'settings', 'ticketTypes')))
+    }
     await assertFails(setDoc(doc(as(staff.admin), 'settings', 'ticketTypes'), { types: [] }))
     await assertFails(setDoc(doc(as(staff.admin), 'partyStories', 's1'), { title: 't' }))
     await assertSucceeds(setDoc(doc(as(staff.superAdmin), 'settings', 'ticketTypes'), { types: [] }))
@@ -448,6 +514,21 @@ describe('settings and public content', () => {
   test('settings documents without their own rule are read-only, even for super admins', async () => {
     await assertSucceeds(getDoc(doc(anon(), 'settings', 'other')))
     await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'other'), { x: 1 }))
+  })
+
+  test('the sold-out marks give the stock, so only staff read them; nobody writes them', async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'settings', 'ticketSoldOut'), { general: 450 }))
+    await assertFails(getDoc(doc(anon(), 'settings', 'ticketSoldOut')))
+    await assertFails(getDoc(doc(as({ uid: 'buyer-uid', email: 'buyer@example.com' }), 'settings', 'ticketSoldOut')))
+    await assertSucceeds(getDoc(doc(as(staff.manager), 'settings', 'ticketSoldOut')))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'ticketSoldOut'), { general: 1 }))
+  })
+
+  test('everyone reads the storefront; only the functions write it', async () => {
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'settings', 'storefront'), { types: [] }))
+    await assertSucceeds(getDoc(doc(anon(), 'settings', 'storefront')))
+    await assertFails(setDoc(doc(anon(), 'settings', 'storefront'), { types: [] }))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'storefront'), { types: [] }))
   })
 })
 
@@ -593,9 +674,12 @@ describe('surveyResponses (PARTY-23)', () => {
     await assertFails(setDoc(doc(as(staff.superAdmin), 'surveyResponses', 'r2'), response()))
   })
 
-  test('only staff can read responses, and only super admins delete them', async () => {
+  test('only super admins read and delete responses', async () => {
     await assertFails(getDocs(collection(anon(), 'surveyResponses')))
-    await assertSucceeds(getDocs(collection(as(staff.manager), 'surveyResponses')))
+    for (const who of [staff.manager, staff.admin]) {
+      await assertFails(getDocs(collection(as(who), 'surveyResponses')))
+    }
+    await assertSucceeds(getDocs(collection(as(staff.superAdmin), 'surveyResponses')))
 
     await env.withSecurityRulesDisabled((context) =>
       setDoc(doc(context.firestore(), 'surveyResponses', 'r1'), { identity: '其他' })
@@ -693,6 +777,18 @@ describe('學弟登記賣票', () => {
     })
   })
 
+  test("the seller page reads its type's name and price; only the functions write them", async () => {
+    await env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'sellerStats', 'ticketType'), { id: 'second', name: '一般二售票', price: 400 })
+    )
+    await assertSucceeds(getDoc(doc(as(seller), 'sellerStats', 'ticketType')))
+    await assertSucceeds(getDoc(doc(as(staff.admin), 'sellerStats', 'ticketType')))
+    for (const db of [anon(), as(other), as(seller, false), as(staff.manager)]) {
+      await assertFails(getDoc(doc(db, 'sellerStats', 'ticketType')))
+    }
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'sellerStats', 'ticketType'), { id: 'x', name: 'x', price: 1 }))
+  })
+
   test('only super admins save the program settings, the way the seller page does', async () => {
     const programDoc = (who) => doc(as(who), 'settings', 'sellerProgram')
     await assertSucceeds(getDoc(doc(anon(), 'settings', 'sellerProgram')))
@@ -751,6 +847,70 @@ describe('學弟登記賣票', () => {
     await assertFails(updateDoc(doc(as(staff.admin), 'sellerRegistrations', 'r1'), flags(staff.admin, { paid: 'yes' })))
     await assertFails(updateDoc(doc(as(staff.admin), 'sellerRegistrations', 'r1'), flags(staff.admin, { updatedByUid: 'someone' })))
     await assertSucceeds(deleteDoc(doc(as(staff.admin), 'sellerRegistrations', 'r2')))
+  })
+
+  test('admins record each pickup and delete a mistaken one; sellers read only their own', async () => {
+    const pickup = (who, fields = {}) => ({
+      sellerEmail: seller.email,
+      quantity: 3,
+      createdAt: serverTimestamp(),
+      createdByUid: who.uid,
+      ...fields
+    })
+    const pickupDoc = (who, id) => doc(as(who), 'sellerPickups', id)
+
+    for (const who of [seller, staff.manager]) {
+      await assertFails(setDoc(pickupDoc(who, 'p0'), pickup(who)))
+    }
+    await assertSucceeds(setDoc(pickupDoc(staff.admin, 'p1'), pickup(staff.admin)))
+    await assertSucceeds(setDoc(pickupDoc(staff.admin, 'p2'), pickup(staff.admin, { sellerEmail: other.email, quantity: 200 })))
+    for (const fields of [{ quantity: 0 }, { quantity: 201 }, { quantity: 1.5 }, { quantity: '3' }, { sellerEmail: 'Upper@example.com' }, { createdByUid: 'someone' }, { note: 'x' }]) {
+      await assertFails(setDoc(pickupDoc(staff.admin, 'bad'), pickup(staff.admin, fields)))
+    }
+
+    await assertSucceeds(getDoc(pickupDoc(seller, 'p1')))
+    await assertFails(getDoc(pickupDoc(seller, 'p2')))
+    await assertFails(getDoc(doc(as(seller, false), 'sellerPickups', 'p1')))
+    await assertSucceeds(getDocs(query(collection(as(seller), 'sellerPickups'), where('sellerEmail', '==', seller.email))))
+    await assertFails(getDocs(collection(as(seller), 'sellerPickups')))
+    await assertFails(getDocs(collection(as(staff.manager), 'sellerPickups')))
+    await assertSucceeds(getDocs(collection(as(staff.admin), 'sellerPickups')))
+
+    await assertFails(updateDoc(pickupDoc(staff.admin, 'p1'), { quantity: 4 }))
+    await assertFails(deleteDoc(pickupDoc(seller, 'p1')))
+    await assertSucceeds(deleteDoc(pickupDoc(staff.admin, 'p1')))
+  })
+
+  test('admins record each payment, in NT$, and delete a mistaken one; sellers read only their own', async () => {
+    const payment = (who, fields = {}) => ({
+      sellerEmail: seller.email,
+      amount: 1600,
+      createdAt: serverTimestamp(),
+      createdByUid: who.uid,
+      ...fields
+    })
+    const paymentDoc = (who, id) => doc(as(who), 'sellerPayments', id)
+
+    for (const who of [seller, staff.manager]) {
+      await assertFails(setDoc(paymentDoc(who, 'm0'), payment(who)))
+    }
+    await assertSucceeds(setDoc(paymentDoc(staff.admin, 'm1'), payment(staff.admin)))
+    await assertSucceeds(setDoc(paymentDoc(staff.admin, 'm2'), payment(staff.admin, { sellerEmail: other.email, amount: 1000000 })))
+    for (const fields of [{ amount: 0 }, { amount: 1000001 }, { amount: 99.5 }, { amount: '800' }, { sellerEmail: 'Upper@example.com' }, { createdByUid: 'someone' }, { note: 'x' }]) {
+      await assertFails(setDoc(paymentDoc(staff.admin, 'bad'), payment(staff.admin, fields)))
+    }
+
+    await assertSucceeds(getDoc(paymentDoc(seller, 'm1')))
+    await assertFails(getDoc(paymentDoc(seller, 'm2')))
+    await assertFails(getDoc(doc(as(seller, false), 'sellerPayments', 'm1')))
+    await assertSucceeds(getDocs(query(collection(as(seller), 'sellerPayments'), where('sellerEmail', '==', seller.email))))
+    await assertFails(getDocs(collection(as(seller), 'sellerPayments')))
+    await assertFails(getDocs(collection(as(staff.manager), 'sellerPayments')))
+    await assertSucceeds(getDocs(collection(as(staff.admin), 'sellerPayments')))
+
+    await assertFails(updateDoc(paymentDoc(staff.admin, 'm1'), { amount: 800 }))
+    await assertFails(deleteDoc(paymentDoc(seller, 'm1')))
+    await assertSucceeds(deleteDoc(paymentDoc(staff.admin, 'm1')))
   })
 
   test('the shared total is for sellers and admins; release markers for nobody', async () => {
@@ -954,6 +1114,130 @@ describe('公關票 (officers, officerInvites)', () => {
   })
 })
 
+describe('公關票登記連結 (guestSignupLinks and their sign-ups)', () => {
+  const guest = { uid: 'guest-uid', email: 'guest@example.com' }
+  const other = { uid: 'other-uid', email: 'other@example.com' }
+  const LINK_ID = 'AbCdEfGhIjKlMnOpQrStUvWx'
+  const linkDoc = (db) => doc(db, 'guestSignupLinks', LINK_ID)
+  const signupDoc = (db, uid = guest.uid) => doc(db, 'guestSignupLinks', LINK_ID, 'signups', uid)
+  // when the guest last wrote it (submitGuestSignup)
+  const UPDATED_AT = Timestamp.fromMillis(1_793_000_000_123)
+  // what GuestAdminPage.vue writes for a review (reviewSignups): the
+  // updatedAt of the sign-up as its page showed it
+  const review = (status, who = staff.superAdmin, seen = UPDATED_AT) =>
+    ({ status, reviewedAt: serverTimestamp(), reviewedByUid: who.uid, reviewedUpdatedAt: seen })
+  const seedSignup = (fields = {}, uid = guest.uid) =>
+    env.withSecurityRulesDisabled((context) => setDoc(signupDoc(context.firestore(), uid), {
+      linkId: LINK_ID, uid, name: '陳小華', email: guest.email, note: '', status: 'pending', createdAt: Timestamp.now(), updatedAt: UPDATED_AT, ...fields
+    }))
+
+  beforeEach(() => env.withSecurityRulesDisabled((context) =>
+    setDoc(linkDoc(context.firestore()), { title: '熱舞社校友', quantity: 1, open: true, createdByUid: staff.superAdmin.uid, createdAt: Timestamp.now() })
+  ))
+
+  test('a link is read by whoever holds it, listed by super admins, and only opened or closed by them', async () => {
+    await assertFails(getDoc(linkDoc(anon())))
+    await assertSucceeds(getDoc(linkDoc(as(guest))))
+    await assertFails(getDocs(collection(as(guest), 'guestSignupLinks')))
+    await assertFails(getDocs(collection(as(staff.admin), 'guestSignupLinks')))
+    await assertSucceeds(getDocs(collection(as(staff.superAdmin), 'guestSignupLinks')))
+
+    await assertSucceeds(updateDoc(linkDoc(as(staff.superAdmin)), { open: false }))
+    await assertFails(updateDoc(linkDoc(as(staff.superAdmin)), { open: 'yes' }))
+    await assertFails(updateDoc(linkDoc(as(staff.superAdmin)), { quantity: 10 }))
+    await assertFails(updateDoc(linkDoc(as(staff.superAdmin)), { title: '改' }))
+    for (const who of [guest, staff.admin]) {
+      await assertFails(updateDoc(linkDoc(as(who)), { open: true }))
+    }
+    // only createGuestSignupLink makes them; nobody deletes them
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'guestSignupLinks', 'NewNewNewNewNewNewNewNewN'), { title: 'x', quantity: 1, open: true }))
+    await assertFails(deleteDoc(linkDoc(as(staff.superAdmin))))
+  })
+
+  test('a guest reads their own sign-up, also before signing up; nobody else but super admins', async () => {
+    // not signed up yet: the page asks, and learns there is none
+    await assertSucceeds(getDoc(signupDoc(as(guest))))
+    await seedSignup()
+    await assertSucceeds(getDoc(signupDoc(as(guest))))
+    await assertFails(getDoc(signupDoc(as(other), guest.uid)))
+    await assertFails(getDoc(signupDoc(as(staff.admin), guest.uid)))
+    await assertFails(getDoc(signupDoc(anon(), guest.uid)))
+    await assertSucceeds(getDoc(signupDoc(as(staff.superAdmin), guest.uid)))
+
+    await assertFails(getDocs(collection(as(guest), 'guestSignupLinks', LINK_ID, 'signups')))
+    await assertFails(getDocs(collection(as(staff.admin), 'guestSignupLinks', LINK_ID, 'signups')))
+    await assertSucceeds(getDocs(collection(as(staff.superAdmin), 'guestSignupLinks', LINK_ID, 'signups')))
+    // whether a closed link still has sign-ups waiting (hasWaitingSignups)
+    await assertSucceeds(getDocs(query(
+      collection(as(staff.superAdmin), 'guestSignupLinks', LINK_ID, 'signups'), where('status', 'in', ['pending', 'approved']), limit(1)
+    )))
+    // super admins list one link's at a time: no rule opens every "signups"
+    // collection in the database
+    for (const who of [guest, staff.admin, staff.superAdmin]) {
+      await assertFails(getDocs(collectionGroup(as(who), 'signups')))
+    }
+  })
+
+  test('only submitGuestSignup makes or changes a sign-up', async () => {
+    const fields = { linkId: LINK_ID, uid: guest.uid, name: '陳小華', email: guest.email, note: '', status: 'pending', createdAt: serverTimestamp() }
+    await assertFails(setDoc(signupDoc(as(guest)), fields))
+    await assertFails(setDoc(signupDoc(as(guest)), { ...fields, status: 'approved' }))
+    await assertFails(setDoc(signupDoc(as(staff.superAdmin)), fields))
+    await seedSignup()
+    await assertFails(updateDoc(signupDoc(as(guest)), { name: '陳大華' }))
+    await assertFails(updateDoc(signupDoc(as(guest)), review('approved', guest)))
+    await assertFails(deleteDoc(signupDoc(as(guest))))
+  })
+
+  test('super admins approve, reject or reopen a sign-up, but never send it or change it once sent', async () => {
+    await seedSignup()
+    const mine = signupDoc(as(staff.superAdmin))
+    await assertSucceeds(updateDoc(mine, review('approved')))
+    await assertSucceeds(updateDoc(mine, review('pending')))
+    await assertSucceeds(updateDoc(mine, review('rejected')))
+    await assertSucceeds(updateDoc(mine, review('approved')))
+
+    // sending makes an order: sendGuestSignupTicket only
+    await assertFails(updateDoc(mine, review('sent')))
+    await assertFails(updateDoc(mine, { ...review('approved'), orderId: 'PR20261026K7Q2MX' }))
+    await assertFails(updateDoc(mine, { ...review('approved'), name: '改名' }))
+    await assertFails(updateDoc(mine, { ...review('approved'), reviewedAt: Timestamp.fromMillis(0) }))
+    await assertFails(updateDoc(mine, review('approved', staff.admin)))
+    await assertFails(updateDoc(signupDoc(as(staff.admin)), review('rejected', staff.admin)))
+    await assertFails(deleteDoc(mine))
+
+    await seedSignup({ status: 'sent', orderId: 'PR20261026K7Q2MX' })
+    await assertFails(updateDoc(mine, review('rejected')))
+    await assertFails(updateDoc(mine, review('pending')))
+  })
+
+  test('a review is of the sign-up as the super admin saw it', async () => {
+    await seedSignup()
+    const mine = signupDoc(as(staff.superAdmin))
+    // the guest changed it after the page loaded
+    await assertFails(updateDoc(mine, review('approved', staff.superAdmin, Timestamp.fromMillis(UPDATED_AT.toMillis() - 60_000))))
+    // nor without saying which
+    await assertFails(updateDoc(mine, { status: 'approved', reviewedAt: serverTimestamp(), reviewedByUid: staff.superAdmin.uid }))
+    await assertSucceeds(updateDoc(mine, review('approved')))
+  })
+
+  test('super admins delete only rejected sign-ups', async () => {
+    const mine = signupDoc(as(staff.superAdmin))
+    for (const status of ['pending', 'approved']) {
+      await seedSignup({ status })
+      await assertFails(deleteDoc(mine))
+    }
+    await seedSignup({ status: 'sent', orderId: 'PR20261026K7Q2MX' })
+    await assertFails(deleteDoc(mine))
+
+    await seedSignup({ status: 'rejected' })
+    for (const who of [guest, staff.admin]) {
+      await assertFails(deleteDoc(signupDoc(as(who))))
+    }
+    await assertSucceeds(deleteDoc(mine))
+  })
+})
+
 describe('路宣登記 (settings/streetSale, street sale orders)', () => {
   const seed = (fn) => env.withSecurityRulesDisabled((context) => fn(context.firestore()))
   // what StreetSaleAdminPage.vue saves (saveStreetProgram)
@@ -1099,5 +1383,563 @@ describe('報帳 (reimbursements)', () => {
     await assertFails(deleteDoc(doc(as(staff.manager), 'reimbursements', 'mine')))
     await assertSucceeds(deleteDoc(doc(as(staff.admin), 'reimbursements', 'mine')))
     await assertSucceeds(deleteDoc(doc(as(staff.superAdmin), 'reimbursements', 'approved')))
+  })
+})
+
+describe('scanLinks (手機掃描、電腦處理)', () => {
+  const LINK_ID = 'AbCdEfGhIjKlMnOpQrSt'
+  // the computer at the desk, and a phone signed in as someone else
+  const desk = staff.manager
+  const phoneUser = staff.admin
+  const linkDoc = (who, id = LINK_ID) => doc(as(who), 'scanLinks', id)
+  const freshId = (n) => `NewLink${String(n).padStart(13, '0')}`
+
+  const newLink = (who, fields = {}) => ({
+    ownerUid: who.uid,
+    ownerName: '門口電腦',
+    createdAt: serverTimestamp(),
+    ...fields
+  })
+  const phone = (who, fields = {}) => ({ uid: who.uid, name: '王小明', at: serverTimestamp(), ...fields })
+  const scan = (who, fields = {}) => ({
+    id: 'scan-1',
+    orderId: ORDER_ID,
+    ticketCode: 'secret-code',
+    at: serverTimestamp(),
+    byUid: who.uid,
+    ...fields
+  })
+  const seed = (createdAt = Timestamp.now()) =>
+    env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'scanLinks', LINK_ID), { ownerUid: desk.uid, ownerName: '門口電腦', createdAt })
+    )
+  const hoursAgo = (hours) => Timestamp.fromDate(new Date(Date.now() - hours * 60 * 60 * 1000))
+
+  test('staff make a link for themselves, the way createScanLink does', async () => {
+    await assertSucceeds(setDoc(linkDoc(desk, freshId(1)), newLink(desk)))
+    await assertFails(setDoc(doc(as(buyer), 'scanLinks', freshId(2)), newLink(buyer)))
+    await assertFails(setDoc(doc(anon(), 'scanLinks', freshId(3)), newLink({ uid: 'anon' })))
+  })
+
+  test('a link made for someone else, with a chosen time, or malformed is rejected', async () => {
+    let n = 10
+    for (const fields of [
+      { ownerUid: phoneUser.uid },
+      { createdAt: Timestamp.now() },
+      { ownerName: 'x'.repeat(201) },
+      { ownerName: 3 },
+      { phone: phone(desk) },
+      { scan: scan(desk) },
+      { note: 'x' }
+    ]) {
+      await assertFails(setDoc(linkDoc(desk, freshId(n++)), newLink(desk, fields)))
+    }
+    for (const key of ['ownerUid', 'ownerName', 'createdAt']) {
+      const data = newLink(desk)
+      delete data[key]
+      await assertFails(setDoc(linkDoc(desk, freshId(n++)), data))
+    }
+  })
+
+  test('staff read a link by its id; nobody lists them', async () => {
+    await seed()
+    await assertSucceeds(getDoc(linkDoc(phoneUser)))
+    await assertSucceeds(getDoc(linkDoc(phoneUser, freshId(1)))) // not there: the phone is told so
+    await assertFails(getDoc(doc(as(buyer), 'scanLinks', LINK_ID)))
+    await assertFails(getDoc(doc(anon(), 'scanLinks', LINK_ID)))
+    for (const who of [staff.manager, staff.superAdmin]) {
+      await assertFails(getDocs(collection(as(who), 'scanLinks')))
+    }
+  })
+
+  test('a phone pairs and sends scans, the way joinScanLink and sendScan do', async () => {
+    await seed()
+    await assertSucceeds(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser) }))
+    await assertSucceeds(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), scan: scan(phoneUser) }))
+    // typed in by hand: no ticket code
+    await assertSucceeds(updateDoc(linkDoc(phoneUser), {
+      phone: phone(phoneUser),
+      scan: scan(phoneUser, { id: 'scan-2', orderId: 'CKS20261027ABCDEF', ticketCode: '' })
+    }))
+    // found by scanning the buyer's student card
+    await assertSucceeds(updateDoc(linkDoc(phoneUser), {
+      phone: phone(phoneUser),
+      scan: scan(phoneUser, { id: 'scan-3', ticketCode: '', studentId: '1130524' })
+    }))
+    await assertFails(updateDoc(doc(as(buyer), 'scanLinks', LINK_ID), { phone: phone(buyer), scan: scan(buyer) }))
+    await assertFails(updateDoc(doc(anon(), 'scanLinks', LINK_ID), { phone: phone({ uid: 'anon' }) }))
+  })
+
+  test('the computer tells its phones what the order it shows still needs, the way setScanLinkNeed does', async () => {
+    await seed()
+    const need = (fields = {}) => ({ orderId: ORDER_ID, name: '王小明', qr: false, card: true, at: serverTimestamp(), ...fields })
+    await assertSucceeds(updateDoc(linkDoc(desk), { need: need() }))
+    await assertSucceeds(updateDoc(linkDoc(desk), { need: need({ done: 'qr' }) }))
+    await assertSucceeds(updateDoc(linkDoc(desk), { need: need({ qr: true, card: false, done: 'card' }) }))
+    await assertSucceeds(updateDoc(linkDoc(desk), { need: null }))
+    // only the computer that made the link, only `need`, and well formed
+    await assertFails(updateDoc(linkDoc(phoneUser), { need: need() }))
+    await assertFails(updateDoc(linkDoc(desk), { need: need(), phone: phone(desk) }))
+    await assertFails(updateDoc(linkDoc(desk), { need: need(), ownerName: 'x' }))
+    for (const fields of [
+      { orderId: 'not-an-order' },
+      { name: 'x'.repeat(201) },
+      { card: 'yes' },
+      { qr: 1 },
+      { at: Timestamp.now() },
+      { extra: 1 },
+      { done: 'both' },
+      { done: true }
+    ]) {
+      await assertFails(updateDoc(linkDoc(desk), { need: need(fields) }), JSON.stringify(fields))
+    }
+    const missing = need()
+    delete missing.qr
+    await assertFails(updateDoc(linkDoc(desk), { need: missing }))
+    // a phone still cannot write it alongside a scan
+    await assertFails(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), scan: scan(phoneUser), need: need() }))
+    // an expired link takes nothing
+    await env.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), 'scanLinks', LINK_ID), { createdAt: hoursAgo(13) }))
+    await assertFails(updateDoc(linkDoc(desk), { need: null }))
+  })
+
+  test('a scan must say which phone sent it, as itself, at the server time', async () => {
+    await seed()
+    for (const data of [
+      { scan: scan(phoneUser) }, // no phone
+      { phone: phone(desk) },
+      { phone: phone(phoneUser, { at: Timestamp.now() }) },
+      { phone: phone(phoneUser, { name: 'x'.repeat(201) }) },
+      { phone: phone(phoneUser, { extra: 1 }) },
+      { phone: { uid: phoneUser.uid, at: serverTimestamp() } },
+      { phone: 'me' }
+    ]) {
+      await assertFails(updateDoc(linkDoc(phoneUser), data))
+    }
+  })
+
+  test('a malformed scan is rejected', async () => {
+    await seed()
+    const incomplete = (key) => {
+      const data = scan(phoneUser)
+      delete data[key]
+      return data
+    }
+    for (const value of [
+      scan(phoneUser, { byUid: desk.uid }),
+      scan(phoneUser, { at: Timestamp.now() }),
+      scan(phoneUser, { orderId: 'cks202611050001' }),
+      scan(phoneUser, { orderId: '../users/x' }),
+      scan(phoneUser, { orderId: `${ORDER_ID}0` }),
+      scan(phoneUser, { orderId: '' }),
+      scan(phoneUser, { ticketCode: 'x'.repeat(201) }),
+      scan(phoneUser, { id: '' }),
+      scan(phoneUser, { id: 'x'.repeat(65) }),
+      scan(phoneUser, { extra: 1 }),
+      scan(phoneUser, { studentId: '12345' }),
+      scan(phoneUser, { studentId: '123456789' }),
+      scan(phoneUser, { studentId: 'ck1130524' }),
+      scan(phoneUser, { studentId: 1130524 }),
+      ...['id', 'orderId', 'ticketCode', 'at', 'byUid'].map(incomplete)
+    ]) {
+      await assertFails(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), scan: value }))
+    }
+  })
+
+  test('nobody changes who owns a link, when it was made, or adds fields', async () => {
+    await seed()
+    for (const fields of [
+      { ownerUid: phoneUser.uid },
+      { ownerName: '別人的電腦' },
+      { createdAt: serverTimestamp() },
+      { note: 'x' }
+    ]) {
+      await assertFails(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), ...fields }))
+      await assertFails(updateDoc(linkDoc(desk), { phone: phone(desk), ...fields }))
+    }
+  })
+
+  test('a link takes scans for 12 hours', async () => {
+    await seed(hoursAgo(11.5))
+    await assertSucceeds(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), scan: scan(phoneUser) }))
+
+    await seed(hoursAgo(12.5))
+    await assertFails(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser) }))
+    await assertFails(updateDoc(linkDoc(phoneUser), { phone: phone(phoneUser), scan: scan(phoneUser) }))
+    // the computer still sees it, to say it has expired
+    await assertSucceeds(getDoc(linkDoc(desk)))
+  })
+
+  test('the computer ends its own link; super admins delete any', async () => {
+    await seed()
+    await assertFails(deleteDoc(linkDoc(phoneUser)))
+    await assertFails(deleteDoc(doc(as(buyer), 'scanLinks', LINK_ID)))
+    await assertSucceeds(deleteDoc(linkDoc(desk)))
+
+    await seed()
+    await assertSucceeds(deleteDoc(linkDoc(staff.superAdmin)))
+  })
+})
+
+describe('黃牛紀錄 (scalperReports)', () => {
+  const REPORT_ID = 'report-1'
+  const report = (who, fields = {}) => ({
+    orderId: ORDER_ID,
+    serials: ['0124', '0125'],
+    customerName: '王小明',
+    customerEmail: 'buyer@example.com',
+    source: 'https://www.dcard.tw/f/ck/p/1',
+    note: '以 NT$ 1500 轉售',
+    status: 'suspected',
+    createdAt: serverTimestamp(),
+    createdByUid: who.uid,
+    createdByName: '總召',
+    updatedAt: serverTimestamp(),
+    updatedByUid: who.uid,
+    updatedByName: '總召',
+    ...fields
+  })
+  const reportDoc = (who) => doc(as(who), 'scalperReports', REPORT_ID)
+  const seed = (fields = {}) =>
+    env.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), 'scalperReports', REPORT_ID), {
+        ...report(staff.superAdmin, fields),
+        createdAt: Timestamp.fromMillis(Date.now() - 60000),
+        updatedAt: Timestamp.fromMillis(Date.now() - 60000)
+      })
+    )
+
+  test('only super admins and developers read, write and delete them', async () => {
+    await seed()
+    for (const who of [buyer, staff.manager, staff.admin]) {
+      await assertFails(getDoc(reportDoc(who)))
+      await assertFails(getDocs(collection(as(who), 'scalperReports')))
+      await assertFails(setDoc(doc(as(who), 'scalperReports', 'new'), report(who)))
+      await assertFails(deleteDoc(reportDoc(who)))
+    }
+    await assertFails(getDoc(doc(anon(), 'scalperReports', REPORT_ID)))
+
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(collection(as(who), 'scalperReports')))
+      await assertSucceeds(setDoc(doc(as(who), 'scalperReports', `by-${who.uid}`), report(who)))
+    }
+    await assertSucceeds(deleteDoc(reportDoc(staff.developer)))
+  })
+
+  test('a note names an order or a ticket number, signed by whoever wrote it', async () => {
+    const db = as(staff.superAdmin)
+    let n = 0
+    const create = (fields) => setDoc(doc(db, 'scalperReports', `new-${(n += 1)}`), report(staff.superAdmin, fields))
+    await assertSucceeds(create({ orderId: '' }))
+    await assertSucceeds(create({ serials: [] }))
+    await assertFails(create({ orderId: '', serials: [] }))
+    await assertFails(create({ status: 'banned' }))
+    await assertFails(create({ note: 'x'.repeat(1001) }))
+    await assertFails(create({ serials: Array.from({ length: 21 }, (_, i) => String(i)) }))
+    await assertFails(create({ createdByUid: staff.developer.uid }))
+    await assertFails(create({ updatedByUid: staff.developer.uid }))
+    await assertFails(create({ createdAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ paid: true }))
+  })
+
+  test('an edit keeps who wrote it first', async () => {
+    await seed()
+    const db = as(staff.developer)
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        status: 'confirmed',
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.developer.uid,
+        updatedByName: '開發者',
+        ...fields
+      })
+    await assertFails(edit({ createdByUid: staff.developer.uid }))
+    await assertFails(edit({ createdAt: serverTimestamp() }))
+    await assertFails(edit({ updatedByUid: staff.superAdmin.uid }))
+    await assertSucceeds(edit({}))
+  })
+
+  test('the 黃牛票通知 sent is the functions\' to write: an edit keeps it as it was', async () => {
+    const sent = { noticeJobId: 'scalperNotice_report-1_request-id-0000001', noticeStatus: 'accepted', noticeTo: 'buyer@example.com', noticeByName: '總召' }
+    await seed(sent)
+    const db = as(staff.superAdmin)
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        note: '已寄出通知',
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召',
+        ...fields
+      })
+    // a record that was sent one is still edited as before
+    await assertSucceeds(edit({}))
+    await assertFails(edit({ noticeStatus: 'failed' }))
+    await assertFails(edit({ noticeJobId: 'scalperNotice_report-1_other-request-01' }))
+    await assertFails(edit({ noticeTo: 'someone@example.com' }))
+    await assertFails(edit({ noticeError: 'x' }))
+    // nor written into a new one
+    await assertFails(setDoc(doc(db, 'scalperReports', 'new'), report(staff.superAdmin, { noticeStatus: 'accepted' })))
+  })
+
+  test('screenshots are added only by the function; the page may only take some off', async () => {
+    const shot = (fileId) => ({ fileId, name: `${fileId}.jpg`, contentType: 'image/jpeg', size: 1000, url: `https://drive.google.com/file/d/${fileId}/view`, requestId: 'scalper-report-photos-0001' })
+    const db = as(staff.superAdmin)
+    await assertFails(setDoc(doc(db, 'scalperReports', 'with-photos'), report(staff.superAdmin, { photos: [shot('a')] })))
+    await assertFails(setDoc(doc(db, 'scalperReports', 'empty-photos'), report(staff.superAdmin, { photos: [] })))
+
+    await seed({ photos: [shot('a'), shot('b')] })
+    const edit = (fields) =>
+      updateDoc(doc(db, 'scalperReports', REPORT_ID), {
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召',
+        ...fields
+      })
+    await assertFails(edit({ photos: arrayUnion(shot('c')) }))
+    await assertFails(edit({ photos: [shot('a'), { ...shot('b'), url: 'https://evil.example/b' }] }))
+    await assertFails(edit({ photos: 'none' }))
+    await assertSucceeds(edit({ note: '改了備註' }))
+    await assertSucceeds(edit({ photos: arrayRemove(shot('b')) }))
+    await assertSucceeds(edit({ photos: [] }))
+    await assertFails(edit({ photos: [shot('a')] }))
+  })
+
+  test('a record without screenshots cannot be given one', async () => {
+    await seed()
+    await assertFails(
+      updateDoc(doc(as(staff.superAdmin), 'scalperReports', REPORT_ID), {
+        photos: [{ fileId: 'x' }],
+        updatedAt: serverTimestamp(),
+        updatedByUid: staff.superAdmin.uid,
+        updatedByName: '總召'
+      })
+    )
+  })
+})
+
+describe('檢舉黃牛 (scalperTips)', () => {
+  const reporter = buyer
+  const other = { uid: 'other-uid', email: 'other@example.com' }
+  const seed = (fn) => env.withSecurityRulesDisabled((context) => fn(context.firestore()))
+  // what submitScalperTip saves (functions/lib/scalperTips.js)
+  const tip = (who, fields = {}) => ({
+    platform: 'Instagram',
+    seller: '@ticket.sell',
+    price: 1500,
+    orderId: ORDER_ID,
+    serials: ['0124'],
+    description: '限動賣一階票',
+    links: ['https://www.instagram.com/p/1/'],
+    photos: [{ fileId: 'drive-file-1', name: 'IMG_0001.jpg', contentType: 'image/jpeg', size: 1024, url: 'https://drive.google.com/file/d/drive-file-1/view' }],
+    year: 2026,
+    status: 'new',
+    reply: '',
+    reporterUid: who.uid,
+    reporterEmail: who.email,
+    reporterName: '王小明',
+    createdAt: Timestamp.now(),
+    ...fields
+  })
+  // what ScalperTipAdminPage.vue writes (handleScalperTip)
+  const handling = (who, fields = {}) => ({
+    status: 'reviewing',
+    reply: '已收到，查核中',
+    handledAt: serverTimestamp(),
+    handledByUid: who.uid,
+    handledByName: '總召',
+    ...fields
+  })
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'scalperTips', 'mine'), tip(reporter))
+      await setDoc(doc(db, 'scalperTips', 'handled'), tip(reporter, { status: 'new', handledAt: Timestamp.now(), handledByUid: staff.superAdmin.uid }))
+      await setDoc(doc(db, 'scalperTips', 'theirs'), tip(other))
+    })
+  })
+
+  test('nobody creates a tip directly, so none skips the checks or the upload', async () => {
+    for (const who of [reporter, staff.admin, staff.superAdmin, staff.developer]) {
+      await assertFails(setDoc(doc(as(who), 'scalperTips', 'new'), tip(who)))
+    }
+    await assertFails(setDoc(doc(anon(), 'scalperTips', 'new'), tip(reporter)))
+  })
+
+  test('the Drive folder record is for the functions alone', async () => {
+    await seed((db) => setDoc(doc(db, 'scalperTipFolders', '2026'), { folderId: 'drive-folder' }))
+    await assertFails(getDoc(doc(as(staff.developer), 'scalperTipFolders', '2026')))
+    await assertFails(setDoc(doc(as(staff.developer), 'scalperTipFolders', '2026'), { folderId: 'elsewhere' }))
+  })
+
+  test('reporters read their own tips, with a reporterUid filter; super admins and developers read all', async () => {
+    const db = as(reporter)
+    await assertSucceeds(getDoc(doc(db, 'scalperTips', 'mine')))
+    await assertFails(getDoc(doc(db, 'scalperTips', 'theirs')))
+    await assertSucceeds(getDocs(query(collection(db, 'scalperTips'), where('reporterUid', '==', reporter.uid))))
+    await assertFails(getDocs(collection(db, 'scalperTips')))
+    await assertFails(getDocs(query(collection(db, 'scalperTips'), where('year', '==', 2026))))
+    await assertFails(getDoc(doc(anon(), 'scalperTips', 'mine')))
+
+    // staff below super admin are like anyone else
+    for (const who of [staff.manager, staff.admin]) {
+      await assertFails(getDoc(doc(as(who), 'scalperTips', 'mine')))
+      await assertFails(getDocs(collection(as(who), 'scalperTips')))
+    }
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(collection(as(who), 'scalperTips')))
+    }
+  })
+
+  test('only super admins and developers handle a tip: its status and reply, signed', async () => {
+    for (const who of [staff.superAdmin, staff.developer]) {
+      for (const status of ['reviewing', 'confirmed', 'dismissed', 'new']) {
+        await assertSucceeds(updateDoc(doc(as(who), 'scalperTips', 'mine'), handling(who, { status })))
+      }
+    }
+    // the reply may be left out or empty
+    await assertSucceeds(updateDoc(doc(as(staff.superAdmin), 'scalperTips', 'theirs'), handling(staff.superAdmin, { reply: '' })))
+
+    for (const who of [reporter, staff.admin]) {
+      await assertFails(updateDoc(doc(as(who), 'scalperTips', 'mine'), handling(who)))
+    }
+    await assertFails(updateDoc(doc(as(reporter), 'scalperTips', 'mine'), { description: '改過' }))
+
+    const db = as(staff.superAdmin)
+    for (const fields of [
+      { status: 'banned' },
+      { reply: 'x'.repeat(301) },
+      { reply: 3 },
+      { handledByUid: staff.developer.uid },
+      { handledAt: Timestamp.fromDate(new Date('2020-01-01')) },
+      { handledByName: 'x'.repeat(81) },
+      // what was reported stays as sent
+      { description: '改過' },
+      { reporterEmail: 'someone@example.com' },
+      { photos: [] },
+      { links: [] }
+    ]) {
+      await assertFails(updateDoc(doc(db, 'scalperTips', 'mine'), handling(staff.superAdmin, fields)), JSON.stringify(fields))
+    }
+    await assertFails(updateDoc(doc(db, 'scalperTips', 'mine'), { status: 'confirmed' }))
+  })
+
+  test('the reporter withdraws a tip nobody has handled; super admins and developers delete any', async () => {
+    await assertFails(deleteDoc(doc(as(reporter), 'scalperTips', 'handled')))
+    await assertFails(deleteDoc(doc(as(reporter), 'scalperTips', 'theirs')))
+    await assertFails(deleteDoc(doc(as(staff.admin), 'scalperTips', 'mine')))
+    await assertFails(deleteDoc(doc(anon(), 'scalperTips', 'mine')))
+    await assertSucceeds(deleteDoc(doc(as(reporter), 'scalperTips', 'mine')))
+    await assertSucceeds(deleteDoc(doc(as(staff.superAdmin), 'scalperTips', 'handled')))
+    await assertSucceeds(deleteDoc(doc(as(staff.developer), 'scalperTips', 'theirs')))
+  })
+})
+
+describe('截圖浮水印 (watermarkTokens, watermarkEvents)', () => {
+  const CODE = 'A1B2C3D4E5'
+  const token = (who, fields = {}) => ({
+    uid: who.uid,
+    email: who.email,
+    userAgent: 'Mozilla/5.0',
+    issuedAt: serverTimestamp(),
+    ...fields
+  })
+  const event = (who, fields = {}) => ({
+    uid: who.uid,
+    email: who.email,
+    userAgent: 'Mozilla/5.0',
+    code: CODE,
+    kind: 'removed',
+    path: '/orders',
+    occurredAt: Timestamp.fromMillis(Date.now() - 60000),
+    recordedAt: serverTimestamp(),
+    ...fields
+  })
+
+  test('a signed-in account registers a code for itself, once', async () => {
+    const db = as(buyer)
+    await assertFails(setDoc(doc(anon(), 'watermarkTokens', CODE), token(buyer)))
+    await assertSucceeds(setDoc(doc(db, 'watermarkTokens', CODE), token(buyer)))
+    // taken: neither the same account nor another can write over it
+    await assertFails(setDoc(doc(db, 'watermarkTokens', CODE), token(buyer)))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'watermarkTokens', CODE), token(staff.superAdmin)))
+    await assertFails(deleteDoc(doc(db, 'watermarkTokens', CODE)))
+  })
+
+  test('a code names only the account signed in, with the server time', async () => {
+    const db = as(buyer)
+    let n = 0
+    const create = (fields, code) => setDoc(doc(db, 'watermarkTokens', code || `00000000${String((n += 1)).padStart(2, '0')}`), token(buyer, fields))
+    await assertFails(create({ uid: staff.admin.uid }))
+    await assertFails(create({ email: staff.admin.email }))
+    await assertFails(create({ issuedAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ userAgent: 'x'.repeat(301) }))
+    await assertFails(create({ role: 'admin' }))
+    await assertFails(create({}, 'a1b2c3d4e5'))
+    await assertFails(create({}, 'A1B2C3D4E'))
+    await assertSucceeds(create({}))
+  })
+
+  test('only super admins and developers look codes up and read events', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'watermarkTokens', CODE), { ...token(buyer), issuedAt: Timestamp.now() })
+      await setDoc(doc(db, 'watermarkEvents', 'e1'), { ...event(buyer), recordedAt: Timestamp.now() })
+    })
+    for (const who of [buyer, staff.manager, staff.admin]) {
+      await assertFails(getDoc(doc(as(who), 'watermarkTokens', CODE)))
+      await assertFails(getDoc(doc(as(who), 'watermarkEvents', 'e1')))
+      await assertFails(getDocs(collection(as(who), 'watermarkEvents')))
+    }
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDoc(doc(as(who), 'watermarkTokens', CODE)))
+      await assertSucceeds(getDocs(collection(as(who), 'watermarkEvents')))
+      // codes are looked up one by one, never listed
+      await assertFails(getDocs(collection(as(who), 'watermarkTokens')))
+    }
+  })
+
+  test('a page records its own watermark being taken off or hidden', async () => {
+    const db = as(buyer)
+    let n = 0
+    const create = (fields) => setDoc(doc(db, 'watermarkEvents', `e-${(n += 1)}`), event(buyer, fields))
+    await assertFails(setDoc(doc(anon(), 'watermarkEvents', 'x'), event(buyer)))
+    await assertSucceeds(create({}))
+    await assertSucceeds(create({ kind: 'hidden', code: '' }))
+    await assertSucceeds(create({ kind: 'restyled' }))
+    await assertFails(create({ uid: staff.admin.uid }))
+    await assertFails(create({ kind: 'deleted' }))
+    await assertFails(create({ code: 'nope' }))
+    await assertFails(create({ path: 'x'.repeat(301) }))
+    await assertFails(create({ occurredAt: Timestamp.fromMillis(Date.now() + 2 * 3600000) }))
+    await assertFails(create({ recordedAt: Timestamp.fromMillis(0) }))
+    await assertFails(create({ note: 'hi' }))
+    await assertFails(updateDoc(doc(db, 'watermarkEvents', 'e-1'), { kind: 'hidden' }))
+    await assertFails(deleteDoc(doc(db, 'watermarkEvents', 'e-1')))
+  })
+})
+
+describe('MCP 唯讀連線 (mcpAccess)', () => {
+  const revoke = (who, uid = who.uid, extra = {}) =>
+    setDoc(doc(as(who), 'mcpAccess', uid), { revokedBefore: serverTimestamp(), revokedByUid: who.uid, ...extra })
+
+  test('super admins and developers revoke grants, their own or anyone\'s, at the time of the write', async () => {
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertSucceeds(revoke(staff.developer, staff.superAdmin.uid))
+    await assertSucceeds(getDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid)))
+  })
+
+  test('nobody else reads or writes them, and no time but now is set, nor anything deleted', async () => {
+    await assertFails(revoke(staff.admin))
+    await assertFails(revoke(buyer))
+    await assertFails(getDoc(doc(as(staff.admin), 'mcpAccess', staff.superAdmin.uid)))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid), {
+      revokedBefore: Timestamp.fromMillis(0), revokedByUid: staff.superAdmin.uid
+    }))
+    await assertFails(revoke(staff.superAdmin, staff.superAdmin.uid, { revokedByUid: staff.developer.uid }))
+    await assertFails(revoke(staff.superAdmin, staff.superAdmin.uid, { note: 'x' }))
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertFails(deleteDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid)))
+    await assertFails(getDocs(collection(as(staff.superAdmin), 'mcpAccess')))
   })
 })

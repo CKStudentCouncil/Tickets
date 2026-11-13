@@ -25,11 +25,11 @@
         <div class="hero-actions">
           <a href="#collection" class="secondary-link" @click.prevent="scrollToCollection">
             開始購票
-            <q-icon name="south_east" />
+            <ArrowDownRight class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" />
           </a>
           <router-link to="/performer" class="secondary-link">
             演出陣容
-            <q-icon name="south_east" />
+            <ArrowDownRight class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" />
           </router-link>
         </div>
       </div>
@@ -89,6 +89,12 @@
               <div class="product-meta">
                 <div class="ticket-name">
                   <h3>{{ ticketType.name }}</h3>
+                  <p v-if="isAdminOnlyType(ticketType)" class="ticket-limit">
+                    測試票・僅管理員可見、可購買
+                  </p>
+                  <p v-if="isFriendSchoolsOnlyType(ticketType)" class="ticket-limit">
+                    限建中及友校在學學生購買
+                  </p>
                   <p v-if="!ticketType.unlimited && ticketType.purchaseLimitPerPerson" class="ticket-limit">
                     每人限購 {{ ticketType.purchaseLimitPerPerson }} 張
                   </p>
@@ -97,7 +103,7 @@
                   <span>NT$</span>
                   <strong>{{ ticketType.price.toLocaleString() }}</strong>
                 </div>
-                <span class="ticket-arrow" aria-hidden="true"><q-icon name="north_east" /></span>
+                <span class="ticket-arrow" aria-hidden="true"><ArrowUpRight class="icon" size="1em" :stroke-width="1.75" /></span>
               </div>
             </router-link>
           </div>
@@ -113,15 +119,28 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { getTicketStatus, isTicketTypeListed, loadStorefront } from 'src/services/ticketTypeService'
+import { ArrowDownRight, ArrowUpRight } from 'lucide-vue-next'
+import { ref, computed } from 'vue'
+import {
+  getTicketStatus,
+  isAdminOnlyType,
+  isFriendSchoolsOnlyType,
+  isTicketTypeListed
+} from 'src/services/ticketTypeService'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
 import { useNow } from 'src/composables/useNow'
+import { useStorefront } from 'src/composables/useStorefront'
+import { useAuthStore } from 'src/stores/auth'
 
-const ticketTypes = ref([])
-const soldOut = ref({})
-const loadingTicketTypes = ref(true)
-const ticketTypesError = ref(false)
+const auth = useAuthStore()
+// the public storefront, or the whole configuration for staff
+const {
+  ticketTypes,
+  soldOut,
+  loading: loadingTicketTypes,
+  error: ticketTypesError,
+  reload: loadTicketTypes
+} = useStorefront()
 const collectionSection = ref(null)
 
 // status labels follow the clock without a reload (PARTY-24)
@@ -132,31 +151,14 @@ function statusOf(ticketType) {
 }
 
 const availableTicketTypes = computed(() =>
-  ticketTypes.value.filter((ticketType) => isTicketTypeListed(ticketType, now.value))
+  // 測試票 only for staff (友校幹部 and above)
+  ticketTypes.value.filter((ticketType) => isTicketTypeListed(ticketType, now.value, { isStaff: auth.isManager }))
 )
 
 function scrollToCollection() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   collectionSection.value?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' })
 }
-
-async function loadTicketTypes() {
-  loadingTicketTypes.value = true
-  ticketTypesError.value = false
-
-  try {
-    ;[ticketTypes.value, soldOut.value] = await loadStorefront()
-  } catch (error) {
-    console.error('Load ticket types error:', error)
-    ticketTypesError.value = true
-    ticketTypes.value = []
-    soldOut.value = {}
-  } finally {
-    loadingTicketTypes.value = false
-  }
-}
-
-onMounted(loadTicketTypes)
 </script>
 
 <style scoped lang="scss">

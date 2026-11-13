@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   GUEST_ORDER_PREFIX,
+  LINK_ID_PATTERN,
   guestOrderOf,
   newInviteId,
   remainingOf,
@@ -10,6 +11,10 @@ import {
   sanitizeGuestInput,
   sanitizeInviteId,
   sanitizeInviteInput,
+  sanitizeLinkId,
+  sanitizeSignupInput,
+  sanitizeSignupLinkInput,
+  sanitizeSignupSend,
   ticketCountOf
 } from '../../lib/guests.js'
 import { includesGuests } from '../../lib/notifications.js'
@@ -68,7 +73,7 @@ test('an invite link takes a request id, a quantity and an optional note', () =>
 
 test('invite ids are random, link-safe and checked before any read', () => {
   const id = newInviteId()
-  assert.match(id, /^[A-Za-z0-9_-]{24}$/)
+  assert.match(id, LINK_ID_PATTERN)
   assert.notEqual(newInviteId(), id)
   assert.equal(sanitizeInviteId({ inviteId: id }), id)
   for (const inviteId of [undefined, '', 'short', '../orders/PR20261026K7Q2MX', `${id}x`]) {
@@ -76,6 +81,54 @@ test('invite ids are random, link-safe and checked before any read', () => {
   }
   assert.deepEqual(sanitizeClaimInput({ inviteId: id, name: ' 陳小華 ' }), { inviteId: id, name: '陳小華' })
   assert.equal(code(() => sanitizeClaimInput({ inviteId: id, name: ' ' })), 'invalid-argument')
+})
+
+test('a sign-up link takes a request id, a name and each person\'s tickets', () => {
+  assert.deepEqual(sanitizeSignupLinkInput({ requestId: REQUEST_ID, title: ' 熱舞社校友 ', quantity: 2 }), {
+    requestId: REQUEST_ID,
+    title: '熱舞社校友',
+    quantity: 2
+  })
+  assert.equal(sanitizeSignupLinkInput({ requestId: REQUEST_ID, title: 'x'.repeat(80) }).title.length, 50)
+  assert.equal(sanitizeSignupLinkInput({ requestId: REQUEST_ID, title: '校友' }).quantity, 1)
+  for (const data of [
+    { requestId: REQUEST_ID, title: '  ' },
+    { requestId: REQUEST_ID },
+    { requestId: REQUEST_ID, title: '校友', quantity: 11 },
+    { title: '校友' }
+  ]) {
+    assert.equal(code(() => sanitizeSignupLinkInput(data)), 'invalid-argument', JSON.stringify(data))
+  }
+})
+
+test('a sign-up keeps the trimmed name and note; its link and uid are checked before any read', () => {
+  const linkId = newInviteId()
+  assert.equal(sanitizeLinkId({ linkId }), linkId)
+  for (const bad of [undefined, '', 'short', '../orders/PR20261026K7Q2MX', `${linkId}x`]) {
+    assert.equal(code(() => sanitizeLinkId({ linkId: bad })), 'not-found', String(bad))
+  }
+
+  assert.deepEqual(sanitizeSignupInput({ linkId, name: ' 陳小華 ', note: ' 熱舞社 80 屆 ' }), { linkId, name: '陳小華', note: '熱舞社 80 屆' })
+  assert.equal(sanitizeSignupInput({ linkId, name: '陳' }).note, '')
+  assert.equal(sanitizeSignupInput({ linkId, name: '陳', note: 'x'.repeat(150) }).note.length, 100)
+  assert.equal(code(() => sanitizeSignupInput({ linkId, name: ' ' })), 'invalid-argument')
+
+})
+
+test('a send names the sign-up and the version of it the super admin confirmed', () => {
+  const linkId = newInviteId()
+  const updatedAt = 1_793_000_000_123
+  assert.deepEqual(sanitizeSignupSend({ linkId, uid: 'guest-uid', updatedAt }), { linkId, uid: 'guest-uid', updatedAt, allowDuplicate: false })
+  // only exactly true sends to an email that already has a 公關票
+  assert.equal(sanitizeSignupSend({ linkId, uid: 'guest-uid', updatedAt, allowDuplicate: true }).allowDuplicate, true)
+  assert.equal(sanitizeSignupSend({ linkId, uid: 'guest-uid', updatedAt, allowDuplicate: 'yes' }).allowDuplicate, false)
+
+  for (const uid of [undefined, '', 'a/b', '..', 'x'.repeat(129)]) {
+    assert.equal(code(() => sanitizeSignupSend({ linkId, uid, updatedAt })), 'not-found', String(uid))
+  }
+  for (const bad of [undefined, null, 0, -1, 1.5, '1793000000123x', Number.MAX_SAFE_INTEGER + 2]) {
+    assert.equal(code(() => sanitizeSignupSend({ linkId, uid: 'guest-uid', updatedAt: bad })), 'invalid-argument', String(bad))
+  }
 })
 
 test('what an officer may still give out', () => {
@@ -115,6 +168,15 @@ test('a ticket a super admin sends names no officer', () => {
   const order = guestOrderOf({ guest: { name: '王', email: 'a@b.co' }, quantity: 1, userId: null, invitedByUid: 'u', ticketCode: 'c' })
   assert.equal(order.officerEmail, null)
   assert.equal(order.officerName, null)
+})
+
+test('a ticket sent through a sign-up link names the link, and others carry no such field', () => {
+  const base = { guest: { name: '王', email: 'a@b.co' }, quantity: 1, userId: 'guest-uid', invitedByUid: 'u', ticketCode: 'c' }
+  const order = guestOrderOf({ ...base, signupLinkId: 'AbCdEfGhIjKlMnOpQrStUvWx' })
+  assert.equal(order.signupLinkId, 'AbCdEfGhIjKlMnOpQrStUvWx')
+  assert.equal(order.officerEmail, null)
+  assert.equal(order.userId, 'guest-uid')
+  assert.equal(Object.hasOwn(guestOrderOf(base), 'signupLinkId'), false)
 })
 
 test('公關票 order ids are valid order ids', () => {

@@ -1,0 +1,100 @@
+/* on top of scalperpage.scss: 黃牛檢舉 (/super_admin/scalper-tips), the tips
+   sent from /report and their evidence */
+
+.tip-admin-page .row-title .seller {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tip-admin-page .row-title .platform {
+  color: rgba(242, 240, 233, 0.7);
+}
+
+.status-tag.new {
+  border-color: rgba(228, 164, 104, 0.5);
+  color: var(--ember);
+}
+
+.status-tag.new::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+.status-tag.reviewing {
+  border-color: rgba(242, 240, 233, 0.3);
+  color: rgba(242, 240, 233, 0.85);
+}
+
+/* ---------- evidence ---------- */
+
+.evidence-links {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.evidence-links a {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ember);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.evidence-links a:hover {
+  text-decoration: underline;
+}
+
+.row-reason.reply {
+  padding: 8px 12px;
+  border-left: 2px solid var(--ember);
+  background: rgba(228, 164, 104, 0.04);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.row-reason.reply span {
+  display: block;
+  color: var(--ember);
+  font-size: 12px;
+}
+
+/* ---------- 處理 ---------- */
+
+.handle-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 560px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.handle-form .field select {
+  max-width: 220px;
+}
+
+.handle-form .error-line {
+  margin: 0;
+}
+
+.row-buttons a.row-action {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}

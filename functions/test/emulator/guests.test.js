@@ -4,6 +4,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { HOUR, PROJECT_ID, db, fft, functions, isEmulator } from './setup.js'
+import { getTaiwanYear } from '../../lib/time.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
@@ -14,6 +15,10 @@ const callRevokeInvite = fft.wrap(functions.revokeOfficerInvite)
 const callClaimInvite = fft.wrap(functions.claimOfficerInvite)
 const callRelease = fft.wrap(functions.releaseOfficerQuota)
 const callPrepare = fft.wrap(functions.prepareOrderNotification)
+const callCreateSignupLink = fft.wrap(functions.createGuestSignupLink)
+const callSignUp = fft.wrap(functions.submitGuestSignup)
+const callSendSignup = fft.wrap(functions.sendGuestSignupTicket)
+const callReopen = fft.wrap(functions.reopenGuestSignup)
 
 const SUPER = { uid: 'super-uid', email: 'super@example.com' }
 const ADMIN = { uid: 'admin-uid', email: 'admin@example.com' }
@@ -39,11 +44,12 @@ const officerOf = async (email = 'officer@example.com') => (await db.doc(`office
 const inviteOf = async (id) => (await db.doc(`officerInvites/${id}`).get()).data()
 const noteOf = async (id) => (await db.doc(`officerInviteNotes/${id}`).get()).data()
 
-// what deleting an order does: the trigger gets the deleted snapshot
-async function deleteOrder(id) {
+// what deleting an order does: the trigger (releaseOfficerQuota unless
+// named) gets the deleted snapshot
+async function deleteOrder(id, trigger = callRelease) {
   const snap = await db.doc(`orders/${id}`).get()
   await db.doc(`orders/${id}`).delete()
-  return () => callRelease(snap, { params: { orderId: id } })
+  return () => trigger(snap, { params: { orderId: id } })
 }
 
 after(() => fft.cleanup())
@@ -369,6 +375,244 @@ describe('council invite links (super admins, outside any quota)', () => {
   })
 })
 
+describe('sign-up links (登記連結)', () => {
+  const linkInput = (extra = {}) => ({ requestId: nextRequestId(), title: '熱舞社校友', quantity: 2, ...extra })
+  const linkOf = async (id) => (await db.doc(`guestSignupLinks/${id}`).get()).data()
+  const signupOf = async (linkId, uid = GUEST.uid) => (await db.doc(`guestSignupLinks/${linkId}/signups/${uid}`).get()).data()
+  // what a super admin's review does on GuestAdminPage.vue (firestore.rules allow it)
+  const reviewAs = (linkId, uid, status) => db.doc(`guestSignupLinks/${linkId}/signups/${uid}`).update({ status })
+  // what GuestAdminPage.vue sends: the sign-up as its page shows it now
+  const sendAs = async (linkId, { uid = GUEST.uid, who = SUPER, ...extra } = {}) => {
+    const signup = await signupOf(linkId, uid)
+    return callSendSignup({ linkId, uid, updatedAt: signup.updatedAt.toMillis(), ...extra }, as(who))
+  }
+
+  test('a super admin makes an open link; a retry returns the same one', async () => {
+    const request = linkInput()
+    const { id } = await callCreateSignupLink(request, as(SUPER))
+
+    assert.match(id, /^[A-Za-z0-9_-]{24}$/)
+    const link = await linkOf(id)
+    assert.equal(link.title, '熱舞社校友')
+    assert.equal(link.quantity, 2)
+    assert.equal(link.open, true)
+    assert.equal(link.createdByUid, SUPER.uid)
+
+    assert.equal((await callCreateSignupLink(request, as(SUPER))).id, id)
+    assert.equal((await db.collection('guestSignupLinks').get()).size, 1)
+    // its request id is no other call's retry key
+    await assert.rejects(callSend(send({ requestId: request.requestId }), as(SUPER)), { code: 'invalid-argument' })
+  })
+
+  test('only super admins make links', async () => {
+    for (const who of [ADMIN, OFFICER, STRANGER]) {
+      await assert.rejects(callCreateSignupLink(linkInput(), as(who)), { code: 'permission-denied' })
+    }
+    await assert.rejects(callCreateSignupLink(linkInput(), {}), { code: 'unauthenticated' })
+    assert.equal((await db.collection('guestSignupLinks').get()).size, 0)
+  })
+
+  test('guests sign up pending with their account email, and may change it until it is reviewed', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    assert.deepEqual(await callSignUp({ linkId, name: ' 陳小華 ', note: '熱舞社 80 屆' }, as(GUEST)), { status: 'pending' })
+
+    let signup = await signupOf(linkId)
+    assert.equal(signup.status, 'pending')
+    assert.equal(signup.name, '陳小華')
+    assert.equal(signup.email, 'guest@example.com')
+    assert.equal(signup.note, '熱舞社 80 屆')
+    assert.equal(signup.uid, GUEST.uid)
+    assert.equal(signup.linkId, linkId)
+    // nothing is sent yet
+    assert.equal((await db.collection('orders').get()).size, 0)
+
+    // signing up again changes the same sign-up
+    await callSignUp({ linkId, name: '陳大華' }, as(GUEST))
+    signup = await signupOf(linkId)
+    assert.equal(signup.name, '陳大華')
+    assert.equal(signup.note, '')
+    assert.equal((await db.collection(`guestSignupLinks/${linkId}/signups`).get()).size, 1)
+
+    await reviewAs(linkId, GUEST.uid, 'rejected')
+    await assert.rejects(callSignUp({ linkId, name: '陳小華' }, as(GUEST)), { code: 'failed-precondition' })
+    assert.equal((await signupOf(linkId)).status, 'rejected')
+  })
+
+  test('a closed or unknown link takes no sign-ups, nor unverified accounts', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await assert.rejects(callSignUp({ linkId, name: '陳小華' }, as(GUEST, false)), { code: 'failed-precondition' })
+    await assert.rejects(callSignUp({ linkId, name: '陳小華' }, {}), { code: 'unauthenticated' })
+    await assert.rejects(callSignUp({ linkId: 'ZyXwVuTsRqPoNmLkJiHgFeDc', name: '陳小華' }, as(GUEST)), { code: 'not-found' })
+
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    await db.doc(`guestSignupLinks/${linkId}`).update({ open: false })
+    await assert.rejects(callSignUp({ linkId, name: '王' }, as(STRANGER)), { code: 'failed-precondition', message: '這個連結已經停止登記' })
+    // nor changes to those already in
+    await assert.rejects(callSignUp({ linkId, name: '陳大華' }, as(GUEST)), { code: 'failed-precondition' })
+    assert.equal((await signupOf(linkId)).name, '陳小華')
+  })
+
+  test('an approved sign-up is sent its ticket once, in the council\'s name, owned by the guest', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput({ quantity: 3 }), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+
+    // not before it is approved
+    await assert.rejects(sendAs(linkId), { code: 'failed-precondition' })
+    await reviewAs(linkId, GUEST.uid, 'approved')
+
+    const { id } = await sendAs(linkId)
+    assert.match(id, /^PR\d{8}/)
+    const order = await orderOf(id)
+    assert.equal(order.complimentary, true)
+    assert.equal(order.customerName, '陳小華')
+    assert.equal(order.customerEmail, 'guest@example.com')
+    assert.equal(order.userId, GUEST.uid)
+    assert.equal(order.invitedByUid, SUPER.uid)
+    assert.equal(order.officerEmail, null)
+    assert.equal(order.signupLinkId, linkId)
+    assert.equal(order.items[0].quantity, 3)
+    assert.equal(order.emailStatus, 'pending')
+
+    const signup = await signupOf(linkId)
+    assert.equal(signup.status, 'sent')
+    assert.equal(signup.orderId, id)
+    assert.equal(signup.sentByUid, SUPER.uid)
+
+    // a retry (a lost response) returns the same ticket
+    assert.equal((await sendAs(linkId)).id, id)
+    assert.equal((await db.collection('orders').get()).size, 1)
+    // and a sent sign-up can no longer be changed by the guest
+    await assert.rejects(callSignUp({ linkId, name: '陳大華' }, as(GUEST)), { code: 'failed-precondition' })
+    assert.equal((await officerOf()).used, 0)
+  })
+
+  test('simultaneous sends of one sign-up make one ticket', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    await reviewAs(linkId, GUEST.uid, 'approved')
+
+    const results = await Promise.all(Array.from({ length: 3 }, () => sendAs(linkId)))
+    assert.equal(new Set(results.map((r) => r.id)).size, 1)
+    assert.equal((await db.collection('orders').get()).size, 1)
+  })
+
+  test('only super admins send, and only sign-ups that exist', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    await reviewAs(linkId, GUEST.uid, 'approved')
+
+    for (const who of [ADMIN, OFFICER, GUEST]) {
+      await assert.rejects(sendAs(linkId, { who }), { code: 'permission-denied' })
+    }
+    await assert.rejects(callSendSignup({ linkId, uid: STRANGER.uid, updatedAt: Date.now() }, as(SUPER)), { code: 'not-found' })
+    await assert.rejects(callSendSignup({ linkId, uid: '../x', updatedAt: Date.now() }, as(SUPER)), { code: 'not-found' })
+    // without the version the page showed
+    await assert.rejects(callSendSignup({ linkId, uid: GUEST.uid }, as(SUPER)), { code: 'invalid-argument' })
+    assert.equal((await db.collection('orders').get()).size, 0)
+  })
+
+  test('a send must name the sign-up as the super admin last saw it', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    const seen = (await signupOf(linkId)).updatedAt.toMillis()
+
+    // back in review, the guest changes it, and it is approved again
+    await reviewAs(linkId, GUEST.uid, 'approved')
+    await reviewAs(linkId, GUEST.uid, 'pending')
+    await callSignUp({ linkId, name: '王大明' }, as(GUEST))
+    await reviewAs(linkId, GUEST.uid, 'approved')
+
+    // a page still showing 陳小華 is refused
+    await assert.rejects(callSendSignup({ linkId, uid: GUEST.uid, updatedAt: seen }, as(SUPER)), {
+      code: 'failed-precondition',
+      message: '登記資料已經變更，請重新整理後再確認'
+    })
+    assert.equal((await db.collection('orders').get()).size, 0)
+
+    const { id } = await sendAs(linkId)
+    assert.equal((await orderOf(id)).customerName, '王大明')
+    // a retry of a send already made returns it, whatever the page showed
+    assert.equal((await callSendSignup({ linkId, uid: GUEST.uid, updatedAt: seen }, as(SUPER))).id, id)
+  })
+
+  test('an email that already has a 公關票 waits for a second yes', async () => {
+    // one person signed up on two links, both approved
+    const { id: first } = await callCreateSignupLink(linkInput(), as(SUPER))
+    const { id: second } = await callCreateSignupLink(linkInput({ title: '歷屆大學長' }), as(SUPER))
+    for (const linkId of [first, second]) {
+      await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+      await reviewAs(linkId, GUEST.uid, 'approved')
+    }
+
+    const { id } = await sendAs(first)
+    await assert.rejects(sendAs(second), (error) => {
+      assert.equal(error.code, 'already-exists')
+      assert.deepEqual(error.details, { duplicate: true })
+      return true
+    })
+    assert.equal((await signupOf(second)).status, 'approved')
+    assert.equal((await db.collection('orders').get()).size, 1)
+
+    const again = await sendAs(second, { allowDuplicate: true })
+    assert.notEqual(again.id, id)
+    assert.equal((await signupOf(second)).status, 'sent')
+
+    // a ticket sent any other way counts too
+    const { id: third } = await callCreateSignupLink(linkInput({ title: '校友會' }), as(SUPER))
+    await callSignUp({ linkId: third, name: '王大明' }, as(STRANGER))
+    await reviewAs(third, STRANGER.uid, 'approved')
+    await callSend(send({ email: STRANGER.email }), as(SUPER))
+    await assert.rejects(sendAs(third, { uid: STRANGER.uid }), { code: 'already-exists' })
+  })
+
+  test('deleting a sign-up\'s ticket sends the sign-up back to review, once', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    await reviewAs(linkId, GUEST.uid, 'approved')
+    const { id } = await sendAs(linkId)
+
+    const reopen = await deleteOrder(id, callReopen)
+    await reopen()
+    let signup = await signupOf(linkId)
+    assert.equal(signup.status, 'pending')
+    assert.equal(signup.orderId, undefined)
+    assert.equal(signup.sentAt, undefined)
+    assert.equal(signup.deletedOrderId, id)
+    assert.ok(signup.ticketDeletedAt)
+    // the guest may change it again while it waits
+    await callSignUp({ linkId, name: '陳大華' }, as(GUEST))
+
+    // approved and sent again: a late repeat of the first deletion changes nothing
+    await reviewAs(linkId, GUEST.uid, 'approved')
+    const { id: resent } = await sendAs(linkId)
+    assert.notEqual(resent, id)
+    await reopen()
+    signup = await signupOf(linkId)
+    assert.equal(signup.status, 'sent')
+    assert.equal(signup.orderId, resent)
+    assert.equal((await orderOf(resent)).customerName, '陳大華')
+  })
+
+  test('a purged ticket, or one of a deleted sign-up, changes nothing', async () => {
+    const { id: linkId } = await callCreateSignupLink(linkInput(), as(SUPER))
+    await callSignUp({ linkId, name: '陳小華' }, as(GUEST))
+    await callSignUp({ linkId, name: '王大明' }, as(STRANGER))
+    for (const who of [GUEST, STRANGER]) await reviewAs(linkId, who.uid, 'approved')
+    const { id: purged } = await sendAs(linkId)
+    const { id: orphan } = await sendAs(linkId, { uid: STRANGER.uid })
+
+    // purgeOrders archives an order in the same transaction as its delete
+    await db.doc(`salesArchives/${getTaiwanYear()}/archivedOrders/${purged}`).set(await orderOf(purged))
+    await (await deleteOrder(purged, callReopen))()
+    assert.equal((await signupOf(linkId)).status, 'sent')
+    assert.equal((await signupOf(linkId)).orderId, purged)
+
+    await db.doc(`guestSignupLinks/${linkId}/signups/${STRANGER.uid}`).delete()
+    await (await deleteOrder(orphan, callReopen))()
+    assert.equal(await signupOf(linkId, STRANGER.uid), undefined)
+  })
+})
+
 describe('releaseOfficerQuota', () => {
   test('deleting an officer\'s ticket gives its tickets back, once', async () => {
     const { id } = await callOfficerSend(send({ quantity: 3 }), as(OFFICER))
@@ -416,6 +660,13 @@ describe('notifications and 公關票', () => {
 
     const both = await callPrepare({ type: 'both', paymentTime: '11/20', pickupTime: '11/21', location: '穿堂' }, as(ADMIN))
     assert.deepEqual(await recipientsOf(both.jobId), ['buyer@example.com'])
+
+    // 繳費暨取票 takes one time for both
+    const shared = await callPrepare({ type: 'both', pickupTime: '11/22', location: '穿堂' }, as(ADMIN))
+    const { fields } = (await db.doc(`notificationJobs/${shared.jobId}`).get()).data()
+    assert.equal(fields.paymentTime, '11/22')
+    assert.equal(fields.pickupTime, '11/22')
+    await assert.rejects(callPrepare({ type: 'both', location: '穿堂' }, as(ADMIN)), { code: 'invalid-argument' })
 
     const pickup = await callPrepare({ type: 'pickup', pickupTime: '11/21', location: '穿堂' }, as(ADMIN))
     assert.deepEqual(await recipientsOf(pickup.jobId), ['alumni@example.com', 'buyer@example.com'])

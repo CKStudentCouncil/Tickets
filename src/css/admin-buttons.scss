@@ -1,0 +1,88 @@
+// The admin page's buttons, imported by AdminPage.vue and the order
+// components it shows (their styles are scoped)
+
+.btn,
+.btn-outline,
+.btn-sm {
+  border-radius: 0;
+
+  font-family: 'Manrope', 'Noto Sans TC', sans-serif;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition:
+    background .25s ease,
+    border-color .25s ease,
+    color .25s ease,
+    opacity .25s ease;
+}
+
+.btn {
+  padding: 11px 20px;
+
+  border: 1px solid var(--ember);
+  background: var(--ember);
+  color: #16110a;
+
+  font-size: 12px;
+  letter-spacing: .03em;
+}
+
+.btn:hover:not(:disabled) {
+  background: #f0b57e;
+  border-color: #f0b57e;
+}
+
+.btn-outline {
+  padding: 12px 20px;
+
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--off-white);
+
+  font-size: 12px;
+}
+
+.btn-outline:hover:not(:disabled) {
+  border-color: var(--ember);
+  color: var(--ember);
+  background: rgba(228, 164, 104, 0.06);
+}
+
+.btn-outline.danger {
+  color: var(--danger);
+  border-color: rgba(201, 120, 120, 0.3);
+}
+
+.btn-outline.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: rgba(201, 120, 120, 0.06);
+}
+
+.btn:disabled,
+.btn-outline:disabled,
+.btn-sm:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.btn-sm {
+  padding: 6px 10px;
+
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--lunar);
+
+  font-size: 12px;
+}
+
+.btn-sm:hover:not(:disabled) {
+  border-color: var(--ember);
+  color: var(--ember);
+}
+
+.btn-sm.muted {
+  opacity: .7;
+}
+

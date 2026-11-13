@@ -4,12 +4,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from 'src/boot/firebase'
@@ -25,23 +27,38 @@ import { RETRYABLE, byCreatedAtDesc } from 'src/services/orderService'
 //   officerInviteNotes/{id}    { note }: what the link is for, for its officer
 //                              and super admins only
 //   orders/{id}                the tickets, NT$0 orders with complimentary: true
+// 登記連結: super admins share one link with a group; each person signs up on
+// /join/{id}, super admins approve or reject them here, then send the
+// approved ones their ticket.
+//   guestSignupLinks/{id}      { title, quantity (per person), open }
+//   guestSignupLinks/{id}/signups/{uid}
+//                              { name, email, note, status: 'pending' |
+//                              'approved' | 'rejected' | 'sent', orderId,
+//                              updatedAt (what the guest last wrote) };
+//                              deletedOrderId once its ticket was deleted
 
 const callables = {
   sendGuestInvitation: httpsCallable(functions, 'sendGuestInvitation'),
   sendOfficerTicket: httpsCallable(functions, 'sendOfficerTicket'),
   createOfficerInvite: httpsCallable(functions, 'createOfficerInvite'),
   revokeOfficerInvite: httpsCallable(functions, 'revokeOfficerInvite'),
-  claimOfficerInvite: httpsCallable(functions, 'claimOfficerInvite')
+  claimOfficerInvite: httpsCallable(functions, 'claimOfficerInvite'),
+  createGuestSignupLink: httpsCallable(functions, 'createGuestSignupLink'),
+  submitGuestSignup: httpsCallable(functions, 'submitGuestSignup'),
+  sendGuestSignupTicket: httpsCallable(functions, 'sendGuestSignupTicket')
 }
 
 const officerRef = (email) => doc(db, 'officers', email.trim().toLowerCase())
 const inviteRef = (id) => doc(db, 'officerInvites', id)
+const signupLinkRef = (id) => doc(db, 'guestSignupLinks', id)
+const signupRef = (linkId, uid) => doc(db, 'guestSignupLinks', linkId, 'signups', uid)
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const toItem = (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
 
 export const inviteUrl = (id) => `${SITE_URL}/invite/${encodeURIComponent(id)}`
+export const signupUrl = (id) => `${SITE_URL}/join/${encodeURIComponent(id)}`
 
 // Tickets an officer may still give out
 export const remainingOf = (officer) => Math.max(0, (Number(officer?.quota) || 0) - (Number(officer?.used) || 0))
@@ -117,6 +134,23 @@ export async function fetchInvite(id) {
 // returns { id } of the order
 export const claimOfficerInvite = (inviteId, name) => call('claimOfficerInvite', { inviteId, name })
 
+/* ---------- guests with a sign-up link ---------- */
+
+// null when the link is unknown (mistyped)
+export async function fetchSignupLink(id) {
+  const snapshot = await getDoc(signupLinkRef(id))
+  return snapshot.exists() ? toItem(snapshot) : null
+}
+
+// The signed-in guest's sign-up on a link, or null before they sign up
+export async function fetchMySignup(linkId, uid) {
+  const snapshot = await getDoc(signupRef(linkId, uid))
+  return snapshot.exists() ? toItem(snapshot) : null
+}
+
+// { linkId, name, note }; signing up again while pending changes it
+export const submitGuestSignup = (input) => call('submitGuestSignup', input)
+
 /* ---------- super admins ---------- */
 
 export async function fetchOfficers() {
@@ -159,3 +193,79 @@ export async function fetchGuestTickets() {
 
 // { requestId, quantity, name, email }; returns { id } of its order
 export const sendGuestInvitation = (input) => call('sendGuestInvitation', input)
+
+/* ---------- 登記連結 (super admins) ---------- */
+
+export async function fetchSignupLinks() {
+  const snapshot = await getDocs(collection(db, 'guestSignupLinks'))
+  return snapshot.docs.map(toItem).sort(byCreatedAtDesc)
+}
+
+const signupsRef = (linkId) => collection(db, 'guestSignupLinks', linkId, 'signups')
+
+// The sign-ups of these links, newest first; `key` tells apart one guest's
+// sign-ups on two links
+export async function fetchSignups(linkIds) {
+  const lists = await Promise.all(
+    linkIds.map(async (linkId) =>
+      (await getDocs(signupsRef(linkId))).docs.map((d) => ({ ...d.data(), key: d.ref.path, linkId, uid: d.id }))
+    )
+  )
+  return lists.flat().sort(byCreatedAtDesc)
+}
+
+// Whether a link still has sign-ups to review or send; reads one at most
+export async function hasWaitingSignups(linkId) {
+  const snapshot = await getDocs(query(signupsRef(linkId), where('status', 'in', ['pending', 'approved']), limit(1)))
+  return !snapshot.empty
+}
+
+// { requestId, title, quantity }; returns { id } of the link
+export const createSignupLink = (input) => call('createGuestSignupLink', input)
+
+// closes a link to new sign-ups, or opens it again
+export const setSignupLinkOpen = (id, open) => updateDoc(signupLinkRef(id), { open })
+
+// Firestore takes at most 500 writes a batch, so a longer list goes in
+// batches one after another: each is all or none, but a failed one leaves
+// those before it written. Its error then carries `done`, the items written.
+async function writeInBatches(items, write) {
+  let done = 0
+  for (let start = 0; start < items.length; start += 500) {
+    const chunk = items.slice(start, start + 500)
+    const batch = writeBatch(db)
+    chunk.forEach((item) => write(batch, item))
+    try {
+      await batch.commit()
+    } catch (error) {
+      throw Object.assign(error, { done })
+    }
+    done += chunk.length
+  }
+}
+
+// Sets the review of sign-ups ({ linkId, uid, updatedAt }) to 'pending',
+// 'approved' or 'rejected', each naming the updatedAt it was shown with: one
+// sent, or changed by its guest, since then fails its batch (writeInBatches).
+export function reviewSignups(signups, status, reviewerUid) {
+  return writeInBatches(signups, (batch, { linkId, uid, updatedAt }) =>
+    batch.update(signupRef(linkId, uid), {
+      status,
+      reviewedAt: serverTimestamp(),
+      reviewedByUid: reviewerUid,
+      reviewedUpdatedAt: updatedAt ?? null
+    })
+  )
+}
+
+// Deletes rejected sign-ups ({ linkId, uid }); see writeInBatches
+export function deleteSignups(signups) {
+  return writeInBatches(signups, (batch, { linkId, uid }) => batch.delete(signupRef(linkId, uid)))
+}
+
+// Sends an approved sign-up, as it was shown, its ticket; returns { id } of
+// the order. Sending one already sent returns the same order. Unless
+// `allowDuplicate`, an email that already has a 公關票 is refused with
+// already-exists and details { duplicate: true }.
+export const sendSignupTicket = ({ linkId, uid, updatedAt }, allowDuplicate = false) =>
+  call('sendGuestSignupTicket', { linkId, uid, updatedAt: updatedAt?.toMillis?.() ?? null, allowDuplicate })

@@ -24,6 +24,14 @@ const routes = [
         component: () => import('pages/PartySurveyPage.vue'),
         meta: { requiresAuth: true }
       },
+      // 檢舉黃牛: anyone signed in reports a scalper with links or
+      // screenshots; open before the shop is (functions/lib/scalperTips.js)
+      {
+        path: 'report',
+        name: 'scalper-tip',
+        component: () => import('pages/ScalperTipPage.vue'),
+        meta: { requiresAuth: true }
+      },
       {
         path: 'policy',
         name: 'policy',
@@ -104,9 +112,34 @@ const routes = [
         meta: { requiresAuth: true }
       },
       {
+        // 公關票登記連結: one link for a group; each person signs up and gets
+        // a ticket once a super admin approves and sends it. Open before the
+        // shop is.
+        path: 'join/:id',
+        name: 'guest-signup',
+        component: () => import('pages/GuestSignupPage.vue'),
+        meta: { requiresAuth: true }
+      },
+      {
+        // MCP 唯讀連線: an AI tool's sign-in, approved by a super admin or
+        // developer (the page and mcpAuthorization check the role)
+        path: 'mcp/authorize',
+        name: 'mcp-authorize',
+        component: () => import('pages/McpAuthorizePage.vue'),
+        // the 購票教學 would cover the page a super admin came to approve on
+        meta: { requiresAuth: true, noBuyGuide: true }
+      },
+      {
         path: 'comingsoon',
         name: 'comingsoon',
         component: () => import('pages/ComingSoonPage.vue')
+      },
+      {
+        // where a page goes when its 截圖浮水印 was taken off or hidden
+        // (src/composables/useWatermark.js); named so as not to say so
+        path: 'error',
+        name: 'page-error',
+        component: () => import('pages/ErrorPage.vue')
       }
     ]
   },
@@ -122,7 +155,10 @@ const routes = [
       {
         path: '',
         name: 'admin',
-        component: () => import('pages/AdminPage.vue')
+        component: () => import('pages/AdminPage.vue'),
+        // its search and filters are in the query (useAdminOrders): changing
+        // them must not open the page anew and read every order again
+        meta: { keepOnQueryChange: true }
       },
       {
         path: 'management',
@@ -153,6 +189,13 @@ const routes = [
         path: 'scan',
         name: 'admin-scan',
         component: () => import('pages/ScanPage.vue')
+      },
+      {
+        // 手機掃描、電腦處理: a computer shows a pairing QR code; a phone that
+        // scans it on /admin/scan sends its scans here (src/stores/scanDesk.js)
+        path: 'scan/desk',
+        name: 'admin-scan-desk',
+        component: () => import('pages/ScanDeskPage.vue')
       },
       {
         path: 'orders/:id',
@@ -187,6 +230,18 @@ const routes = [
         }
       },*/
       {
+        // 違規、取消與退款 (super admins): cancel orders (one, several picked
+        // together, 逾期 ones after their notices, or 同名同生日 ones), send
+        // 無效訂單通知 to the 同名同生日, and mark refunds handed back
+        // (functions/lib/orderCancel.js, invalidOrders.js)
+        path: 'cancel',
+        name: 'admin-cancel',
+        component: () => import('pages/OrderCancelPage.vue'),
+        meta: {
+          requiresSuperAdmin: true
+        }
+      },
+      {
         // 報帳申請: admins claim back what they spent; super admins review
         // the claims on /super_admin/reimbursements (報帳管理)
         path: 'reimburse',
@@ -195,11 +250,6 @@ const routes = [
         meta: {
           requiresAdmin: true
         }
-      },
-      {
-        path: 'survey',
-        name: 'admin-survey',
-        component: () => import('pages/SurveyAdminPage.vue')
       },
       {
         path: 'party-survey',
@@ -245,11 +295,49 @@ const routes = [
         component: () => import('pages/GuestAdminPage.vue')
       },
       {
+        path: 'survey',
+        name: 'super-admin-survey',
+        component: () => import('pages/SurveyAdminPage.vue')
+      },
+      {
         // 報帳管理: review the claims and the party's profit (sales less
         // approved claims)
         path: 'reimbursements',
         name: 'super-admin-reimbursements',
         component: () => import('pages/ReimbursementAdminPage.vue')
+      },
+      {
+        // 黃牛紀錄: notes on orders and paper ticket numbers suspected of
+        // being resold; only notes, they never change an order
+        path: 'scalpers',
+        name: 'super-admin-scalpers',
+        component: () => import('pages/ScalperPage.vue')
+      },
+      {
+        // 黃牛檢舉: the tips sent from /report; their status and a reply
+        // the reporter sees
+        path: 'scalper-tips',
+        name: 'super-admin-scalper-tips',
+        component: () => import('pages/ScalperTipAdminPage.vue')
+      },
+      {
+        // 同名同生日 (once 違規訂單查詢) is a tab of 違規、取消與退款
+        path: 'same-person',
+        redirect: { name: 'admin-cancel', query: { tab: 'same' } }
+      },
+      {
+        // 截圖追查: read the 截圖浮水印 code from a leaked screenshot and
+        // see whose it was; also who took it off or hid it
+        path: 'trace',
+        name: 'super-admin-trace',
+        component: () => import('pages/TracePage.vue')
+      },
+      {
+        // AI 資料連線: the MCP address, how to connect an AI tool, and
+        // revoking this account's grants (functions/lib/mcp)
+        path: 'mcp',
+        name: 'super-admin-mcp',
+        component: () => import('pages/McpPage.vue')
       },
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and

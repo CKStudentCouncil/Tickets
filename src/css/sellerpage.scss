@@ -39,9 +39,9 @@
     gap: 12px;
     margin-bottom: 22px;
     color: var(--ember);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: .2em;
+    letter-spacing: .16em;
 
     span { width: 30px; height: 1px; background: currentColor; }
   }
@@ -143,16 +143,16 @@
 .section-label {
   margin: 0 0 28px;
   color: var(--ember);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: .18em;
+  letter-spacing: .14em;
 }
 
 .goal-status {
   margin: 0 0 28px;
   color: var(--lunar);
-  font-size: 9px;
-  letter-spacing: .16em;
+  font-size: 11px;
+  letter-spacing: .12em;
 
   span { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--ember); }
 }
@@ -250,7 +250,7 @@
   gap: 8px;
 
   span { color: var(--lunar); font-size: 11px; font-weight: 700; letter-spacing: .08em; }
-  small { float: right; color: rgba(164, 170, 175, .7); font-size: 10px; font-weight: 400; letter-spacing: 0; }
+  small { float: right; color: rgba(164, 170, 175, .7); font-size: 11px; font-weight: 400; letter-spacing: 0; }
 
   input {
     width: 100%;
@@ -267,7 +267,7 @@
 }
 
 .warning { display: flex; gap: 8px; margin: 0; color: var(--ember); font-size: 12px; line-height: 1.6; }
-.warning span { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; font-weight: 700; }
+.warning span { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 700; }
 .error { margin: 0; color: var(--danger); font-size: 13.5px; }
 
 .primary-button {
@@ -293,7 +293,7 @@
 .steps,
 .tips { margin: 0; padding: 0; color: var(--lunar); font-size: 13px; line-height: 1.8; list-style: none; }
 .steps li { display: flex; gap: 15px; padding: 13px 0; border-top: 1px solid var(--line); }
-.steps li span { color: var(--ember); font-size: 10px; letter-spacing: .08em; }
+.steps li span { color: var(--ember); font-size: 11px; letter-spacing: .08em; }
 .tips { padding-left: 16px; list-style: disc; }
 .tips li { padding: 3px 0; }
 .text-link { display: inline-flex; gap: 8px; margin-top: 18px; color: var(--ember); font-size: 12px; font-weight: 600; }
@@ -302,6 +302,9 @@
 .history li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); }
 .history li:first-child { border-top: none; padding-top: 0; }
 .history-main { margin: 0 0 3px; font-size: 15px; font-weight: 600; }
+.pickup-summary { flex-wrap: wrap; margin: 0 0 16px; }
+.pickup-summary strong + span { margin-right: 12px; }
+
 .badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .badge { padding: 4px 10px; border: 1px solid var(--line-strong); color: var(--lunar); font-size: 11px; white-space: nowrap; }
 .badge.on { border-color: rgba(228, 164, 104, .5); color: var(--ember); }

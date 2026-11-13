@@ -2,7 +2,7 @@
   <div class="success-page">
     <div class="success-card">
       <div class="success-icon">
-        <q-icon name="check" />
+        <Check class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" />
       </div>
 
       <p class="eyebrow">訂單已成立</p>
@@ -116,6 +116,7 @@
 </template>
 
 <script setup>
+import { Check } from 'lucide-vue-next'
 import { nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { trackEvent } from 'src/utils/analytics'

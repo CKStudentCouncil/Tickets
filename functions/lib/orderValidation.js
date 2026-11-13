@@ -7,10 +7,12 @@ import {
   CAMPUS_SCHOOLS,
   HOME_SCHOOL,
   SCHOOL_ACCOUNT_DOMAIN,
+  FRIEND_SCHOOL_DOMAINS,
   ELIGIBLE_IDENTITIES,
-  BUYER_TYPES
+  BUYER_TYPES,
+  ROLE_RANK
 } from './constants.js'
-import { parseTaipeiDateTime } from './time.js'
+import { getTaiwanDateKey, parseTaipeiDateTime } from './time.js'
 
 const { HttpsError } = https
 
@@ -47,12 +49,72 @@ export function getBuyerKey(email) {
   return createHash('sha256').update(String(email || '').trim().toLowerCase()).digest('hex')
 }
 
+// 生日 as buyers type it at checkout, 民國年/月/日: 095/08/17 (95/8/17 and
+// 0950817 are taken too). Returns it as yyy/mm/dd, or '' when it is not a
+// real date from 民國 1 年 to today in Taiwan (`now`). Keep in sync with
+// src/utils/birthday.js
+export function cleanBirthday(value, now = new Date()) {
+  const text = String(value ?? '').normalize('NFKC').trim()
+  const match = /^(\d{1,3})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(text) || /^(\d{3})(\d{2})(\d{2})$/.exec(text)
+  if (!match) return ''
+
+  const [year, month, day] = match.slice(1).map(Number)
+  if (year < 1 || month < 1 || month > 12 || day < 1) return ''
+  // 2/30 and the like roll over into the next month
+  const date = new Date(Date.UTC(year + 1911, month - 1, day))
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return ''
+  if ((year + 1911) * 10000 + month * 100 + day > Number(getTaiwanDateKey(now))) return ''
+
+  return `${String(year).padStart(3, '0')}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
+}
+
+// 無效訂單 (invalidOrders.js): once a 無效訂單通知 has reached the buyer, or a
+// super admin recorded one sent some other way, the order's `invalid`
+// { at, via, byUid, byName, ... } is set and its tickets cannot be collected
+// (updateOrderDelivery) until a super admin clears it. Keep in sync with
+// src/utils/invalidOrders.js
+export function isInvalidOrder(order) {
+  return !!order?.invalid && typeof order.invalid === 'object'
+}
+
+// A buyer's name as compared between orders: its letters and digits only,
+// so spaces, dots and capitals do not make another person. Keep in sync
+// with src/utils/birthday.js
+export function nameKeyOf(name) {
+  return String(name ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+}
+
+// 一人一帳號 is counted per 姓名 and 生日 (`birthday` as cleanBirthday gives
+// it); '' when either is missing, as on orders placed before birthdays
+export function getPersonKey(name, birthday) {
+  const nameKey = nameKeyOf(name)
+  return nameKey && birthday ? createHash('sha256').update(`${nameKey}|${birthday}`).digest('hex') : ''
+}
+
 export function isCampusSchool(school) {
   return CAMPUS_SCHOOLS.has(school)
 }
 
 export function isSchoolAccount(email) {
   return String(email || '').trim().toLowerCase().endsWith(`@${SCHOOL_ACCOUNT_DOMAIN}`)
+}
+
+// The school (建國中學 or a 友校) whose student account this is, or '' for
+// any other account. The whole domain must match. Keep in sync with
+// src/data/schools.js
+export function accountSchoolOf(email) {
+  const address = String(email || '').trim().toLowerCase()
+  const at = address.lastIndexOf('@')
+  if (at < 1) return ''
+  const domain = address.slice(at + 1)
+  if (domain === SCHOOL_ACCOUNT_DOMAIN) return HOME_SCHOOL
+  return Object.keys(FRIEND_SCHOOL_DOMAINS).find((school) => FRIEND_SCHOOL_DOMAINS[school] === domain) || ''
+}
+
+// 僅限建中及友校: only students of 建國中學 and the 友校 may buy the type,
+// signed in with their school account
+export function isFriendSchoolsOnlyType(ticketType) {
+  return ticketType?.friendSchoolsOnly === true
 }
 
 // A Taiwanese school account: the domain is edu.tw or ends in .edu.tw.
@@ -68,6 +130,11 @@ export function isEduAccount(email) {
 // (`studentDeclared`) to buy a type sold to students first
 export function getBuyerType(email, studentDeclared = false) {
   return isEduAccount(email) || studentDeclared === true ? BUYER_TYPES.STUDENT : BUYER_TYPES.PUBLIC
+}
+
+// 測試票: only staff (友校幹部 and above) see and buy it
+export function isAdminOnlyType(ticketType) {
+  return ticketType?.eligibleBuyerIdentity === ELIGIBLE_IDENTITIES.ADMINS_ONLY
 }
 
 // 學生優先購買至: before this time only school accounts may buy the type
@@ -87,6 +154,9 @@ export function sanitizeOrderInput(payload, accountEmail) {
     customerName: cleanString(payload.customerName, 50),
     customerEmail: cleanString(accountEmail, 254).toLowerCase(),
     customerPhone: cleanString(payload.customerPhone, 30),
+    // 民國 yyy/mm/dd; with the name it tells one person's accounts apart
+    // (sharesPersonWithOtherAccount), and door staff compare both with an ID
+    customerBirthday: cleanBirthday(payload.customerBirthday),
     school: cleanString(payload.school, 30),
     class: cleanString(payload.class, 20),
     number: cleanString(payload.number, 10),
@@ -115,8 +185,13 @@ export function sanitizeOrderInput(payload, accountEmail) {
     order.studentDeclaration = details
   }
 
-  if (!order.customerName || !order.customerPhone) {
+  // a name of punctuation alone would be nobody's
+  if (!nameKeyOf(order.customerName) || !order.customerPhone) {
     throw new HttpsError('invalid-argument', '請填寫姓名與電話')
+  }
+
+  if (!order.customerBirthday) {
+    throw new HttpsError('invalid-argument', '請填寫生日（民國年/月/日，例如 095/08/17）')
   }
 
   if (!EMAIL_PATTERN.test(order.customerEmail)) {
@@ -181,6 +256,50 @@ export function getStockLimit(ticketType) {
 
 export function getPurchaseLimit(ticketType) {
   return ticketType.unlimited ? null : Number(ticketType.purchaseLimitPerPerson) || null
+}
+
+// 排斥票種 (settings/ticketTypes[].excludedTicketTypeIds): a buyer who has
+// any of these types may not buy this one, e.g. 一般二售票 excluding
+// 友校二售票. One way only: for both ways each type lists the other. Keep in
+// sync with src/data/ticketTypes.js
+export function getExcludedTypeIds(ticketType) {
+  const ids = Array.isArray(ticketType?.excludedTicketTypeIds) ? ticketType.excludedTicketTypeIds : []
+  return [...new Set(ids.map(String))].filter((id) => id !== String(ticketType?.id ?? ''))
+}
+
+// Throws when the buyer has one of the types `ticketType` excludes: bought
+// before (`bought`, the buyerPurchases counter, which cancelled orders give
+// back) or in this same order (`quantities`). `ticketTypes` is a Map of
+// id -> type, for the names in the message.
+export function checkExcludedTypes(ticketType, { ticketTypes, bought, quantities }) {
+  const held = getExcludedTypeIds(ticketType).filter(
+    (id) => (Number(bought[id]) || 0) > 0 || (quantities.get(id) || 0) > 0
+  )
+  if (held.length === 0) return
+
+  const names = held.map((id) => String(ticketTypes.get(id)?.name || '')).filter(Boolean)
+  throw new HttpsError(
+    'failed-precondition',
+    `已購買${names.length > 0 ? names.join('、') : '其他票種'}者不得購買${ticketType.name}`
+  )
+}
+
+// 一人一帳號: the same 姓名 and 生日 should buy a type with one account only,
+// so a second account does not get around 每人限購. The checkout is not
+// refused for it (two people may share a name and birthday, and a typo is
+// not worth a lost sale); the orders are marked instead, and door staff see
+// the other accounts' orders when one is scanned (samePersonOrderIds).
+// Whether another account holds tickets of `ticketType` under this name and
+// birthday (types without a per-person limit have nothing to get around), or
+// of a type it excludes (排斥票種). `accounts`: personPurchases'
+// { [buyerKey]: { [ticketTypeId]: n } }, which cancelled orders give back;
+// `buyerKey`: this account's.
+export function sharesPersonWithOtherAccount(ticketType, { accounts, buyerKey }) {
+  const heldElsewhere = (id) =>
+    Object.entries(accounts || {}).some(([key, bought]) => key !== buyerKey && (Number(bought?.[id]) || 0) > 0)
+
+  if (getPurchaseLimit(ticketType) !== null && heldElsewhere(String(ticketType.id))) return true
+  return getExcludedTypeIds(ticketType).some(heldElsewhere)
 }
 
 // Each ticket type's sales are counted in SHARD_COUNT documents
@@ -269,9 +388,17 @@ export function planShards({ caps, sold, quantity, random }) {
 }
 
 // Throws when this type is not on sale now or not for this buyer. `email` is
-// the verified account email. Also checked before the transaction, so a
-// buyer is told this rather than that the type is sold out.
-export function checkSaleOpen(ticketType, { now, school, email, studentConfirmed, studentDeclared }) {
+// the verified account email, `roleRank` the buyer's staff rank (ROLE_RANK,
+// 0 for buyers who are not staff; only needed for 測試票). Also checked
+// before the transaction, so a buyer is told this rather than that the type
+// is sold out.
+export function checkSaleOpen(ticketType, { now, school, email, studentConfirmed, studentDeclared, roleRank = 0 }) {
+  // 測試票: checked first, so other buyers learn nothing about its sale
+  // window; the storefront doesn't list it for them either
+  if (isAdminOnlyType(ticketType) && !(Number.isInteger(roleRank) && roleRank >= ROLE_RANK.manager)) {
+    throw new HttpsError('permission-denied', `${ticketType.name}為測試票，僅限管理員購買`)
+  }
+
   const start = parseTaipeiDateTime(ticketType.salesStartTime)
   const end = parseTaipeiDateTime(ticketType.salesEndTime)
 
@@ -297,6 +424,24 @@ export function checkSaleOpen(ticketType, { now, school, email, studentConfirmed
     }
   }
 
+  // 僅限建中及友校: a 建中 or 友校 student account, ordering as a student of
+  // that same school (not the 學生身分切結書: the account is the proof)
+  if (isFriendSchoolsOnlyType(ticketType)) {
+    const accountSchool = accountSchoolOf(email)
+    if (!accountSchool) {
+      throw new HttpsError(
+        'permission-denied',
+        `${ticketType.name}僅限建中及友校學生以學校帳號登入購買`
+      )
+    }
+    if (school !== accountSchool) {
+      throw new HttpsError(
+        'permission-denied',
+        `你登入的是${accountSchool}帳號，學校請選擇「${accountSchool}」`
+      )
+    }
+  }
+
   // 學生優先購買: until studentOnlyUntil only school accounts (edu.tw), or
   // others who signed the 學生身分切結書 (their student ID is checked at pickup)
   const studentOnlyUntil = getStudentOnlyUntil(ticketType)
@@ -315,9 +460,9 @@ export function checkSaleOpen(ticketType, { now, school, email, studentConfirmed
 
 // Throws when this buyer may not buy `quantity` tickets of this type now.
 // `alreadyBought` comes from the counter read in the transaction. Stock is
-// checked by allocateStock.
-export function checkTicketType(ticketType, quantity, { now, school, email, studentConfirmed, studentDeclared, alreadyBought }) {
-  checkSaleOpen(ticketType, { now, school, email, studentConfirmed, studentDeclared })
+// checked by allocateStock, 排斥票種 by checkExcludedTypes.
+export function checkTicketType(ticketType, quantity, { now, school, email, studentConfirmed, studentDeclared, roleRank, alreadyBought }) {
+  checkSaleOpen(ticketType, { now, school, email, studentConfirmed, studentDeclared, roleRank })
 
   const limit = getPurchaseLimit(ticketType)
 

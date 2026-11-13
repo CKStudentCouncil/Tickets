@@ -70,7 +70,7 @@
     </div>
 
     <div
-      v-else-if="!loadError && orders.length === 0"
+      v-else-if="!loadError && orders.length === 0 && cancelledOrders.length === 0"
       class="no-tickets"
     >
       <div class="no-tickets-copy">
@@ -208,10 +208,13 @@
 
         <span class="perforation" aria-hidden="true" />
 
+        <!-- 無效訂單 (src/utils/invalidOrders.js): no QR code is drawn -->
         <button
           type="button"
           class="ticket-stub"
-          :aria-label="`放大訂單 ${order.id} 的 QR Code`"
+          :class="{ void: isVoid(order) }"
+          :disabled="isVoid(order)"
+          :aria-label="isVoid(order) ? `訂單 ${order.id} 是無效訂單，QR Code 已停用` : `放大訂單 ${order.id} 的 QR Code`"
           @click="openQr(order)"
         >
           <span class="qr-frame">
@@ -226,17 +229,47 @@
               已領票
               <small>COLLECTED</small>
             </span>
+            <span v-else-if="isVoid(order)" class="stub-stamp void" aria-hidden="true">
+              無效訂單
+              <small>VOID</small>
+            </span>
           </span>
           <span class="stub-copy">
-            <span class="stub-label">SCAN TO COLLECT</span>
+            <span class="stub-label">{{ isVoid(order) ? 'QR CODE VOID' : 'SCAN TO COLLECT' }}</span>
             <span class="stub-hint">
-              <Maximize2 :size="13" :stroke-width="1.75" aria-hidden="true" />
-              點擊放大 QR Code
+              <template v-if="isVoid(order)">QR Code 已停用</template>
+              <template v-else>
+                <Maximize2 :size="13" :stroke-width="1.75" aria-hidden="true" />
+                點擊放大 QR Code
+              </template>
             </span>
           </span>
         </button>
       </article>
     </div>
+
+    <!-- 取消訂單 (cancelledOrders): no QR code, what is owed back -->
+    <section v-if="cancelledOrders.length > 0" class="cancelled-orders" aria-labelledby="cancelled-title">
+      <p class="state-label"><span /> CANCELLED</p>
+      <h2 id="cancelled-title">已取消的訂單</h2>
+      <ul>
+        <li v-for="order in cancelledOrders" :key="order.id">
+          <router-link :to="{ name: 'order-detail', params: { id: order.id } }" class="cancelled-row">
+            <span class="cancelled-main">
+              <span class="cancelled-items">{{ itemSummary(order) }}</span>
+              <span class="cancelled-meta">
+                ORDER <span class="mono">{{ order.id }}</span> · {{ CANCEL_REASONS[order.cancelReason] || '已取消' }}
+              </span>
+            </span>
+            <span class="cancelled-side">
+              <span class="num">NT$ {{ Number(order.finalTotal || 0).toLocaleString() }}</span>
+              <span v-if="order.paid" class="refund-tag" :class="order.refundStatus">{{ refundText(order) }}</span>
+            </span>
+            <ArrowUpRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+          </router-link>
+        </li>
+      </ul>
+    </section>
 
     <q-dialog
       v-model="showQr"
@@ -303,10 +336,12 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { ArrowRight, ArrowUpRight, Maximize2, Sun, X } from 'lucide-vue-next'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
-import { fetchMyOrders } from 'src/services/orderService'
+import { fetchMyCancelledOrders, fetchMyOrders } from 'src/services/orderService'
+import { CANCEL_REASONS, REFUND_STATUS_LABELS } from 'src/data/cancellations'
 import { useAuthStore } from 'src/stores/auth'
 import { parseDate } from 'src/utils/datetime'
 import { renderOrderQr } from 'src/utils/qrcode'
+import { buyerInvalidText, isInvalidOrder } from 'src/utils/invalidOrders'
 
 // CSS sizes of the stub and dialog codes; both are drawn at 3x so they stay
 // sharp on phone screens (scanners read the dialog one)
@@ -329,6 +364,11 @@ const STATUS = {
     label: '待領票',
     hint: '已完成付款，領取紙本票券時請出示 QR Code'
   },
+  invalid: {
+    key: 'invalid',
+    label: '無效訂單',
+    hint: ''
+  },
   collected: {
     key: 'collected',
     label: '已領票',
@@ -349,6 +389,7 @@ const ORDER_TIME = new Intl.DateTimeFormat('zh-TW', {
 const auth = useAuthStore()
 
 const orders = ref([])
+const cancelledOrders = ref([])
 const loading = ref(true)
 const loadError = ref(false)
 const qrError = ref('')
@@ -381,7 +422,7 @@ async function renderQrs() {
 
   for (const order of orders.value) {
     const canvas = qrRefs.get(order.id)
-    if (!canvas) continue
+    if (!canvas || isVoid(order)) continue
 
     try {
       await drawQr(canvas, order, QR_THUMB)
@@ -397,7 +438,16 @@ async function loadOrders() {
   loadError.value = false
 
   try {
-    orders.value = await fetchMyOrders(auth.user.uid)
+    const [mine, cancelled] = await Promise.all([
+      fetchMyOrders(auth.user.uid),
+      // the list of tickets still shows if this one fails
+      fetchMyCancelledOrders(auth.user.uid).catch((error) => {
+        console.error(error)
+        return cancelledOrders.value
+      })
+    ])
+    orders.value = mine
+    cancelledOrders.value = cancelled
   } catch (error) {
     console.error(error)
     loadError.value = true
@@ -411,7 +461,7 @@ async function loadOrders() {
 onMounted(loadOrders)
 
 async function openQr(order) {
-  if (!order) return
+  if (!order || isVoid(order)) return
   qrError.value = ''
   activeOrder.value = order
   showQr.value = true
@@ -435,7 +485,11 @@ function ticketCount(order) {
   return itemsOf(order).reduce((total, item) => total + Number(item.quantity || 0), 0)
 }
 
+// 無效訂單 not yet collected: its QR code is not shown
+const isVoid = (order) => isInvalidOrder(order) && !order.delivered
+
 function statusOf(order) {
+  if (isVoid(order)) return { ...STATUS.invalid, hint: buyerInvalidText(order) }
   if (order.delivered) return STATUS.collected
   if (order.paid) return STATUS.paid
   return STATUS.pending
@@ -468,6 +522,11 @@ function formatOrderTime(value) {
 
   const parts = Object.fromEntries(ORDER_TIME.formatToParts(date).map((part) => [part.type, part.value]))
   return `${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`
+}
+
+function refundText(order) {
+  const amount = Number(order.refundAmount) || 0
+  return amount ? `${REFUND_STATUS_LABELS[order.refundStatus] || ''} NT$ ${amount.toLocaleString()}` : REFUND_STATUS_LABELS.none
 }
 
 function itemSummary(order) {

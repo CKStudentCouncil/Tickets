@@ -46,7 +46,7 @@
             :aria-expanded="menuOpen"
             @click.stop="toggleMenu"
           >
-            <q-icon :name="menuOpen ? 'close' : 'menu'" size="1.3rem" />
+            <component :is="menuOpen ? X : Menu" class="icon" :size="21" :stroke-width="1.75" aria-hidden="true" />
           </button>
 
           <!-- phones: dims the page behind the drawer, a tap closes it -->
@@ -147,7 +147,12 @@
     </header>
 
     <main class="page-container">
-      <router-view v-if="!auth.loading || route.meta.authOptional" :key="$route.fullPath" />
+      <!-- a new page for another query, except where the page keeps its own
+           state in the query (meta.keepOnQueryChange) -->
+      <router-view
+        v-if="!auth.loading || route.meta.authOptional"
+        :key="route.meta.keepOnQueryChange ? route.path : route.fullPath"
+      />
       <div v-else class="loading-screen" role="status">載入中…</div>
     </main>
 
@@ -158,6 +163,7 @@
           <nav class="footer-links">
             <router-link to="/">首頁</router-link>
             <router-link to="/orders">已購門票</router-link>
+            <router-link to="/report">檢舉黃牛</router-link>
             <router-link to="/policy">銷售條款</router-link>
             <router-link to="/terms">使用者條款</router-link>
             <router-link to="/survey">使用者問卷</router-link>
@@ -211,9 +217,10 @@
 import { computed, nextTick, onMounted, ref, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from 'src/stores/auth'
+import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
-import { ArrowRight, CircleQuestionMark, LogOut, X } from 'lucide-vue-next'
+import { ArrowRight, CircleQuestionMark, LogOut, Menu, X } from 'lucide-vue-next'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
 import GuideDialog from 'src/components/GuideDialog.vue'
 import { BUY_GUIDE_STEPS } from 'src/data/buyGuide'
@@ -224,6 +231,17 @@ const router = useRouter()
 const auth = useAuthStore()
 const shop = useShopStore()
 const toast = useToastStore()
+const scanDesk = useScanDeskStore()
+
+// A tab receiving a phone's scans (/admin/scan/desk) keeps receiving after a
+// reload, whichever admin page it is on
+watch(
+  () => auth.isManager,
+  (isManager) => {
+    if (isManager) scanDesk.resume(router)
+  },
+  { immediate: true }
+)
 
 // The router guard checks the opening time on the way in. A visitor already
 // in the shop goes back to Coming Soon if it turns out to be later: the
@@ -254,8 +272,8 @@ const navGroups = computed(() => {
       links: [
         { to: '/', label: '首頁', en: 'Home' },
         { to: '/intro', label: '舞會介紹', en: 'Intro' },
+        { to: '/about', label: '關於我們', en: 'About' },
         { to: '/performer', label: '社團與藝人', en: 'Lineup' },
-        { to: '/about', label: '關於我們', en: 'About' }
       ]
     },
     {
@@ -263,6 +281,7 @@ const navGroups = computed(() => {
       caption: 'TICKETS',
       links: [
         { to: '/orders', label: '已購門票', en: 'My Tickets' },
+        { to: '/report', label: '檢舉黃牛', en: 'Report Scalpers' },
         ...(auth.isSeller ? [{ to: '/sell', label: '登記賣票', en: 'Sell' }] : []),
         ...(auth.isOfficer ? [{ to: '/officer', label: '發公關票', en: 'Guest Tickets' }] : []),
         ...(auth.isPromoter ? [{ to: '/street', label: '路宣登記', en: 'Street Promotion' }] : [])
@@ -285,18 +304,23 @@ const navGroups = computed(() => {
     auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
     auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
+    auth.isSuperAdmin && { to: '/super_admin/trace', label: '截圖追查' },
     auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
     auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
     auth.isAdmin && { to: '/admin', label: '後台管理' },
     auth.isSuperAdmin && { to: '/admin/management', label: '票務管理' },
     auth.isSuperAdmin && { to: '/admin/account', label: '帳號管理' },
     //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
+    auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
+    auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI資料連線' },
     auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
-    auth.isManager && { to: '/admin/survey', label: '系統問卷管理' },
+    auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛注記管理' },
+    auth.isSuperAdmin && { to: '/super_admin/scalper-tips', label: '黃牛檢舉管理' },
+    auth.isSuperAdmin && { to: '/super_admin/survey', label: '系統問卷管理' },
     auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' },
     auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },
     auth.isSuperAdmin && { to: '/admin/performer', label: '社團與藝人管理' },
-    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' }
+    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' },
   ].filter(Boolean)
 
   if (staff.length) groups.push({ key: 'staff', caption: 'STAFF', links: staff, compact: true })
@@ -304,10 +328,11 @@ const navGroups = computed(() => {
 })
 
 // 購票教學 opens by itself on a device's first visit to the shop side
+// (not on pages for staff, nor those marked noBuyGuide)
 const BUY_GUIDE_SEEN_KEY = 'cksc.buyGuideSeen'
 const buyGuideOpen = ref(false)
 watch(
-  () => !auth.loading && !!route.name && !route.meta.isAdminSection,
+  () => !auth.loading && !!route.name && !route.meta.isAdminSection && !route.meta.noBuyGuide,
   (ready) => {
     if (ready && !isGuideSeen(BUY_GUIDE_SEEN_KEY)) buyGuideOpen.value = true
   },

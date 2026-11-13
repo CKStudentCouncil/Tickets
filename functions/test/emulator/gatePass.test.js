@@ -27,7 +27,7 @@ const uidOf = (name) => `uid-${name}`
 const as = (name) => ({ auth: { uid: uidOf(name), token: { email: `${name}@example.com`, email_verified: true } } })
 const rid = (label) => `req-${label}-0123456789`
 const order = (items, requestId, gatePass) => ({
-  orderPayload: { customerName: '測試', customerPhone: '0900000000', school: '北一女中', class: '101', number: '1', items },
+  orderPayload: { customerName: '測試', customerBirthday: '095/08/17', customerPhone: '0900000000', school: '北一女中', class: '101', number: '1', items },
   requestId,
   ...(gatePass ? { gatePass } : {})
 })

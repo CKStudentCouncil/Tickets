@@ -824,6 +824,7 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
+@import 'src/css/admin-buttons.scss';
 @import 'src/css/adminpage.scss';
 @import 'src/css/intromanagementpage.scss';
 </style>

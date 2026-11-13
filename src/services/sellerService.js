@@ -1,4 +1,5 @@
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -22,9 +23,15 @@ import { RETRYABLE, byCreatedAtDesc } from 'src/services/orderService'
 //   sellers/{email}                 the list, kept by super admins
 //   sellerRegistrations/{id}        created by registerSellerTickets
 //   sellerStats/summary             { total } registered by everyone
+//   sellerStats/ticketType          { id, name, price } of the program's type
+//   sellerPickups/{id}              { sellerEmail, quantity } each pickup,
+//                                   recorded by admins
+//   sellerPayments/{id}             { sellerEmail, amount } each payment (NT$),
+//                                   recorded by admins
 //   settings/sellerProgram          { enabled, ticketTypeId, goal }
 
 const registerCallable = httpsCallable(functions, 'registerSellerTickets')
+const updateQuantityCallable = httpsCallable(functions, 'updateSellerRegistrationQuantity')
 
 export const DEFAULT_SELLER_GOAL = 750
 
@@ -32,6 +39,11 @@ const programRef = () => doc(db, 'settings', 'sellerProgram')
 const summaryRef = () => doc(db, 'sellerStats', 'summary')
 const sellerRef = (email) => doc(db, 'sellers', email.trim().toLowerCase())
 const registrationRef = (id) => doc(db, 'sellerRegistrations', id)
+const pickupsRef = () => collection(db, 'sellerPickups')
+const paymentsRef = () => collection(db, 'sellerPayments')
+
+// NT$ one payment may record. Keep in sync with firestore.rules
+export const MAX_SELLER_PAYMENT = 1000000
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -60,6 +72,15 @@ export async function fetchSellerProgram() {
 }
 
 // readable by sellers and admins
+// { id, name, price } of the type sellers take from (sellerStats/ticketType,
+// written by functions/lib/storefront.js), or null; sellers cannot read the
+// ticket configuration itself
+export async function fetchSellerTicket() {
+  const snapshot = await getDoc(doc(db, 'sellerStats', 'ticketType'))
+  const ticket = snapshot.data()
+  return ticket?.id && ticket?.name ? { id: ticket.id, name: ticket.name, price: Number(ticket.price) || 0 } : null
+}
+
 export async function fetchSellerTotal() {
   const snapshot = await getDoc(summaryRef())
   return Number(snapshot.data()?.total) || 0
@@ -76,6 +97,18 @@ export async function fetchSellerEntry(email) {
 // other sellers' registrations
 export async function fetchMyRegistrations(uid) {
   const snapshot = await getDocs(query(collection(db, 'sellerRegistrations'), where('sellerUid', '==', uid)))
+  return snapshot.docs.map(toRegistration).sort(byCreatedAtDesc)
+}
+
+// Must filter on sellerEmail: the rules reject queries that could return
+// other sellers' pickups
+export async function fetchMyPickups(email) {
+  const snapshot = await getDocs(query(pickupsRef(), where('sellerEmail', '==', email.trim().toLowerCase())))
+  return snapshot.docs.map(toRegistration).sort(byCreatedAtDesc)
+}
+
+export async function fetchMyPayments(email) {
+  const snapshot = await getDocs(query(paymentsRef(), where('sellerEmail', '==', email.trim().toLowerCase())))
   return snapshot.docs.map(toRegistration).sort(byCreatedAtDesc)
 }
 
@@ -126,8 +159,47 @@ export async function fetchAllRegistrations() {
   return snapshot.docs.map(toRegistration)
 }
 
-// key: 'delivered' or 'paid'. Only that field is written, so two admins
-// recording pickup and payment at once do not undo each other.
+// Takes more tickets from the stock or gives some back, at once. Not
+// retried: a lost response shows up as the new quantity on the next load.
+export async function updateRegistrationQuantity(id, quantity, expectedQuantity) {
+  const { data } = await updateQuantityCallable({ registrationId: id, quantity, expectedQuantity })
+  return data
+}
+
+export async function fetchAllPickups() {
+  const snapshot = await getDocs(query(pickupsRef(), orderBy('createdAt', 'desc')))
+  return snapshot.docs.map(toRegistration)
+}
+
+// Returns the saved pickup, with the local time until the next load
+export async function addPickup(sellerEmail, quantity, createdByUid) {
+  const email = sellerEmail.trim().toLowerCase()
+  const ref = await addDoc(pickupsRef(), { sellerEmail: email, quantity, createdAt: serverTimestamp(), createdByUid })
+  return { id: ref.id, sellerEmail: email, quantity, createdAt: new Date(), createdByUid }
+}
+
+export function deletePickup(id) {
+  return deleteDoc(doc(db, 'sellerPickups', id))
+}
+
+export async function fetchAllPayments() {
+  const snapshot = await getDocs(query(paymentsRef(), orderBy('createdAt', 'desc')))
+  return snapshot.docs.map(toRegistration)
+}
+
+// amount in NT$; returns the saved payment, with the local time until the next load
+export async function addPayment(sellerEmail, amount, createdByUid) {
+  const email = sellerEmail.trim().toLowerCase()
+  const ref = await addDoc(paymentsRef(), { sellerEmail: email, amount, createdAt: serverTimestamp(), createdByUid })
+  return { id: ref.id, sellerEmail: email, amount, createdAt: new Date(), createdByUid }
+}
+
+export function deletePayment(id) {
+  return deleteDoc(doc(db, 'sellerPayments', id))
+}
+
+// key: 'delivered' or 'paid', from before pickups and payments were
+// recorded one by one; no page writes them now. Only that field is written.
 export function setRegistrationFlag(id, key, value, updatedByUid) {
   return updateDoc(registrationRef(id), { [key]: value, updatedAt: serverTimestamp(), updatedByUid })
 }

@@ -5,7 +5,7 @@
       <p class="eyebrow">後台管理</p>
       <h1>公關票</h1>
       <p class="page-intro">
-        幫幹部設定公關票額度，幹部在自己的頁面直接寄票或產生邀請連結；每張公關票附 QR Code 的邀請信約一分鐘內寄出，不佔票券庫存、不會收到繳費通知
+        幫幹部設定公關票額度，幹部在自己的頁面直接寄票或產生邀請連結；也能用登記連結讓一群人登記，審核後再寄出；每張公關票附 QR Code 的邀請信約一分鐘內寄出，不佔票券庫存、不會收到繳費通知
       </p>
     </div>
 
@@ -252,7 +252,7 @@
             </label>
           </div>
           <p v-if="inviteError" class="error" role="alert">{{ inviteError }}</p>
-          <button type="submit" class="btn" :disabled="creating || !validInviteQuantity">
+          <button type="submit" class="btn" :disabled="creating || !validTicketQuantity(inviteQuantity)">
             {{ creating ? '產生中...' : '產生邀請連結' }}
           </button>
         </form>
@@ -289,6 +289,234 @@
                   >
                     {{ revokingIds.has(invite.id) ? '撤銷中...' : '撤銷' }}
                   </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="signup-links-title">
+        <div class="notify-header">
+          <h2 id="signup-links-title">登記連結</h2>
+        </div>
+        <p class="panel-copy">
+          產生一條可以分享給一群人的連結：每個人用 Google 帳號登入、填上姓名登記，在下方「登記審核」核准後再寄出公關票；以班聯會名義寄出，不佔任何幹部的額度
+        </p>
+
+        <div v-if="createdSignupLink" class="new-link" role="status">
+          <p class="new-link-label">
+            新的登記連結・{{ createdSignupLink.title }}・每人 <span class="num">{{ createdSignupLink.quantity }}</span> 張
+          </p>
+          <div class="share-link">
+            <span class="mono">{{ signupUrl(createdSignupLink.id) }}</span>
+            <button type="button" class="btn" @click="copyText(signupUrl(createdSignupLink.id), '已複製登記連結')">複製連結</button>
+            <button type="button" class="btn-outline" @click="createdSignupLink = null">完成</button>
+          </div>
+        </div>
+
+        <form v-else class="send-form" @submit.prevent="createSignup">
+          <div class="form-grid">
+            <label class="field">
+              <span>名稱（登記的人會看到）</span>
+              <input
+                v-model="signupTitle"
+                type="text"
+                :maxlength="MAX_SIGNUP_TITLE"
+                autocomplete="off"
+                placeholder="例：歷屆大學長"
+                :disabled="creatingSignup"
+                required
+              >
+            </label>
+            <div class="field">
+              <span>每人張數</span>
+              <QuantityStepper v-model="signupQuantity" :max="MAX_GUEST_TICKETS" :disabled="creatingSignup" />
+            </div>
+          </div>
+          <p v-if="signupLinkError" class="error" role="alert">{{ signupLinkError }}</p>
+          <button type="submit" class="btn" :disabled="creatingSignup || !signupLinkValid">
+            {{ creatingSignup ? '產生中...' : '產生登記連結' }}
+          </button>
+        </form>
+
+        <template v-if="signupLoadError">
+          <p class="empty">登記連結載入失敗，請檢查網路後重試</p>
+          <button type="button" class="btn-outline" :disabled="refreshing" @click="load(false)">重新載入</button>
+        </template>
+        <template v-else>
+          <h3 class="sub-heading">所有登記連結 <span class="num">{{ signupLinks.length }}</span></h3>
+          <p v-if="signupLinks.length === 0" class="empty">還沒有登記連結</p>
+          <div v-else class="table-wrap">
+            <table class="signup-table">
+              <thead>
+                <tr>
+                  <th>名稱</th>
+                  <th>每人</th>
+                  <th>登記</th>
+                  <th>狀態</th>
+                  <th>產生時間</th>
+                  <th>連結</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in signupLinks" :key="item.id">
+                  <td class="strong note-cell">{{ item.title }}</td>
+                  <td><span class="num">{{ item.quantity }}</span> 張</td>
+                  <td>
+                    <template v-if="loadedLinkIds.has(item.id)">
+                      <span class="num">{{ statsOf(item.id).total }}</span> 人<span v-if="statsOf(item.id).pending" class="pending-count">・待審核 <span class="num">{{ statsOf(item.id).pending }}</span></span>
+                    </template>
+                    <!-- closed, with every sign-up handled: not loaded until asked -->
+                    <button
+                      v-else
+                      type="button"
+                      class="btn-outline btn-small"
+                      :disabled="linkBusyIds.has(item.id)"
+                      @click="showSignupsOf(item)"
+                    >
+                      {{ linkBusyIds.has(item.id) ? '載入中...' : '查看登記' }}
+                    </button>
+                  </td>
+                  <td>
+                    <span class="status" :class="{ on: item.open }">{{ item.open ? '登記中' : '已停止' }}</span>
+                  </td>
+                  <td class="num">{{ formatDateTime(item.createdAt) }}</td>
+                  <td>
+                    <button type="button" class="btn-outline btn-small" @click="copyText(signupUrl(item.id), '已複製登記連結')">複製</button>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn-outline btn-small"
+                      :disabled="linkBusyIds.has(item.id)"
+                      @click="toggleSignupLink(item)"
+                    >
+                      {{ item.open ? '停止登記' : '重新開放' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </section>
+
+      <section v-if="!signupLoadError" class="panel" aria-labelledby="signups-title">
+        <div class="notify-header">
+          <h2 id="signups-title">登記審核</h2>
+          <div class="ticket-type-header-actions">
+            <button type="button" class="btn-outline" :disabled="refreshing" @click="load(false)">
+              {{ refreshing ? '更新中...' : '重新整理' }}
+            </button>
+          </div>
+        </div>
+        <p class="panel-copy">
+          逐一核准或不通過登記的人；按「寄出公關票」後，邀請信約一分鐘內寄到他們登入的 Email；寄出前都可以改變審核結果；未通過的登記可以刪除，連結還在登記中的話對方可以再登記；已停止登記、登記也都處理完的連結，要在上方按「查看登記」才會列出
+        </p>
+
+        <p class="ledger-summary">
+          <span v-for="(label, key) in SIGNUP_STATUS" :key="key">{{ label }} <strong class="num">{{ signupCounts[key] }}</strong></span>
+        </p>
+
+        <div class="signup-filters">
+          <label class="field source-filter">
+            <span>登記連結</span>
+            <select v-model="signupLinkFilter" class="select-field">
+              <option value="">全部</option>
+              <option v-for="item in loadedLinks" :key="item.id" :value="item.id">{{ item.title }}</option>
+            </select>
+          </label>
+          <label class="field source-filter">
+            <span>狀態</span>
+            <select v-model="signupStatusFilter" class="select-field">
+              <option value="">全部</option>
+              <option v-for="(label, key) in SIGNUP_STATUS" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </label>
+        </div>
+
+        <div v-if="linkPending.length || linkApproved.length || linkRejected.length || sendProgress" class="signup-batch">
+          <button
+            v-if="linkPending.length"
+            type="button"
+            class="btn-outline"
+            :disabled="batchBusy"
+            @click="approveAll"
+          >
+            {{ batchAction === 'approve' ? '核准中...' : `核准全部待審核（${linkPending.length} 位）` }}
+          </button>
+          <button
+            v-if="linkApproved.length || sendProgress"
+            type="button"
+            class="btn"
+            :disabled="batchBusy"
+            @click="sendApproved"
+          >
+            {{ sendProgress ? `寄出中 ${sendProgress.done}/${sendProgress.total}...` : `寄出公關票（${linkApproved.length} 位已核准，共 ${ticketsFor(linkApproved)} 張）` }}
+          </button>
+          <button
+            v-if="linkRejected.length"
+            type="button"
+            class="btn-outline danger"
+            :disabled="batchBusy"
+            @click="removeSignups(linkRejected)"
+          >
+            {{ batchAction === 'delete' ? '刪除中...' : `刪除未通過的登記（${linkRejected.length} 位）` }}
+          </button>
+        </div>
+
+        <p v-if="signups.length === 0" class="empty">還沒有人登記</p>
+        <p v-else-if="shownSignups.length === 0" class="empty">沒有符合的登記</p>
+        <div v-else class="table-wrap">
+          <table class="signup-table">
+            <thead>
+              <tr>
+                <th>姓名</th>
+                <th>Email</th>
+                <th>備註</th>
+                <th>登記連結</th>
+                <th>登記時間</th>
+                <th>狀態</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in shownSignups" :key="item.key">
+                <td class="strong">{{ item.name }}</td>
+                <td>
+                  <span class="mono">{{ item.email }}</span>
+                  <template v-if="item.status !== 'sent'">
+                    <span v-if="ticketFor(item.email)" class="warning-tag">已收過公關票</span>
+                    <span v-else-if="repeatedEmails.has(item.email)" class="warning-tag">另有登記</span>
+                  </template>
+                </td>
+                <td class="note-cell">{{ item.note || '—' }}</td>
+                <td class="note-cell">{{ linkById[item.linkId]?.title || '—' }}</td>
+                <td class="num">{{ formatDateTime(item.createdAt) }}</td>
+                <td>
+                  <span class="status" :class="`signup-${item.status}`">{{ SIGNUP_STATUS[item.status] || item.status }}</span>
+                  <span v-if="item.status !== 'sent' && item.deletedOrderId" class="warning-tag">公關票已刪除</span>
+                </td>
+                <td :class="{ mono: item.status === 'sent' }">
+                  <div v-if="item.status !== 'sent'" class="row-actions">
+                    <template v-if="item.status === 'pending'">
+                      <button type="button" class="btn btn-small" :disabled="rowBusy(item)" @click="review([item], 'approved')">核准</button>
+                      <button type="button" class="btn-outline btn-small danger" :disabled="rowBusy(item)" @click="review([item], 'rejected')">不通過</button>
+                    </template>
+                    <template v-else-if="item.status === 'approved'">
+                      <button type="button" class="btn btn-small" :disabled="rowBusy(item)" @click="sendOne(item)">
+                        {{ signupBusy.has(item.key) ? '寄出中...' : '寄出' }}
+                      </button>
+                      <button type="button" class="btn-outline btn-small" :disabled="rowBusy(item)" @click="review([item], 'pending')">取消核准</button>
+                    </template>
+                    <template v-else>
+                      <button type="button" class="btn-outline btn-small" :disabled="rowBusy(item)" @click="review([item], 'pending')">重新審核</button>
+                      <button type="button" class="btn-outline btn-small danger" :disabled="rowBusy(item)" @click="removeSignups([item])">刪除</button>
+                    </template>
+                  </div>
+                  <router-link v-else-if="item.orderId" :to="{ name: 'admin-order-detail', params: { id: item.orderId } }">{{ item.orderId }}</router-link>
                 </td>
               </tr>
             </tbody>
@@ -337,7 +565,7 @@
               <tr v-for="ticket in shownTickets" :key="ticket.id">
                 <td class="strong">{{ ticket.customerName }}</td>
                 <td>
-                  {{ guestSourceText(ticket) }}<span v-if="ticket.inviteId" class="via">・連結<template v-if="notes[ticket.inviteId]">（{{ notes[ticket.inviteId] }}）</template></span>
+                  {{ guestSourceText(ticket) }}<span v-if="ticket.inviteId" class="via">・連結<template v-if="notes[ticket.inviteId]">（{{ notes[ticket.inviteId] }}）</template></span><span v-else-if="ticket.signupLinkId" class="via">・登記<template v-if="linkById[ticket.signupLinkId]">（{{ linkById[ticket.signupLinkId].title }}）</template></span>
                 </td>
                 <td class="num">{{ quantityOf(ticket) }}</td>
                 <td>
@@ -360,29 +588,48 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import QuantityStepper from 'src/components/QuantityStepper.vue'
 import { SITE_URL } from 'src/config/app'
-import { MAX_GUEST_TICKETS, MAX_INVITE_NOTE, MAX_OFFICER_QUOTA, guestSourceText } from 'src/data/guests'
+import {
+  MAX_GUEST_TICKETS,
+  MAX_INVITE_NOTE,
+  MAX_OFFICER_QUOTA,
+  MAX_SIGNUP_TITLE,
+  SIGNUP_STATUS,
+  guestSourceText,
+  validTicketQuantity
+} from 'src/data/guests'
 import {
   addOfficer,
   createCouncilInvite,
+  createSignupLink,
   deleteOfficer,
+  deleteSignups,
   fetchAllInviteNotes,
   fetchAllInvites,
   fetchGuestTickets,
   fetchOfficers,
+  fetchSignupLinks,
+  fetchSignups,
+  hasWaitingSignups,
   inviteUrl,
   quantityOf,
   remainingOf,
+  reviewSignups,
   revokeOfficerInvite,
   sendGuestInvitation,
+  sendSignupTicket,
+  setSignupLinkOpen,
+  signupUrl,
   updateOfficer
 } from 'src/services/guestService'
-import { createRequestId } from 'src/services/orderService'
+import { byCreatedAtDesc, createRequestId } from 'src/services/orderService'
 import { formatDateTime } from 'src/utils/datetime'
 import { EMAIL_STATUS } from 'src/utils/orderBackup'
 
+const auth = useAuthStore()
 const toast = useToastStore()
 
 const OFFICER_PAGE_URL = `${SITE_URL}/officer`
@@ -429,9 +676,78 @@ const inviteError = ref('')
 // the link just made, shown until it is copied
 const createdInvite = ref(null)
 const revokingIds = reactive(new Set())
-const validInviteQuantity = computed(
-  () => Number.isInteger(inviteQuantity.value) && inviteQuantity.value >= 1 && inviteQuantity.value <= MAX_GUEST_TICKETS
+
+// 登記連結: one link for a group, whose sign-ups wait for review here
+const signupLinks = ref([])
+// the sign-ups of the links in loadedLinkIds, each with `key` (its path),
+// linkId and uid
+const signups = ref([])
+// The links whose sign-ups are on the page: the open ones, those with
+// sign-ups still to review or send, and any shown with 查看登記. A closed
+// link whose sign-ups are all handled waits to be asked.
+const loadedLinkIds = ref(new Set())
+// the sign-up links failed to load; the rest of the page still works
+const signupLoadError = ref(false)
+const signupTitle = ref('')
+const signupQuantity = ref(1)
+const creatingSignup = ref(false)
+const signupLinkError = ref('')
+// the link just made, shown until it is copied
+const createdSignupLink = ref(null)
+// links being closed, reopened or loaded
+const linkBusyIds = reactive(new Set())
+const signupLinkValid = computed(() => signupTitle.value.trim() !== '' && validTicketQuantity(signupQuantity.value))
+const linkById = computed(() => Object.fromEntries(signupLinks.value.map((item) => [item.id, item])))
+const loadedLinks = computed(() => signupLinks.value.filter((item) => loadedLinkIds.value.has(item.id)))
+// { [linkId]: { total, pending } }, in one pass over the sign-ups
+const signupStats = computed(() => {
+  const stats = {}
+  for (const item of signups.value) {
+    const entry = (stats[item.linkId] ||= { total: 0, pending: 0 })
+    entry.total++
+    if (item.status === 'pending') entry.pending++
+  }
+  return stats
+})
+const NO_SIGNUPS = { total: 0, pending: 0 }
+const statsOf = (linkId) => signupStats.value[linkId] || NO_SIGNUPS
+// emails signed up on more than one link (rejected ones aside), each of
+// which could be sent a ticket
+const repeatedEmails = computed(() => {
+  const counts = new Map()
+  for (const item of signups.value) {
+    if (item.status !== 'rejected') counts.set(item.email, (counts.get(item.email) || 0) + 1)
+  }
+  return new Set([...counts].filter(([, count]) => count > 1).map(([email]) => email))
+})
+
+// the review: by link, then by status
+const signupLinkFilter = ref('')
+const signupStatusFilter = ref('')
+// sign-ups being reviewed, sent or deleted, by key
+const signupBusy = reactive(new Set())
+// 'approve' or 'delete' while that batch button's write is under way
+const batchAction = ref('')
+// { done, total } while approved sign-ups are being sent
+const sendProgress = ref(null)
+const batchBusy = computed(() => batchAction.value !== '' || sendProgress.value !== null)
+const rowBusy = (item) => batchBusy.value || signupBusy.has(item.key)
+
+const linkSignups = computed(() =>
+  signupLinkFilter.value ? signups.value.filter((item) => item.linkId === signupLinkFilter.value) : signups.value
 )
+const shownSignups = computed(() =>
+  signupStatusFilter.value ? linkSignups.value.filter((item) => item.status === signupStatusFilter.value) : linkSignups.value
+)
+const signupCounts = computed(() => {
+  const counts = Object.fromEntries(Object.keys(SIGNUP_STATUS).map((key) => [key, 0]))
+  for (const item of linkSignups.value) if (item.status in counts) counts[item.status]++
+  return counts
+})
+const linkPending = computed(() => linkSignups.value.filter((item) => item.status === 'pending'))
+const linkApproved = computed(() => linkSignups.value.filter((item) => item.status === 'approved'))
+const linkRejected = computed(() => linkSignups.value.filter((item) => item.status === 'rejected'))
+const ticketsFor = (items) => items.reduce((sum, item) => sum + (Number(linkById.value[item.linkId]?.quantity) || 0), 0)
 
 const validQuota = (quota, min = 0) => Number.isInteger(quota) && quota >= min && quota <= MAX_OFFICER_QUOTA
 
@@ -466,11 +782,7 @@ const earlierTicket = computed(() => ticketFor(form.value.email))
 
 const formValid = computed(() => {
   const { name, email, quantity } = form.value
-  return (
-    name.trim() !== '' &&
-    EMAIL_PATTERN.test(email.trim()) &&
-    Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_GUEST_TICKETS
-  )
+  return name.trim() !== '' && EMAIL_PATTERN.test(email.trim()) && validTicketQuantity(quantity)
 })
 
 const shownTickets = computed(() => {
@@ -486,12 +798,21 @@ const deliveredCount = computed(() =>
 // any change to the details asks for another look
 watch(form, () => { directReview.value = false }, { deep: true })
 
-// `showLoading` false keeps the page up while the lists refresh
+// Everything on the page; `showLoading` false keeps the page up while the
+// lists refresh. The sign-up links load apart, so a failure there leaves the
+// officers, links and tickets working.
 async function load(showLoading = true) {
   if (showLoading) loading.value = true
   else refreshing.value = true
-  loadError.value = false
+  await Promise.all([loadGuests(showLoading), loadSignups()])
+  loading.value = false
+  refreshing.value = false
+}
 
+// Officers, invite links and their notes, and every ticket; never throws.
+// `showLoading` as for load: whether a failure takes the whole page.
+async function loadGuests(showLoading = false) {
+  loadError.value = false
   try {
     const [officerList, inviteList, sent, noteMap] = await Promise.all([
       fetchOfficers(),
@@ -507,9 +828,50 @@ async function load(showLoading = true) {
     console.error('Load guests error:', error)
     if (showLoading) loadError.value = true
     else toast.show('重新整理失敗，請稍後再試')
+  }
+}
+
+// The sign-up links and the sign-ups of those in loadedLinkIds; never
+// throws. A failure shows in the sign-up panels alone.
+async function loadSignups() {
+  try {
+    const links = await fetchSignupLinks()
+    const wanted = await Promise.all(
+      links.map((link) => link.open || loadedLinkIds.value.has(link.id) || hasWaitingSignups(link.id))
+    )
+    const ids = links.filter((_, i) => wanted[i]).map((link) => link.id)
+    signups.value = await fetchSignups(ids)
+    signupLinks.value = links
+    loadedLinkIds.value = new Set(ids)
+    signupLoadError.value = false
+  } catch (error) {
+    console.error('Load sign-ups error:', error)
+    signupLoadError.value = true
+  }
+}
+
+// the ledger and the 已收過公關票 tags, after tickets went out
+async function loadTickets() {
+  try {
+    tickets.value = await fetchGuestTickets()
+  } catch (error) {
+    console.error('Load guest tickets error:', error)
+  }
+}
+
+// a closed link whose sign-ups are all handled, picked in the links table
+async function showSignupsOf(link) {
+  linkBusyIds.add(link.id)
+  try {
+    const list = await fetchSignups([link.id])
+    signups.value = [...signups.value.filter((item) => item.linkId !== link.id), ...list].sort(byCreatedAtDesc)
+    loadedLinkIds.value = new Set([...loadedLinkIds.value, link.id])
+    signupLinkFilter.value = link.id
+  } catch (error) {
+    console.error('Load link sign-ups error:', error)
+    toast.show('載入失敗，請稍後再試')
   } finally {
-    loading.value = false
-    refreshing.value = false
+    linkBusyIds.delete(link.id)
   }
 }
 
@@ -526,7 +888,7 @@ async function submitOfficer() {
     })
     toast.show(`已新增幹部 ${newOfficer.value.name.trim()}`)
     newOfficer.value = emptyOfficer()
-    await load(false)
+    await loadGuests()
   } catch (error) {
     console.error('Add officer error:', error)
     // the rules refuse a second create of the same email
@@ -555,7 +917,7 @@ async function saveOfficer(item) {
     await updateOfficer(item.id, { name: editForm.value.name.trim(), quota: editForm.value.quota })
     editingId.value = null
     toast.show('已更新幹部額度')
-    await load(false)
+    await loadGuests()
   } catch (error) {
     console.error('Update officer error:', error)
     // the rules refuse a quota below what the officer has used meanwhile
@@ -584,10 +946,16 @@ async function removeOfficer(item) {
   }
 }
 
-// The send whose outcome is unknown (the response was lost). Sending the
-// same again reuses its requestId, so the server returns that ticket
-// instead of creating a second one.
-let pending = null
+// Each form's call whose outcome is unknown (the response was lost). Making
+// the same call again reuses its requestId, so the server returns that
+// ticket or link instead of making a second one. One per form, so a call
+// from one form never drops another's.
+const pending = {}
+function requestIdFor(kind, input) {
+  const key = JSON.stringify(input)
+  if (pending[kind]?.key !== key) pending[kind] = { key, requestId: createRequestId() }
+  return pending[kind].requestId
+}
 
 // definite refusals, explained by the server's message
 const REFUSALS = ['functions/invalid-argument', 'functions/permission-denied', 'functions/failed-precondition']
@@ -608,20 +976,18 @@ async function sendDirect() {
     email: form.value.email.trim().toLowerCase(),
     quantity: form.value.quantity
   }
-  const key = JSON.stringify(input)
-  if (pending?.key !== key) pending = { key, requestId: createRequestId() }
 
   try {
-    const { id } = await sendGuestInvitation({ ...input, requestId: pending.requestId })
-    pending = null
+    const { id } = await sendGuestInvitation({ ...input, requestId: requestIdFor('direct', input) })
+    pending.direct = null
     form.value = emptyForm()
     toast.show(`已建立公關票 ${id}，邀請信約一分鐘內寄出`, 6000)
-    await load(false)
+    await loadGuests()
   } catch (error) {
     console.error('Send guest invitation error:', error)
     if (REFUSALS.includes(error?.code)) {
       // nothing was created: the next try is a new send
-      pending = null
+      pending.direct = null
       directError.value = error.message
     } else {
       directError.value = '寄送失敗，請稍後再試（再按一次不會重複寄送）'
@@ -632,25 +998,23 @@ async function sendDirect() {
 }
 
 async function createInvite() {
-  if (!validInviteQuantity.value || creating.value) return
+  if (!validTicketQuantity(inviteQuantity.value) || creating.value) return
 
   creating.value = true
   inviteError.value = ''
   const input = { quantity: inviteQuantity.value, note: inviteNote.value.trim() }
-  const key = JSON.stringify({ invite: input })
-  if (pending?.key !== key) pending = { key, requestId: createRequestId() }
 
   try {
-    const { id } = await createCouncilInvite({ ...input, requestId: pending.requestId })
-    pending = null
+    const { id } = await createCouncilInvite({ ...input, requestId: requestIdFor('invite', input) })
+    pending.invite = null
     createdInvite.value = { id, ...input }
     inviteQuantity.value = 1
     inviteNote.value = ''
-    await load(false)
+    await loadGuests()
   } catch (error) {
     console.error('Create council invite error:', error)
     if (REFUSALS.includes(error?.code)) {
-      pending = null
+      pending.invite = null
       inviteError.value = error.message
     } else {
       inviteError.value = '產生失敗，請稍後再試（再按一次不會重複產生）'
@@ -675,8 +1039,211 @@ async function revoke(invite) {
     toast.show(REFUSALS.includes(error?.code) ? error.message : '撤銷失敗，請稍後再試')
   } finally {
     revokingIds.delete(invite.id)
-    await load(false)
+    await loadGuests()
   }
+}
+
+/* ---------- 登記連結 ---------- */
+
+async function createSignup() {
+  if (!signupLinkValid.value || creatingSignup.value) return
+
+  creatingSignup.value = true
+  signupLinkError.value = ''
+  const input = { title: signupTitle.value.trim(), quantity: signupQuantity.value }
+
+  try {
+    const { id } = await createSignupLink({ ...input, requestId: requestIdFor('signupLink', input) })
+    pending.signupLink = null
+    createdSignupLink.value = { id, ...input }
+    signupTitle.value = ''
+    signupQuantity.value = 1
+    await loadSignups()
+  } catch (error) {
+    console.error('Create sign-up link error:', error)
+    if (REFUSALS.includes(error?.code)) {
+      pending.signupLink = null
+      signupLinkError.value = error.message
+    } else {
+      signupLinkError.value = '產生失敗，請稍後再試（再按一次不會重複產生）'
+    }
+  } finally {
+    creatingSignup.value = false
+  }
+}
+
+// closing keeps the sign-ups so far, for review and sending
+async function toggleSignupLink(item) {
+  const open = !item.open
+  linkBusyIds.add(item.id)
+  try {
+    await setSignupLinkOpen(item.id, open)
+    item.open = open
+    toast.show(open ? `已重新開放「${item.title}」登記` : `已停止「${item.title}」登記，已登記的人仍可審核與寄出`)
+  } catch (error) {
+    console.error('Toggle sign-up link error:', error)
+    toast.show('更新失敗，請稍後再試')
+  } finally {
+    linkBusyIds.delete(item.id)
+  }
+}
+
+function reviewedText(items, status) {
+  const who = items.length > 1 ? `${items.length} 位` : items[0].name
+  return { approved: `已核准 ${who}`, rejected: `已將 ${who} 設為不通過`, pending: `已將 ${who} 改回待審核` }[status]
+}
+
+// Of a batch write that failed (writeInBatches in guestService.js), how many
+// went through first
+const doneBefore = (error) => Number(error?.done) || 0
+
+// `status`: 'approved', 'rejected' or back to 'pending'. Each names the
+// sign-up as shown here, so one its guest changed since is refused.
+async function review(items, status) {
+  items.forEach((item) => signupBusy.add(item.key))
+  try {
+    await reviewSignups(items, status, auth.user.uid)
+    items.forEach((item) => { item.status = status })
+    toast.show(reviewedText(items, status))
+  } catch (error) {
+    console.error('Review sign-ups error:', error)
+    // the rules refuse a sign-up sent, or changed by its guest, meanwhile
+    const done = doneBefore(error)
+    const reason = '登記可能剛被修改或寄出，已重新整理'
+    toast.show(done ? `已更新 ${done} 位；其餘 ${items.length - done} 位更新失敗：${reason}` : `更新失敗：${reason}`, 6000)
+    await loadSignups()
+  } finally {
+    items.forEach((item) => signupBusy.delete(item.key))
+  }
+}
+
+async function approveAll() {
+  const items = [...linkPending.value]
+  if (items.length === 0 || batchBusy.value) return
+  const reopened = items.filter((item) => item.deletedOrderId).length
+  const note = reopened ? `其中 ${reopened} 位的公關票曾被刪除` : ''
+  if (!window.confirm(`確定要核准全部 ${items.length} 位待審核的登記嗎？${note}`)) return
+
+  batchAction.value = 'approve'
+  try {
+    await review(items, 'approved')
+  } finally {
+    batchAction.value = ''
+  }
+}
+
+// Rejected sign-ups only (firestore.rules); whoever is deleted may sign up
+// again while the link is open
+async function removeSignups(items) {
+  if (items.length === 0 || batchBusy.value || items.some((item) => signupBusy.has(item.key))) return
+  const who = items.length > 1 ? `這 ${items.length} 位未通過的登記` : `${items[0].name} 的登記`
+  if (!window.confirm(`確定要刪除${who}嗎？刪除後無法復原；連結還在登記中的話，對方可以再登記`)) return
+
+  if (items.length > 1) batchAction.value = 'delete'
+  items.forEach((item) => signupBusy.add(item.key))
+  try {
+    await deleteSignups(items)
+    const keys = new Set(items.map((item) => item.key))
+    signups.value = signups.value.filter((item) => !keys.has(item.key))
+    toast.show(items.length > 1 ? `已刪除 ${items.length} 位未通過的登記` : `已刪除 ${items[0].name} 的登記`)
+  } catch (error) {
+    console.error('Delete sign-ups error:', error)
+    const done = doneBefore(error)
+    toast.show(done ? `已刪除 ${done} 位；其餘 ${items.length - done} 位刪除失敗，已重新整理` : '刪除失敗：登記可能剛被改變，已重新整理', 6000)
+    await loadSignups()
+  } finally {
+    items.forEach((item) => signupBusy.delete(item.key))
+    batchAction.value = ''
+  }
+}
+
+// "王大明、陳小華" or "王大明、陳小華、林小美 等 5 位"
+const namesOf = (items) =>
+  items.length > 3 ? `${items.slice(0, 3).map((item) => item.name).join('、')} 等 ${items.length} 位` : items.map((item) => item.name).join('、')
+
+// Sends each sign-up, as shown here, its ticket, a few at a time; one
+// email's sign-ups go one after another, so the server sees the first
+// ticket before it decides on the next. Each call is safe to repeat: a
+// sign-up already sent returns its order. Returns { sent, failures,
+// duplicates }: those whose email already has a 公關票, unless `allowDuplicate`.
+async function sendEach(items, allowDuplicate) {
+  sendProgress.value = { done: 0, total: items.length }
+  const byEmail = new Map()
+  for (const item of items) byEmail.set(item.email, [...(byEmail.get(item.email) || []), item])
+  const queue = [...byEmail.values()]
+  const failures = []
+  const duplicates = []
+
+  const worker = async () => {
+    while (queue.length) {
+      for (const item of queue.shift()) {
+        signupBusy.add(item.key)
+        try {
+          const { id } = await sendSignupTicket(item, allowDuplicate)
+          Object.assign(item, { status: 'sent', orderId: id })
+        } catch (error) {
+          if (error?.code === 'functions/already-exists' && error.details?.duplicate) {
+            duplicates.push(item)
+          } else {
+            console.error('Send sign-up ticket error:', error)
+            failures.push(error)
+          }
+        } finally {
+          signupBusy.delete(item.key)
+          sendProgress.value.done++
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker))
+  sendProgress.value = null
+  return { sent: items.length - failures.length - duplicates.length, failures, duplicates }
+}
+
+// Sends the sign-ups their tickets; those whose email already has a 公關票
+// go only after a second yes
+async function sendSignups(items) {
+  const first = await sendEach(items, false)
+  let { sent, failures } = first
+  let skipped = 0
+  if (first.duplicates.length) {
+    if (window.confirm(`${namesOf(first.duplicates)} 的 Email 已經收過公關票，仍要再寄一份嗎？`)) {
+      const again = await sendEach(first.duplicates, true)
+      sent += again.sent
+      failures = [...failures, ...again.failures]
+    } else {
+      skipped = first.duplicates.length
+    }
+  }
+
+  if (failures.length === 0 && skipped === 0) {
+    toast.show(`已寄出 ${sent} 位的公關票，邀請信約一分鐘內寄到`, 6000)
+  } else if (sent || failures.length) {
+    // nothing to say when the only ones left are those just declined
+    const parts = [`已寄出 ${sent} 位`]
+    if (failures.length) {
+      const reason = REFUSALS.includes(failures[0]?.code) ? failures[0].message : '請稍後再試（再按一次不會重複寄送）'
+      parts.push(`${failures.length} 位失敗：${reason}`)
+    }
+    if (skipped) parts.push(`${skipped} 位已收過公關票，沒有寄出`)
+    toast.show(parts.join('；'), 8000)
+  }
+  // the ledger below shows the new tickets; a refusal may mean sign-ups changed
+  await Promise.all([loadTickets(), failures.length ? loadSignups() : null])
+}
+
+function sendOne(item) {
+  if (batchBusy.value || signupBusy.has(item.key)) return
+  const quantity = Number(linkById.value[item.linkId]?.quantity) || 0
+  if (!window.confirm(`確定要寄出 ${quantity} 張公關票給 ${item.name}（${item.email}）嗎？`)) return
+  sendSignups([item])
+}
+
+function sendApproved() {
+  const items = [...linkApproved.value]
+  if (items.length === 0 || batchBusy.value) return
+  if (!window.confirm(`確定要寄出公關票給 ${items.length} 位已核准的登記者嗎？共 ${ticketsFor(items)} 張，邀請信會寄到他們登入的 Email`)) return
+  sendSignups(items)
 }
 
 async function copyText(text, message) {

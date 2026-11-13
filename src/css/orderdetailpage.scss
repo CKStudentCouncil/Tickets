@@ -142,7 +142,7 @@
   background: transparent;
   color: var(--lunar);
 
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .btn-sm:hover:not(:disabled) {
@@ -199,7 +199,7 @@
 .panel-head .panel-tag {
   color: var(--lunar);
   font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .08em;
 }
 
@@ -271,7 +271,211 @@
   color: #e0a0a0;
 }
 
-/* ---------- buyer identity (學生 / 社會人士, staff only) ---------- */
+/* ---------- staff: summary, 領票 and 付款 ---------- */
+
+.summary-card {
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  background: linear-gradient(145deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015));
+}
+
+.summary-card p {
+  margin: 0;
+}
+
+.summary-name {
+  font-family: 'Noto Sans TC', 'Manrope', sans-serif;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.summary-meta,
+.summary-items {
+  margin-top: 6px !important;
+  color: rgba(242, 240, 233, .72);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--lunar);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status-chip.good {
+  border-color: rgba(119, 191, 139, .55);
+  background: rgba(119, 191, 139, .12);
+  color: #8fd1a1;
+}
+
+.status-chip.pending {
+  border-color: rgba(228, 164, 104, .55);
+  background: rgba(228, 164, 104, .1);
+  color: var(--ember);
+}
+
+.summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.btn-sm.danger {
+  border-color: rgba(201, 120, 120, .45);
+  color: var(--danger);
+}
+
+.btn-sm.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: rgba(201, 120, 120, .1);
+}
+
+/* 領票 and 付款 side by side, also on a phone */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.status-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+}
+
+.status-box h2 {
+  margin: 0;
+  color: var(--lunar);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+
+.status-box p {
+  margin: 0;
+}
+
+.status-value {
+  font-family: 'Noto Sans TC', 'Manrope', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.status-box.good {
+  border-color: rgba(119, 191, 139, .5);
+  background: rgba(119, 191, 139, .07);
+}
+
+.status-box.good .status-value {
+  color: #8fd1a1;
+}
+
+.status-box.pending {
+  border-color: rgba(228, 164, 104, .5);
+  background: rgba(228, 164, 104, .07);
+}
+
+.status-box.pending .status-value {
+  color: var(--ember);
+}
+
+.status-note {
+  color: rgba(242, 240, 233, .5);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.status-box .btn-sm {
+  margin-top: 4px;
+}
+
+/* 紙本票號 (TicketSerialBox.vue) */
+.status-serials {
+  align-self: stretch;
+  margin-top: 8px;
+}
+
+.summary-card + .status-grid,
+.qr-check + .status-grid,
+.check-meta + .status-grid {
+  margin-top: 10px;
+}
+
+/* ---------- 取消訂單 ---------- */
+
+
+
+.cancel-row {
+  margin: 14px 0 0;
+}
+
+/* super admins only; a full-size target, quieter than the check-in buttons */
+.btn-outline.cancel-action {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-color: rgba(201, 120, 120, .45);
+  color: var(--danger);
+}
+
+.btn-outline.cancel-action:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: #e0a0a0;
+  background: rgba(201, 120, 120, .06);
+}
+
+.cancelled-alert {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- 領票: the check-in station (PickupStation.vue) ---------- */
+
+.pickup-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ember);
+  font-family: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
 
 .identity-check {
   margin: 12px 0 0;
@@ -603,8 +807,8 @@
 
   border-top: 1px solid var(--line-soft);
 
-  color: rgba(242, 240, 233, 0.35);
-  font-size: 10.5px;
+  color: rgba(242, 240, 233, 0.55);
+  font-size: 11px;
   letter-spacing: .04em;
 }
 
@@ -701,4 +905,29 @@
     flex-direction: column;
     gap: 6px;
   }
+
+}
+/* ---------- 無效訂單 (buyer view): in place of the QR code ---------- */
+
+.order-qr-card.invalid-card {
+  border-color: rgba(201, 120, 120, .38);
+  background: rgba(201, 120, 120, .07);
+  text-align: center;
+}
+
+.invalid-card-title {
+  margin: 0;
+  color: #e0a0a0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.invalid-card-text {
+  max-width: 36ch;
+  margin: 0;
+  color: rgba(242, 240, 233, .75);
+  font-size: 14px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }

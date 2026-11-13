@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浮水印測試頁</title>
+<!-- A stand-in for the real site (dark storefront, poster, ticket cards, an
+     order with lots of text) to screenshot with the watermark on it. -->
+<style>
+  :root { --void:#07090c; --surface:#11151a; --lunar:#a4aaaf; --off-white:#f2eee5; --ember:#e7b47b; --line:rgba(242,238,229,.16); }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--void); color:var(--off-white); font-family:'Noto Sans TC','Noto Sans CJK TC',sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--line); }
+  header b { letter-spacing:.2em; }
+  header nav a { color:var(--lunar); margin-left:20px; font-size:14px; }
+  .hero { position:relative; height:340px; overflow:hidden; }
+  .hero img { width:100%; height:100%; object-fit:cover; opacity:.85; }
+  .hero h1 { position:absolute; left:24px; bottom:24px; margin:0; font-size:40px; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:20px; padding:24px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card h2 { margin:0 0 8px; font-size:20px; }
+  .card p { color:var(--lunar); line-height:1.7; margin:0 0 12px; font-size:14px; }
+  .price { font-size:28px; color:var(--ember); font-weight:700; }
+  button { background:var(--ember); color:#16110a; border:0; border-radius:999px; padding:12px 22px; font-weight:700; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:8px 0; border-bottom:1px solid var(--line); color:var(--lunar); }
+  td:last-child { text-align:right; color:var(--off-white); }
+  .light { background:#f6f4ef; color:#1b1b1b; }
+  .light p, .light td { color:#555; }
+  /* ?theme=light: the same page on light backgrounds */
+  body.theme-light { --void:#f4f2ec; --surface:#ffffff; --lunar:#5c6166; --off-white:#1b1b1b; --ember:#a8651c; --line:rgba(0,0,0,.14); }
+  body.theme-light .light { background:#fff; }
+  .qr { width:120px; height:120px; background:
+    repeating-linear-gradient(90deg,#000 0 6px,#fff 6px 12px),
+    repeating-linear-gradient(0deg,#000 0 6px,#fff 6px 12px); background-blend-mode:difference; border:8px solid #fff; }
+</style>
+</head>
+<body>
+<header><b>CK PARTY NIGHT</b><nav><a>購票</a><a>我的訂單</a><a>常見問題</a><a>登入</a></nav></header>
+<section class="hero"><img src="/public/hero.jpg" alt=""><h1>2026 建中舞會</h1></section>
+<main>
+  <div class="card">
+    <h2>一階票</h2>
+    <p>限本校學生購買，每人限購兩張。入場時請出示學生證與電子票券 QR Code，未出示者恕不受理。</p>
+    <div class="price">NT$ 650</div><br><button>立即購買</button>
+  </div>
+  <div class="card">
+    <h2>訂單明細</h2>
+    <table>
+      <tr><td>訂單編號</td><td>CK-20261112-0042</td></tr>
+      <tr><td>票種</td><td>一階票 × 2</td></tr>
+      <tr><td>付款方式</td><td>LINE Pay</td></tr>
+      <tr><td>狀態</td><td>已付款，待領票</td></tr>
+      <tr><td>合計</td><td>NT$ 1,300</td></tr>
+    </table>
+  </div>
+  <div class="card light">
+    <h2>電子票券</h2>
+    <p>請於活動當天出示此畫面。截圖無效，請勿轉售或分享給他人。</p>
+    <div class="qr"></div>
+  </div>
+  <div class="card">
+    <h2>注意事項</h2>
+    <p>一、票券售出後除活動取消外不予退費。二、轉售票券經查證屬實者，主辦單位得取消該票券之入場資格並追究責任。三、入場時間為晚上六點至七點，逾時不候。四、會場內禁止吸菸、飲酒及攜帶危險物品。</p>
+  </div>
+</main>
+<script type="module">
+  import { mountWatermark } from '/src/utils/screenWatermark.js'
+  const query = new URLSearchParams(location.search)
+  if (query.get('theme') === 'light') document.body.classList.add('theme-light')
+  const strength = Number(query.get('strength') || 0)
+  if (strength > 0) mountWatermark(query.get('token'), { strength })
+  await Promise.all([...document.images].map((img) => img.decode().catch(() => {})))
+  document.body.dataset.ready = '1'
+</script>
+</body>
+</html>

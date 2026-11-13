@@ -10,19 +10,26 @@ Everyone signs in with Google on `/login` to buy tickets, and sees their orders 
 - 學生優先購買 on a ticket type: until a set time only school accounts (`edu.tw`) may buy it, then everyone, from the same stock; school-account buyers tick a box confirming they are students. Orders are marked 學生 or 社會人士 from the account email for staff only, and the check-in desk asks 學生 buyers of such tickets for a student ID before they are collected
 - Server-side order validation in a Cloud Function transaction, so tickets cannot be oversold
 - Confirmation email with a QR code that door staff scan into the admin order view, with the phone's camera app or the in-page scanner on `/admin/scan`
+- 手機掃描、電腦處理: a computer on `/admin/scan/desk` shows a pairing QR code; a phone that scans it on `/admin/scan` sends the tickets it reads to that computer, which opens them for check-in (`scanLinks` in `firestore.rules`, valid 12 hours). Unpaired phones keep opening orders themselves
 - A 購票教學 (buying guide) that opens on a visitor's first visit and from the ? in the header afterwards (steps in `src/data/buyGuide.js`)
 - Role-based administration for managers, admins, and super admins
 - Atomic QR collection and payment updates with staff audit history
 - Shared queued AWS SES delivery for confirmation and payment / pickup emails
 - Live, paginated admin orders with separate order-value and collected-payment totals
 - Search all admin orders by name, phone, email, order ID, school/class details, office, or ticket name
+- 編輯購票資訊 for super admins and developers on an order's page (`/admin/orders/:id`): correct the name, phone, birthday, school, class, seat number or office the buyer typed at checkout (not the account email, tickets or money). The previous and new values, who changed them and an optional reason are kept in the order's history; a new name or birthday is compared again for 一人一帳號
 - Party introduction, lineup pages and a user survey managed from the admin UI
 - 銷售報表 for super admins: live sales against an earlier year (全期 / 同期, by day of the sale), recent windows against the window before, identities, order values, ticket types and marketing charts, with PDF export and 匯入往年資料
+- 違規、取消與退款 for super admins and developers on `/admin/cancel`: cancel one order, several ticked together in the admin order list, the 逾期 ones (unpaid after a payment notice, or not collected after three pickup notices, as the 銷售條款 allow), 同名同生日 ones (orders sharing a buyer's name and birthday, where a 無效訂單通知 can be sent first so they cannot be collected), or 姓名異常 ones (names that are not 2 to 4 Chinese characters), with a reason and, for paid orders, the refund owed. A cancelled order moves to `cancelledOrders` with who cancelled it and why; its tickets and the buyer's allowance come back, its QR code shows 已取消 at the desk, the buyer gets a 訂單取消通知 email (unless turned off) and sees it and the refund on their orders. The page counts the orders and tickets cancelled; admins mark refunds handed back; money kept from cancelled orders counts in the 收支表. Paid orders can no longer be deleted, only cancelled. Each order records the payment and pickup notices that reached it
 - 清除所有訂單 for super admins: Excel backup, then a Firestore archive (`salesArchives`), then deletion with stock release and an audit log; nothing is deleted unless the backup and archive succeed
 - 路宣登記 for admins: tickets sold for cash on the street and handed over as paper tickets at once, registered on `/admin/street` with a price board and a change calculator. Each is a paid, collected order from stock under the identity 路宣, with nothing about the buyer and no email; only super admins see the totals (`/super_admin/street`, and 路宣 in the 銷售報表)
 - 公關票 by officer quota: super admins give each officer (幹部) a quota; officers send free tickets on `/officer`, by name and email or as one-time invite links that guests claim on `/invite/:id`, and super admins may send one directly or make a link outside any quota. Links can carry a note only the officer and super admins see. Each has the same QR code and check-in as an order
+- 公關票登記連結 for super admins: one link for a group on `/super_admin/guests`; each person signs in and signs up on `/join/:id` with their name and an optional note, super admins approve or reject each sign-up, then send the approved ones their ticket (to their account email, in the council's name, outside any quota). A link can be closed to new sign-ups and opened again; rejected sign-ups can be deleted, and one whose ticket is deleted comes back for review
 - 報帳 for admins: claim back what they spent on the party on `/admin/reimburse`, with the name of whoever spent it, a whole NT$ amount, a 科目, an optional note and 1–5 photos or PDFs of the invoices. The invoices are saved to the council's Google Drive (`ckhssc@gl.ck.tp.edu.tw`) before the claim is; a pending claim can be withdrawn, which moves its invoices to the Drive's trash
 - 報帳管理 for super admins on `/super_admin/reimbursements`: approve, pay out or reject claims and correct their 科目, see who is still owed, and the party's profit (orders, 路宣 and 學弟賣票 less the approved claims, collected so far and projected). Its 收支表 lays the same figures out like the council's 總預算表 (款 / 項 / 目 / 節: ticket sales by type, claims by 科目) and downloads as Excel or PDF
+- 檢舉黃牛 for anyone signed in on `/report`: where the scalper was seen, the seller's account, the asking price and what happened, with links to the posts and/or 1–6 screenshots (at least one of the two), plus an order number or paper ticket numbers if known. Screenshots are saved to the council's Google Drive before the tip is, and say nothing of who reported; an account sends at most 10 a day. The reporter follows the status and a reply under 我的檢舉, and may withdraw a tip nobody has handled yet
+- 黃牛檢舉 for super admins and developers on `/super_admin/scalper-tips`: the tips with their links and screenshot previews, other tips on the same seller, order or ticket number, a status and a reply for the reporter, and 記入黃牛紀錄, which opens `/super_admin/scalpers` with the tip filled in and its order looked up
+- AI 資料連線 (MCP) for super admins and developers: connect Claude or another MCP client and ask about anything in the system, read-only: every Firestore collection, Auth accounts, Storage, the Drive invoices and screenshots, and the functions' logs. Tools sign in through OAuth on `/mcp/authorize`; grants are revoked on `/super_admin/mcp`. Setup in [functions/README.md](functions/README.md)
 - Launch gate that redirects visitors to `/comingsoon` before the sale opens
 
 ## Tech Stack
@@ -49,7 +56,7 @@ src/
 
 functions/          # Cloud Functions, see functions/README.md
 firestore.rules     # Firestore security rules
-public/             # Static assets (logo, GitHub Pages 404 redirect)
+public/             # Static assets (logo, posters, icons)
 ```
 
 ## Requirements
@@ -84,7 +91,7 @@ yarn build
 -->
 ## Local Development With Docker
 
-The Docker image runs the Quasar **dev server** for local development only; production is the static build in `dist/spa` served by Firebase Hosting / GitHub Pages.
+The Docker image runs the Quasar **dev server** for local development only; production is the static build in `dist/spa` served by Cloudflare Pages.
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
@@ -114,9 +121,16 @@ dist/spa
 ```bash
 yarn test                            # checkout/campaign recovery and backend units (no emulator needed)
 yarn test:rules                        # Firestore rules, needs Java for the emulator
-yarn --cwd functions test:emulator    # checkout, atomic staff actions, mail queue and 報帳 (fake Drive), needs Java
+yarn --cwd functions test:emulator    # checkout, atomic staff actions, mail queue, 報帳 and 檢舉黃牛 (fake Drive), needs Java
 cd functions && yarn test:load        # load test: hundreds of simultaneous checkouts, needs Java
 ```
+
+To try ticket pickup by hand, `yarn test:site [學號]` runs the whole site at
+http://localhost:9000 against local Firebase emulators (needs the Firebase CLI,
+Java and `yarn --cwd functions install`). It signs in test staff accounts
+(`admin@test.local`, `manager@test.local`) and adds one order for each kind of
+pickup, for the 學號 given (your own, to scan your student card). Nothing
+touches the live project, and everything is gone when it stops.
 
 ## Firebase Configuration
 
@@ -153,14 +167,18 @@ firebase use <your-project>
 
 See [functions/README.md](functions/README.md) for the function list, queued-mail outcomes, release order, and AWS SES secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). Ordering and staff status changes need the functions deployed; queued mail also needs the scheduled worker running.
 
-報帳 invoices go to Google Drive through an OAuth grant from `ckhssc@gl.ck.tp.edu.tw`, kept in the `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` and `DRIVE_REFRESH_TOKEN` secrets. Setting it up takes a few minutes in the Google Cloud console and one sign-in as that account (`yarn --cwd functions drive:auth`); the steps are under [Google Drive (報帳 invoices)](functions/README.md#google-drive-報帳-invoices).
+報帳 invoices and 檢舉黃牛 screenshots go to Google Drive through an OAuth grant from `ckhssc@gl.ck.tp.edu.tw`, kept in the `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` and `DRIVE_REFRESH_TOKEN` secrets. Setting it up takes a few minutes in the Google Cloud console and one sign-in as that account (`yarn --cwd functions drive:auth`); the steps are under [Google Drive (報帳 invoices)](functions/README.md#google-drive-報帳-invoices).
 
 ## Ticket Eligibility and Purchase Limits
 
 All checks run on the server (`functions/lib/orderValidation.js`). `createOrder` only accepts signed-in callers with a verified email, and the order email is always the account's email (the form has no email field).
 
 - **本校學生 (campus-only) tickets** need a Google account on `@gl.ck.tp.edu.tw` (`SCHOOL_ACCOUNT_DOMAIN`) **and** the school 建國中學 (`HOME_SCHOOL`). Any other account, and students of the partner schools, teachers and parents, are refused.
-- **Per-person limits** are counted per account email (`buyerPurchases/{sha256(email)}`). For 本校學生 tickets that is one school account per student; for other tickets a buyer with a second Google account can still buy again.
+- **Per-person limits** are counted per account email (`buyerPurchases/{sha256(email)}`). For 本校學生 tickets that is one school account per student.
+- **一人一帳號**: every checkout asks for the buyer's birthday (民國 `yyy/mm/dd`). The same name and birthday buys a ticket type with one account only (`personPurchases/{sha256(name|birthday)}`), so a second Google account does not get around the limit: it is refused that type, and any type that excludes it (排斥票種), until the first account's orders are deleted or cancelled. Types without a per-person limit are not refused. Names are compared by their letters and digits (spaces, punctuation and capitals do not matter). Nothing proves the name and birthday typed are the buyer's own; staff see both on the order and at the pickup desk to compare with an ID. Orders placed before this have no birthday and are not counted.
+
+- **領票須查驗身分證或健保卡**: a ticket type ticked so in 票種管理 (`requireIdCard`, meant for 一般二售票) is collected only after staff compare the buyer's ID card or NHI card with the order's name and birthday and press 已核對證件 at the pickup desk (`updateOrderDelivery` refuses without it; an admin may override with a reason). On `/admin/scan` the camera reads the card too (`src/utils/idCardOcr.js`, in the browser; the picture is not uploaded or kept), before or after the QR code. With the order shown, a card with the order's birthday on it ticks the row by itself and says whether the name was read as well. With no order shown, the dates on the card find the orders of buyers born then (`findStudentOrders` with `birthdays`), and the one whose name is on the card is opened with the row ticked; the QR code is still scanned. The reader cannot read every letter of a name (睿, 宥, 喆…): such a name counts as on the card when at least two of its other letters are read in their places, and a name it cannot find at all is compared by eye (the scanner says 姓名請目視核對). Whether the photo is the person is always for staff to see. A phone paired with a computer does not read ID cards; the computer's row has the button. The product page tells buyers to bring the card. It goes by the types as they are set now, so it also covers orders already placed.
+- **友校二售票 and 一般二售票 count as one** because each lists the other under 排斥票種: an account holding one cannot buy the other, and neither can another account under the same name and birthday.
 
 Staff still check student IDs at pickup and at the door. The sales policy (`SalesPolicyPage.vue`, 第二條第二、六、七款 and 第四條第五、六款) says so, and buyers must tick 同意條款 before ordering.
 
@@ -193,9 +211,9 @@ Super admins (shown as 舞會總副召) and developers (開發者) have the same
 
 ## Deployment
 
-### GitHub Pages
+### Cloudflare Pages
 
-The frontend is published through:
+The frontend is published to the Cloudflare Pages project `tickets` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) through:
 
 ```text
 .github/workflows/deploy.yml
@@ -207,9 +225,11 @@ The workflow installs dependencies, builds the Quasar application, and publishes
 dist/spa
 ```
 
+There is deliberately no top-level `404.html`: without one, Cloudflare Pages serves `index.html` with status 200 for every path, so links such as `/orders/<id>` open directly.
+
 ### Firebase
 
-The frontend is hosted on GitHub Pages; deploy only the rules and functions:
+The frontend is hosted on Cloudflare Pages; deploy only the rules and functions:
 
 ```bash
 firebase deploy -P cksc-ticket --only firestore:indexes,firestore:rules,functions
@@ -229,17 +249,21 @@ A functions deploy fails while any secret a function declares is missing, the Dr
 | `/orders/:id` | Order detail (the buyer's own, or any for staff) |
 | `/intro`, `/performer`, `/about` | Party introduction, lineup, about |
 | `/survey` | User survey |
+| `/report` | 檢舉黃牛: report a scalper with links or screenshots, and follow your reports |
 | `/admin` | Admin dashboard / notifications |
-| `/admin/scan` | In-page camera scanner for ticket QR codes |
+| `/admin/scan` | In-page camera scanner for ticket QR codes; paired with a computer, it sends them there |
+| `/admin/scan/desk` | 電腦接收掃描: pairing QR code for a phone, opens the tickets it scans |
 | `/admin/orders/:id` | Staff order view (ticket QR codes link here) |
 | `/admin/management` | Ticket type settings |
 | `/admin/account` | Staff accounts |
 | `/admin/reimburse` | 報帳申請: claim back what you spent, with the invoices (admins) |
 | `/super_admin/analytics` | 銷售報表 (super admins) |
 | `/super_admin/reimbursements` | 報帳管理: review claims, the party's profit and its 收支表 (super admins) |
-| `/super_admin/guests` | 公關票: officers and their quotas, direct sends, council invite links and every ticket (super admins) |
+| `/super_admin/scalper-tips` | 黃牛檢舉: the tips sent from `/report`, their status and a reply to the reporter (super admins) |
+| `/super_admin/guests` | 公關票: officers and their quotas, direct sends, council invite links, sign-up links and their review, and every ticket (super admins) |
 | `/officer` | 公關票 for officers: send tickets and make invite links within their quota |
 | `/invite/:id` | 公關票 invite link: the guest signs in and claims the ticket (not in the menu) |
+| `/join/:id` | 公關票登記連結: the guest signs in and signs up, then sees the review's outcome (not in the menu) |
 | `/comingsoon` | Pre-launch landing page |
 
 ## Application Notes

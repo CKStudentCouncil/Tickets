@@ -206,7 +206,8 @@ textarea::placeholder {
 
 .tabs {
   display: flex;
-  gap: 28px;
+  flex-wrap: wrap;
+  gap: 12px 28px;
 
   margin-top: 42px;
 
@@ -279,73 +280,7 @@ textarea::placeholder {
   line-height: 1.8;
 }
 
-/* ---------- buttons ---------- */
-
-.btn,
-.btn-outline,
-.btn-sm {
-  border-radius: 0;
-
-  font-family: 'Manrope', 'Noto Sans TC', sans-serif;
-  font-weight: 600;
-
-  cursor: pointer;
-
-  transition:
-    background .25s ease,
-    border-color .25s ease,
-    color .25s ease,
-    opacity .25s ease;
-}
-
-.btn {
-  padding: 11px 20px;
-
-  border: 1px solid var(--ember);
-  background: var(--ember);
-  color: #16110a;
-
-  font-size: 12px;
-  letter-spacing: .03em;
-}
-
-.btn:hover:not(:disabled) {
-  background: #f0b57e;
-  border-color: #f0b57e;
-}
-
-.btn-outline {
-  padding: 12px 20px;
-
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--off-white);
-
-  font-size: 12px;
-}
-
-.btn-outline:hover:not(:disabled) {
-  border-color: var(--ember);
-  color: var(--ember);
-  background: rgba(228, 164, 104, 0.06);
-}
-
-.btn-outline.danger {
-  color: var(--danger);
-  border-color: rgba(201, 120, 120, 0.3);
-}
-
-.btn-outline.danger:hover:not(:disabled) {
-  border-color: var(--danger);
-  background: rgba(201, 120, 120, 0.06);
-}
-
-.btn:disabled,
-.btn-outline:disabled,
-.btn-sm:disabled {
-  opacity: .4;
-  cursor: default;
-}
+/* ---------- buttons: src/css/admin-buttons.scss ---------- */
 
 /* ---------- ticket types ---------- */
 
@@ -445,7 +380,7 @@ textarea::placeholder {
   margin-bottom: 7px;
 
   color: rgba(242, 240, 233, 0.35);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .time-inputs {
@@ -487,7 +422,7 @@ textarea::placeholder {
   color: var(--lunar);
 
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
 
   cursor: pointer;
 }
@@ -733,25 +668,6 @@ textarea::placeholder {
   margin-left: auto;
 }
 
-.btn-sm {
-  padding: 6px 10px;
-
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--lunar);
-
-  font-size: 10px;
-}
-
-.btn-sm:hover:not(:disabled) {
-  border-color: var(--ember);
-  color: var(--ember);
-}
-
-.btn-sm.muted {
-  opacity: .7;
-}
-
 .customer-box,
 .items-box {
   margin-top: 22px;
@@ -813,7 +729,10 @@ textarea::placeholder {
 .modal {
   width: min(100%, 680px);
 
-  max-height: calc(100vh - 40px);
+  max-height: calc(100vh - 48px);
+  /* iOS: 100vh counts the space under the browser toolbar, so the
+     bottom buttons sat behind it and the scroll bounced back */
+  max-height: calc(var(--q-dialog-viewport-height, 100dvh) - 48px);
 
   overflow-y: auto;
 
@@ -997,7 +916,7 @@ textarea::placeholder {
 
   color: var(--ember);
 
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: .14em;
 
@@ -1624,15 +1543,15 @@ textarea::placeholder {
 
 .stats-row { flex-wrap: wrap; gap: 24px; }
 
-.analytics-link {
-  margin-left: 10px;
-}
-
 /* ---------- 清除所有訂單 ---------- */
 
 .danger-zone {
   margin-top: 90px;
   border-top-color: rgba(201, 120, 120, 0.35);
+}
+
+.danger-zone + .danger-zone {
+  margin-top: 52px;
 }
 
 .danger-zone .panel-copy {

@@ -1,10 +1,10 @@
 import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
-import { db, HttpsError } from './common.js'
+import { ALREADY_EXISTS, db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
-import { DRIVE_SECRETS, createFolder, findFolder, shareByLink, trashFile, uploadFile } from './drive.js'
+import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { getTaiwanDateKey } from './time.js'
 
 // 報帳 (/admin/reimburse). An admin or super admin claims back what they
@@ -34,21 +34,10 @@ export const MAX_INVOICE_BYTES = 7 * 1024 * 1024
 export const REIMBURSEMENT_CATEGORIES = ['場地', '廠商', '場佈', '文書', '票務', '餐食', '其他']
 export const FOLDER_NAME = 'CK Party Night 報帳發票'
 
-// Firestore's gRPC code when create() finds the document already there
-const ALREADY_EXISTS = 6
-
-// What each accepted type's content starts with, so a file is what it claims
-const INVOICE_TYPES = {
-  'image/jpeg': { ext: 'jpg', matches: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  'image/png': { ext: 'png', matches: (b) => b.toString('latin1', 1, 4) === 'PNG' && b[0] === 0x89 },
-  'image/webp': { ext: 'webp', matches: (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
-  'application/pdf': { ext: 'pdf', matches: (b) => b.toString('latin1', 0, 5) === '%PDF-' }
-}
+// photos and PDFs
+const INVOICE_TYPES = FILE_TYPES
 
 const invalid = (message) => new HttpsError('invalid-argument', message)
-
-// Characters Drive takes but a downloaded copy's file system may not
-const fileSafe = (value) => String(value).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim()
 
 // { requestId, name, amount, note, category, year, invoices: [{ name,
 // contentType, data (base64) }] }; returns the invoices' content decoded
@@ -111,33 +100,9 @@ export function invoiceDescription(claim, submitterEmail) {
 const folderRef = (year) => db.doc(`reimbursementFolders/${year}`)
 
 // That year's folder in the council's Drive, made with its first claim
-async function folderFor(year) {
-  const saved = (await folderRef(year).get()).data()?.folderId
-  if (saved) return saved
+const folderFor = (year) => savedFolder(folderRef(year), `${FOLDER_NAME} ${year}`)
 
-  const name = `${FOLDER_NAME} ${year}`
-  const found = await findFolder(name)
-  const folderId = found || (await createFolder(name))
-  try {
-    await folderRef(year).create({ folderId, name, createdAt: FieldValue.serverTimestamp() })
-    return folderId
-  } catch (error) {
-    if (error.code !== ALREADY_EXISTS) throw error
-    // another claim made one at the same time: theirs is kept
-    if (!found) await trashFile(folderId).catch(() => {})
-    return (await folderRef(year).get()).data().folderId
-  }
-}
-
-// Never throws: a file left behind in the Drive is only untidy
-async function trashInvoices(invoices) {
-  const results = await Promise.allSettled(invoices.map((invoice) => trashFile(invoice.fileId)))
-  results.forEach((result, index) => {
-    if (result.status === 'rejected') {
-      console.error(`[reimbursements] could not trash ${invoices[index].fileId}:`, result.reason)
-    }
-  })
-}
+const trashInvoices = (invoices) => trashFiles(invoices, 'reimbursements')
 
 export const submitReimbursement = functions
   .region(REGION)
@@ -161,30 +126,16 @@ export const submitReimbursement = functions
 
     const submitterEmail = String(context.auth.token?.email || '').toLowerCase()
     const dateKey = getTaiwanDateKey()
-    const uploaded = []
+    let uploaded
     try {
       const folderId = await folderFor(claim.year)
-      for (const [index, invoice] of claim.invoices.entries()) {
-        const file = await uploadFile({
-          name: invoiceFileName(claim, invoice, index, dateKey),
-          contentType: invoice.contentType,
-          content: invoice.content,
-          folderId,
-          description: invoiceDescription(claim, submitterEmail)
-        })
-        uploaded.push({
-          fileId: file.id,
-          name: invoice.name,
-          contentType: invoice.contentType,
-          size: invoice.content.length,
-          url: file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`
-        })
-        // after the push, so a failure here trashes this file with the rest
-        await shareByLink(file.id)
-      }
+      uploaded = await uploadSharedFiles(folderId, claim.invoices.map((invoice, index) => ({
+        ...invoice,
+        driveName: invoiceFileName(claim, invoice, index, dateKey),
+        description: invoiceDescription(claim, submitterEmail)
+      })), 'reimbursements')
     } catch (error) {
       console.error('[submitReimbursement] Drive upload failed:', error)
-      await trashInvoices(uploaded)
       // the owner deleted the folder: the next try makes a new one
       if (error.status === 404) await folderRef(claim.year).delete().catch(() => {})
       if (error.auth) {

@@ -189,7 +189,14 @@ service cloud.firestore {
       // administrators cannot bypass their stale-state / QR checks directly.
       allow update: if false;
 
-      allow delete: if isAdmin();
+      // A paid order is cancelled by a super admin with cancelOrders instead,
+      // which keeps it and its refund in cancelledOrders; 公關票 and 路宣 have
+      // their own records (officer quotas, the street sale).
+      allow delete: if isAdmin() && (
+        resource.data.get('paid', false) != true
+        || resource.data.get('complimentary', false) == true
+        || resource.data.get('streetSale', false) == true
+      );
 
       match /history/{eventId} {
         allow read: if isManager();
@@ -197,8 +204,18 @@ service cloud.firestore {
       }
     }
 
+    // 取消訂單 (functions/lib/orderCancel.js): written only by cancelOrders and
+    // updateRefundStatus, for super admins. Door staff opening a cancelled
+    // ticket's QR code see that it is cancelled; buyers see their own and what
+    // is owed back.
+    match /cancelledOrders/{orderId} {
+      allow get: if isManager() || isOrderOwner();
+      allow list: if isSuperAdmin() || isOrderOwner();
+      allow create, update, delete: if false;
+    }
+
     // Buyers never update or delete orders. ticketSales, buyerPurchases,
-    // orderRequests, rateLimits, stockReleases, notificationJobs,
+    // personPurchases, orderRequests, rateLimits, stockReleases, notificationJobs,
     // sellerReleases, invitationRequests, officerReleases and
     // streetSaleRequests are only touched by Cloud Functions and fall
     // through to the deny-all rule below.
@@ -237,17 +254,30 @@ service cloud.firestore {
     // Ticket types & public content
     // =========================
 
-    // Every settings document is public. Writes are granted only by the
-    // per-document matches below, so a new settings document stays read-only
-    // until it gets its own rule.
+    // Settings documents are public, except the ticket configuration and
+    // the sold-out marks below. Writes are granted only by the per-document
+    // matches below, so a new settings document stays read-only until it
+    // gets its own rule.
     match /settings/{settingId} {
-      allow read: if true;
+      allow read: if !(settingId in ['ticketTypes', 'ticketSoldOut']);
     }
 
     // Ticket configuration (src/services/ticketTypeService.js), also read by
-    // createOrder
+    // createOrder. Staff only: it holds each type's stock, 測試票 and the
+    // types hidden until their sale opens (price and opening time included).
+    // The public storefront reads settings/storefront instead, which
+    // functions/lib/storefront.js makes from it.
     match /settings/ticketTypes {
+      allow read: if isManager();
       allow write: if isSuperAdmin();
+    }
+
+    // { [ticketTypeId]: stock } of the limited types createOrder found sold
+    // out (functions/lib/orders.js). Staff only, since it gives the stock;
+    // settings/storefront says which types are sold out. Written only by the
+    // functions, as is settings/storefront (public, by the match above).
+    match /settings/ticketSoldOut {
+      allow read: if isManager();
     }
 
     // Site opening time (src/services/shopService.js), also checked by
@@ -333,8 +363,11 @@ service cloud.firestore {
 
     // Created only by registerSellerTickets, which takes the tickets from
     // stock. Sellers read their own (lists must filter on sellerUid); admins
-    // record ticket pickup and payment, and may delete a mistaken one
-    // (releaseSellerStock gives the tickets back).
+    // may delete a mistaken one (releaseSellerStock gives
+    // the tickets back) and change its quantity through
+    // updateSellerRegistrationQuantity. `delivered` and `paid` are from
+    // before pickups and payments were counted in sellerPickups and
+    // sellerPayments.
     match /sellerRegistrations/{registrationId} {
       allow get, list: if isAdmin() || (signedIn() && resource.data.sellerUid == request.auth.uid);
       allow create: if false;
@@ -350,6 +383,58 @@ service cloud.firestore {
     // Tickets registered by everyone, for the goal progress
     match /sellerStats/summary {
       allow get: if isAdmin() || isSeller();
+    }
+
+    // { id, name, price } of the type sellers take from, for the seller page,
+    // which cannot read settings/ticketTypes; written only by
+    // functions/lib/storefront.js
+    match /sellerStats/ticketType {
+      allow get: if isAdmin() || isSeller();
+    }
+
+    // Each time a seller picks up tickets, recorded by an admin; how many
+    // varies, so the page adds them up. Sellers read their own (lists must
+    // filter on sellerEmail). A mistaken one is deleted, never edited.
+    // Keep the limit in sync with MAX_SELLER_TICKETS.
+    match /sellerPickups/{pickupId} {
+      allow get, list: if isAdmin() || (
+        signedIn()
+        && request.auth.token.email_verified == true
+        && resource.data.sellerEmail == signedInEmail()
+      );
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sellerEmail', 'quantity', 'createdAt', 'createdByUid'])
+        && isShortString(request.resource.data.sellerEmail, 200)
+        && request.resource.data.sellerEmail == request.resource.data.sellerEmail.lower()
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 1
+        && request.resource.data.quantity <= 200
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Each payment a seller hands over (NT$), recorded by an admin; sellers
+    // may pay in parts, so the page adds them up. Same reading rules as the
+    // pickups. Keep the limit in sync with MAX_SELLER_PAYMENT.
+    match /sellerPayments/{paymentId} {
+      allow get, list: if isAdmin() || (
+        signedIn()
+        && request.auth.token.email_verified == true
+        && resource.data.sellerEmail == signedInEmail()
+      );
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sellerEmail', 'amount', 'createdAt', 'createdByUid'])
+        && isShortString(request.resource.data.sellerEmail, 200)
+        && request.resource.data.sellerEmail == request.resource.data.sellerEmail.lower()
+        && request.resource.data.amount is int
+        && request.resource.data.amount >= 1
+        && request.resource.data.amount <= 1000000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     // =========================
@@ -432,6 +517,41 @@ service cloud.firestore {
       );
     }
 
+    // 登記連結, made only by createGuestSignupLink. The random id is the
+    // secret in the link, so any signed-in account holding it reads it (its
+    // title and tickets per person); super admins list them and close or
+    // reopen them.
+    match /guestSignupLinks/{linkId} {
+      allow get: if signedIn();
+      allow list: if isSuperAdmin();
+      allow update: if isSuperAdmin()
+        && onlyChanges(['open'])
+        && request.resource.data.open is bool;
+
+      // Each account's sign-up, keyed by its uid: created and changed (while
+      // pending) only by submitGuestSignup, marked sent only by
+      // sendGuestSignupTicket. The guest reads their own by its path, so
+      // also before signing up. Super admins list a link's sign-ups and
+      // review them (pending, approved or rejected), never once sent. A
+      // review names the updatedAt of the sign-up it was made on, which
+      // only submitGuestSignup changes, so one its guest changed after the
+      // super admin's page loaded is refused rather than approved unseen.
+      match /signups/{uid} {
+        allow get: if isSuperAdmin() || (signedIn() && request.auth.uid == uid);
+        allow list: if isSuperAdmin();
+        allow update: if isSuperAdmin()
+          && onlyChanges(['status', 'reviewedAt', 'reviewedByUid', 'reviewedUpdatedAt'])
+          && resource.data.status in ['pending', 'approved', 'rejected']
+          && request.resource.data.status in ['pending', 'approved', 'rejected']
+          && request.resource.data.reviewedAt == request.time
+          && request.resource.data.reviewedByUid == request.auth.uid
+          && request.resource.data.reviewedUpdatedAt == resource.data.updatedAt;
+        // junk, once rejected; its guest may sign up again while the link
+        // is open. A sent one stays with its order.
+        allow delete: if isSuperAdmin() && resource.data.status == 'rejected';
+      }
+    }
+
     // =========================
     // 路宣登記 (functions/lib/streetSales.js)
     // =========================
@@ -456,6 +576,108 @@ service cloud.firestore {
     // =========================
     // 報帳 (functions/lib/reimbursements.js)
     // =========================
+
+    // =========================
+    // 黃牛紀錄
+    // =========================
+
+    // Super admins' and developers' notes on orders and paper ticket
+    // numbers they suspect were bought to be resold
+    // (/super_admin/scalpers, src/services/scalperService.js). Notes only:
+    // they hold a copy of the buyer's name and email, never change an
+    // order, and nobody else reads them. Limits match SCALPER_LIMITS.
+    // notice* follows the latest 黃牛票通知; only sendScalperNotice and the
+    // mail worker write it (functions/lib/scalperNotices.js).
+    function scalperNoticeFields() {
+      return [
+        'noticeJobId', 'noticeStatus', 'noticeUpdatedAt', 'noticeError', 'noticeProviderMessageId',
+        'noticeRequestedAt', 'noticeByUid', 'noticeByName', 'noticeTo'
+      ];
+    }
+
+    function isScalperReport(data) {
+      return data.keys().hasOnly([
+          'orderId', 'serials', 'customerName', 'customerEmail', 'source', 'note', 'status', 'photos',
+          'createdAt', 'createdByUid', 'createdByName', 'updatedAt', 'updatedByUid', 'updatedByName'
+        ].concat(scalperNoticeFields()))
+        && isShortString(data.orderId, 40)
+        && data.serials is list && data.serials.size() <= 20
+        && (data.orderId.size() > 0 || data.serials.size() > 0)
+        && isShortString(data.customerName, 50)
+        && isShortString(data.customerEmail, 120)
+        && isShortString(data.source, 300)
+        && isShortString(data.note, 1000)
+        && data.status in ['suspected', 'confirmed', 'cleared']
+        && data.updatedAt == request.time
+        && data.updatedByUid == request.auth.uid
+        && isShortString(data.updatedByName, 80);
+    }
+
+    // Screenshots are added only by addScalperReportPhotos
+    // (functions/lib/scalperReports.js), which puts them in the council's
+    // Google Drive; the page may only take some off (trashScalperReportPhotos
+    // then trashes them). scalperReportFolders falls through to the
+    // deny-all rule below.
+    match /scalperReports/{reportId} {
+      allow read, delete: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isScalperReport(request.resource.data)
+        && !request.resource.data.keys().hasAny(scalperNoticeFields().concat(['photos']))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdByUid == request.auth.uid
+        && isShortString(request.resource.data.createdByName, 80);
+
+      // who wrote it first, and the notice sent, stay as they were
+      allow update: if isSuperAdmin()
+        && isScalperReport(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['createdAt', 'createdByUid', 'createdByName'].concat(scalperNoticeFields()))
+        && (!('photos' in request.resource.data) || (
+          'photos' in resource.data
+          && request.resource.data.photos is list
+          && resource.data.photos.hasAll(request.resource.data.photos)
+        ));
+    }
+
+    // =========================
+    // 檢舉黃牛
+    // =========================
+
+    // Anyone signed in reports a scalper on /report with links or
+    // screenshots. Tips are created only by submitScalperTip
+    // (functions/lib/scalperTips.js), which first puts the screenshots in
+    // the council's Google Drive; its scalperTipFolders and the per-account
+    // daily count scalperTipLimits fall through to the deny-all rule below. The reporter reads all of their own tip, so it
+    // holds nothing for staff alone: notes on the seller go in 黃牛紀錄.
+    match /scalperTips/{tipId} {
+      // reporters read their own (lists must filter on reporterUid)
+      allow get, list: if isSuperAdmin() || (
+        signedIn() && resource.data.reporterUid == request.auth.uid
+      );
+
+      allow create: if false;
+
+      // Handling sets the status and a reply the reporter sees, signed by
+      // whoever handled it; what was reported stays as it was sent. Limits
+      // match TIP_STATUSES and TIP_LIMITS.reply in src/data/scalperTips.js.
+      allow update: if isSuperAdmin()
+        && onlyChanges(['status', 'reply', 'handledAt', 'handledByUid', 'handledByName'])
+        && request.resource.data.status in ['new', 'reviewing', 'confirmed', 'dismissed']
+        && isShortString(request.resource.data.get('reply', ''), 300)
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.handledByUid == request.auth.uid
+        && isShortString(request.resource.data.handledByName, 80);
+
+      // the reporter withdraws a tip nobody has handled yet (set back to
+      // 待處理 still counts as handled); trashScalperTipPhotos then trashes
+      // its screenshots
+      allow delete: if isSuperAdmin() || (
+        signedIn()
+        && resource.data.reporterUid == request.auth.uid
+        && resource.data.get('handledAt', null) == null
+      );
+    }
 
     // Admins claim back what they spent on the party; super admins approve,
     // pay out or reject the claims and count the approved ones against the
@@ -506,7 +728,7 @@ service cloud.firestore {
     match /surveyResponses/{responseId} {
       allow create: if false;
 
-      allow read: if isManager();
+      allow read: if isSuperAdmin();
       allow delete: if isSuperAdmin();
       allow update: if false;
     }
@@ -538,6 +760,146 @@ service cloud.firestore {
       match /responses/{responseId} {
         allow read, delete: if isSuperAdmin();
       }
+    }
+
+    // =========================
+    // 手機掃描、電腦處理 (src/services/scanLinkService.js)
+    // =========================
+
+    // A computer at the check-in desk (/admin/scan/desk) makes a link and
+    // shows its id as a pairing QR code. A phone that scans it on
+    // /admin/scan writes each ticket it reads here instead of opening it;
+    // the computer listens and opens the order, where tickets are collected
+    // with the usual callables (so the ticketCode check still applies). The
+    // id is a random Firestore id, only ever shown in that QR code, so links
+    // are read by id and never listed. Links take scans for 12 hours
+    // (SCAN_LINK_HOURS in src/utils/scanLink.js).
+    function isValidScanLinkPhone(phone) {
+      return phone is map
+        && phone.keys().hasAll(['uid', 'name', 'at'])
+        && phone.keys().hasOnly(['uid', 'name', 'at'])
+        && phone.uid == request.auth.uid
+        && isShortString(phone.name, 200)
+        && phone.at == request.time;
+    }
+
+    function isValidScanLinkScan(scan) {
+      return scan is map
+        && scan.keys().hasAll(['id', 'orderId', 'ticketCode', 'at', 'byUid'])
+        && scan.keys().hasOnly(['id', 'orderId', 'ticketCode', 'studentId', 'at', 'byUid'])
+        && isShortString(scan.id, 64)
+        && scan.id.size() > 0
+        // ORDER_ID_PATTERN in src/utils/ticketQr.js
+        && scan.orderId is string
+        && scan.orderId.matches('[A-Z]{1,4}[0-9]{8}([0-9]{4}|[A-HJ-NP-Z2-9]{6})')
+        && isShortString(scan.ticketCode, 200)
+        // 學號 read off the buyer's student card (STUDENT_ID_PATTERN)
+        && (!('studentId' in scan) || (scan.studentId is string && scan.studentId.matches('[0-9]{6,8}')))
+        && scan.at == request.time
+        && scan.byUid == request.auth.uid;
+    }
+
+    function isValidScanLinkNeed(need) {
+      return need == null || (need is map
+        && need.keys().hasAll(['orderId', 'name', 'qr', 'card', 'at'])
+        && need.keys().hasOnly(['orderId', 'name', 'qr', 'card', 'done', 'at'])
+        && (!('done' in need) || need.done in ['qr', 'card'])
+        && need.orderId is string
+        && need.orderId.matches('[A-Z]{1,4}[0-9]{8}([0-9]{4}|[A-HJ-NP-Z2-9]{6})')
+        && isShortString(need.name, 200)
+        && need.qr is bool
+        && need.card is bool
+        && need.at == request.time);
+    }
+
+    match /scanLinks/{linkId} {
+      allow get: if isManager();
+      allow list: if false;
+
+      allow create: if isManager()
+        && request.resource.data.keys().hasAll(['ownerUid', 'ownerName', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'ownerName', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && isShortString(request.resource.data.ownerName, 200)
+        && request.resource.data.createdAt == request.time;
+
+      // phones: every write says which phone it is; a scan comes with one.
+      // The computer: what the order it shows still needs (scanLinkService.js)
+      allow update: if isManager()
+        && request.time < resource.data.createdAt + duration.value(12, 'h')
+        && ((onlyChanges(['phone', 'scan'])
+            && isValidScanLinkPhone(request.resource.data.phone)
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['scan'])
+              || isValidScanLinkScan(request.resource.data.scan)))
+          || (resource.data.ownerUid == request.auth.uid
+            && onlyChanges(['need'])
+            && isValidScanLinkNeed(request.resource.data.need)));
+
+      // the computer ends its own link; super admins clear old ones
+      allow delete: if (isManager() && resource.data.ownerUid == request.auth.uid)
+        || isSuperAdmin();
+    }
+
+    // =========================
+    // 截圖浮水印
+    // =========================
+
+    // Every signed-in page carries a faint pattern with a random code
+    // (src/utils/screenWatermark.js), so a leaked screenshot can be traced on
+    // /super_admin/trace. The browser picks the code and registers it here
+    // for the account signed in; create only, never overwritten, so no two
+    // accounts can hold one code. Only super admins look codes up.
+    function isWatermarkOwner(data) {
+      return signedIn()
+        && data.uid == request.auth.uid
+        && data.email == request.auth.token.get('email', '')
+        && isShortString(data.userAgent, 300);
+    }
+
+    function isWatermarkCode(code) {
+      return code is string && code.matches('^[0-9A-F]{10}$');
+    }
+
+    match /watermarkTokens/{code} {
+      allow get: if isSuperAdmin();
+
+      allow create: if isWatermarkCode(code)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'userAgent', 'issuedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'userAgent', 'issuedAt'])
+        && isWatermarkOwner(request.resource.data)
+        && request.resource.data.issuedAt == request.time;
+    }
+
+    // The pattern taken off or hidden on someone's page; the page then sends
+    // them to /error. Written by that browser, possibly on its next
+    // visit (occurredAt is the browser's own clock, recordedAt the server's).
+    match /watermarkEvents/{eventId} {
+      allow read: if isSuperAdmin();
+
+      allow create: if request.resource.data.keys().hasOnly(['uid', 'email', 'userAgent', 'code', 'kind', 'path', 'occurredAt', 'recordedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'email', 'userAgent', 'code', 'kind', 'path', 'occurredAt', 'recordedAt'])
+        && isWatermarkOwner(request.resource.data)
+        && (request.resource.data.code == '' || isWatermarkCode(request.resource.data.code))
+        && request.resource.data.kind in ['removed', 'hidden', 'restyled']
+        && isShortString(request.resource.data.path, 300)
+        && request.resource.data.occurredAt is timestamp
+        // a browser clock running a little fast is fine
+        && request.resource.data.occurredAt < request.time + duration.value(1, 'h')
+        && request.resource.data.recordedAt == request.time;
+    }
+
+    // MCP 唯讀連線 (functions/lib/mcp, /super_admin/mcp): a super admin cuts
+    // off every MCP grant an account approved before now; the mcp function
+    // reads it on each request. Any super admin may cut off any account's
+    // grants (a lost laptop), which only makes them sign in again; nobody
+    // deletes the record or sets a time other than now.
+    match /mcpAccess/{uid} {
+      allow get: if isSuperAdmin();
+
+      allow create, update: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['revokedBefore', 'revokedByUid'])
+        && request.resource.data.revokedBefore == request.time
+        && request.resource.data.revokedByUid == request.auth.uid;
     }
 
     // =========================

@@ -3,12 +3,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
+import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, STUDENT_ACCOUNT_PREFIX, STUDENT_ACCOUNT_PREFIXES, STUDENT_ID_PATTERN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, MAX_SIGNUP_TITLE, MAX_SIGNUP_NOTE, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
 import { MAX_TICKETS_PER_ORDER } from '../../lib/orderValidation.js'
+import { LINK_ID_PATTERN, newInviteId, sanitizeQuantity } from '../../lib/guests.js'
 import { parseTaipeiDateTime } from '../../lib/time.js'
 import { generateOrderNotificationHTML } from '../../templates/notification.js'
 
 const srcFile = (path) => new URL(`../../../src/${path}`, import.meta.url)
+
+test('birthdays and names are read alike at checkout and by createOrder (src/utils/birthday.js)', async () => {
+  const page = await import(srcFile('utils/birthday.js'))
+  const server = await import('../../lib/orderValidation.js')
+  const now = new Date('2026-11-11T12:00:00+08:00')
+  for (const value of ['095/08/17', '95/8/17', '0950817', '95-8-17', '０９５／０８／１７', '097/02/29', '098/02/29', '115/11/11', '115/11/12', '2006/08/17', '095/13/01', '', null, 'abc']) {
+    assert.equal(page.cleanBirthday(value, now), server.cleanBirthday(value, now), String(value))
+  }
+  for (const name of [' 王 小明 ', '王小明.', 'Ｊｏｈｎ　Ｓｍｉｔｈ', 'John-Smith', '．．', '']) {
+    assert.equal(page.nameKeyOf(name), server.nameKeyOf(name), name)
+  }
+})
 
 test('SITE_URL and the default opening time match src/config/app.js', async () => {
   const app = await import(srcFile('config/app.js'))
@@ -28,6 +41,25 @@ test('the analytics page and the archive derive grades and sale rows alike', asy
     items: [{ ticketTypeId: 'open', name: '一階票', price: 900, quantity: 2 }]
   }
   assert.deepEqual(salesImport.compactRowOf({ ...order, at: Date.parse(order.createdAt) }), archive.saleRowOf(order))
+})
+
+test('檢舉黃牛 is checked with the limits, platforms and link rule of its page', async () => {
+  const page = await import(srcFile('data/scalperTips.js'))
+  const pageUtils = await import(srcFile('utils/scalperTips.js'))
+  const server = await import('../../lib/scalperTips.js')
+  assert.deepEqual(page.TIP_PLATFORMS, server.TIP_PLATFORMS)
+  assert.deepEqual(page.TIP_LIMITS, server.TIP_LIMITS)
+  assert.equal(page.MAX_TIP_PHOTO_BYTES, server.MAX_TIP_PHOTO_BYTES)
+  assert.equal(page.MAX_TIPS_PER_DAY, server.MAX_TIPS_PER_DAY)
+  assert.equal(page.TIP_FOLDER_NAME, server.TIP_FOLDER_NAME)
+  const reports = await import('../../lib/scalperReports.js')
+  assert.equal(page.MAX_REPORT_PHOTOS, reports.MAX_REPORT_PHOTOS)
+  assert.equal(page.MAX_REPORT_PHOTO_BYTES, reports.MAX_REPORT_PHOTO_BYTES)
+  assert.equal(page.REPORT_FOLDER_NAME, reports.REPORT_FOLDER_NAME)
+  assert.equal(page.ORDER_ID_PATTERN.source, server.ORDER_ID_PATTERN.source)
+  for (const link of ['https://www.instagram.com/p/1/', 'dcard.tw/f/ck', 'HTTP://A.TW', 'javascript:alert(1)', 'localhost:3000', 'https://u:p@a.tw', '中文', '']) {
+    assert.equal(pageUtils.cleanLink(link), server.cleanLink(link), link)
+  }
 })
 
 test('the party survey checks answers with the limits of its page, and takes its default questions', async () => {
@@ -57,6 +89,34 @@ test('school lists match src/data/schools.js', async () => {
   assert.deepEqual(schools.CAMPUS_SCHOOLS, [...CAMPUS_SCHOOLS])
   assert.equal(schools.HOME_SCHOOL, HOME_SCHOOL)
   assert.equal(schools.SCHOOL_ACCOUNT_DOMAIN, SCHOOL_ACCOUNT_DOMAIN)
+})
+
+test('student card IDs and their school accounts match src/data/schools.js', async () => {
+  const schools = await import(srcFile('data/schools.js'))
+  const cards = await import('../../lib/studentCards.js')
+  assert.equal(schools.STUDENT_ACCOUNT_PREFIX, STUDENT_ACCOUNT_PREFIX)
+  assert.equal(String(schools.STUDENT_ID_PATTERN), String(STUDENT_ID_PATTERN))
+  const [min, max] = schools.STUDENT_ID_LENGTH
+  assert.ok(STUDENT_ID_PATTERN.test('1'.repeat(min)) && !STUDENT_ID_PATTERN.test('1'.repeat(min - 1)))
+  assert.ok(STUDENT_ID_PATTERN.test('1'.repeat(max)) && !STUDENT_ID_PATTERN.test('1'.repeat(max + 1)))
+  for (const id of ['1130524', ' 113 0524 ', '１１３０５２４', '12345', '123456789', 'B1234567', '', null]) {
+    assert.equal(schools.studentAccountEmail(id), typeof id === 'string' ? cards.studentAccountEmail(id) : '', String(id))
+  }
+  assert.deepEqual(schools.STUDENT_ACCOUNT_PREFIXES, STUDENT_ACCOUNT_PREFIXES)
+  assert.deepEqual(cards.STUDENT_ACCOUNT_SCHOOLS, schools.STUDENT_ACCOUNT_SCHOOLS)
+  for (const school of cards.STUDENT_ACCOUNT_SCHOOLS) {
+    const email = cards.studentAccountEmail('11312345', school)
+    assert.equal(schools.studentAccountEmail('11312345', school), email, school)
+    assert.deepEqual(schools.accountStudent(email), { school, studentId: '11312345' }, school)
+  }
+  // a card matches an order on the pickup screen exactly when the server collects it
+  const { cardMatches } = await import(srcFile('utils/pickupChecks.js'))
+  const emails = ['ck1130524@gl.ck.tp.edu.tw', ' D1130524@GAPPS.FG.TP.EDU.TW ', '1130524@cmgsh.tp.edu.tw', '1130524@gl.ck.tp.edu.tw', 'ck1130524@cmgsh.tp.edu.tw', '1130524@gmail.com', '', undefined]
+  for (const customerEmail of emails) {
+    for (const id of ['1130524', '1130525', '', 'ck1130524']) {
+      assert.equal(cardMatches({ customerEmail }, id), cards.cardMatchesEmail(customerEmail, id), `${customerEmail} ${id}`)
+    }
+  }
 })
 
 test('isEduAccount matches src/data/schools.js', async () => {
@@ -92,6 +152,20 @@ test('公關票 limits and relation text match src/data/guests.js', async () => 
   assert.equal(guests.MAX_GUEST_TICKETS, MAX_GUEST_TICKETS)
   assert.equal(guests.MAX_OFFICER_QUOTA, MAX_OFFICER_QUOTA)
   assert.equal(guests.MAX_INVITE_NOTE, MAX_INVITE_NOTE)
+  assert.equal(guests.MAX_SIGNUP_TITLE, MAX_SIGNUP_TITLE)
+  assert.equal(guests.MAX_SIGNUP_NOTE, MAX_SIGNUP_NOTE)
+  // the pages check a link's id, and a form's ticket count, as the functions do
+  assert.equal(guests.LINK_ID_PATTERN.source, LINK_ID_PATTERN.source)
+  assert.match(newInviteId(), guests.LINK_ID_PATTERN)
+  for (const quantity of [-1, 0, 1, MAX_GUEST_TICKETS, MAX_GUEST_TICKETS + 1, 1.5]) {
+    let accepted = true
+    try {
+      sanitizeQuantity({ quantity })
+    } catch {
+      accepted = false
+    }
+    assert.equal(guests.validTicketQuantity(quantity), accepted, String(quantity))
+  }
   for (const guest of [
     { relation: 'alumni', relationDetail: '78 屆' },
     { relation: 'friend', relationDetail: ' 王小明 ' },
@@ -135,5 +209,158 @@ test('報帳 limits and 科目 match src/data/reimbursements.js', async () => {
   const server = await import('../../lib/reimbursements.js')
   for (const name of ['MAX_REIMBURSER_NAME', 'MAX_REIMBURSEMENT_AMOUNT', 'MAX_REIMBURSEMENT_NOTE', 'MAX_INVOICE_FILES', 'MAX_INVOICE_BYTES', 'REIMBURSEMENT_CATEGORIES']) {
     assert.deepEqual(page[name], server[name], name)
+  }
+})
+
+test('取消訂單 reasons, limits and notice counting match src/data/cancellations.js', async () => {
+  const page = await import(srcFile('data/cancellations.js'))
+  const pageUtils = await import(srcFile('utils/cancellations.js'))
+  const server = await import('../../lib/orderCancel.js')
+  for (const name of ['CANCEL_REASONS', 'NOTE_REQUIRED_REASONS', 'PAYMENT_NOTICES_TO_CANCEL', 'PICKUP_NOTICES_TO_CANCEL', 'MAX_CANCEL_ORDERS', 'MAX_CANCEL_NOTE', 'NOTICE_TYPES_COUNTED']) {
+    assert.deepEqual(page[name], server[name], name)
+  }
+  for (const notices of [undefined, {}, { a: { type: 'both' }, b: { type: 'pickup' }, c: { type: 'payment' }, d: { type: 'custom' }, e: null }]) {
+    assert.deepEqual(pageUtils.noticeCountsOf({ notices }), server.noticeCountsOf({ notices }))
+  }
+  // the page offers an order for a reason exactly when the server takes it
+  const cases = [
+    {}, { paid: true }, { delivered: true }, { complimentary: true, paid: true }, { streetSale: true },
+    { notices: { a: { type: 'payment' } } }, { paid: true, notices: { a: { type: 'payment' } } },
+    { notices: { a: { type: 'pickup' }, b: { type: 'both' } } },
+    { paid: true, notices: { a: { type: 'pickup' }, b: { type: 'both' }, c: { type: 'pickup' } } }
+  ]
+  for (const fields of cases) {
+    for (const reason of Object.keys(server.CANCEL_REASONS)) {
+      const order = { finalTotal: 900, ...fields }
+      const pageOk = !pageUtils.cancelBlockOf(order) && !pageUtils.reasonBlockOf(order, reason)
+      let serverOk = true
+      try { server.checkCancellation(order, { reason, refund: 'full' }) } catch { serverOk = false }
+      assert.equal(pageOk, serverOk, `${reason} ${JSON.stringify(fields)}`)
+    }
+  }
+})
+
+test('the order page and updateOrderDelivery agree on which orders need the student card and how else to check', async () => {
+  const page = await import(srcFile('utils/buyerIdentity.js'))
+  const pickup = await import(srcFile('data/pickup.js'))
+  const { requiresStudentCard, ticketTypeMap } = await import('../../lib/studentCards.js')
+  const { ID_CHECK_METHODS, ID_NOTE_MAX } = await import('../../lib/orderActions.js')
+  assert.deepEqual(pickup.ID_CHECK_METHODS.map((method) => method.value), [...ID_CHECK_METHODS])
+  assert.equal(pickup.ID_NOTE_MAX, ID_NOTE_MAX)
+
+  const types = [
+    { id: 'early', name: '早鳥票', eligibleBuyerIdentity: 'campus_students' },
+    { id: 'open', name: '一階票', eligibleBuyerIdentity: 'all' }
+  ]
+  const campus = { school: '建國中學', customerEmail: 'ck1130524@gl.ck.tp.edu.tw' }
+  const orders = [
+    { ...campus, items: [{ ticketTypeId: 'early', quantity: 1 }] },
+    { ...campus, items: [{ ticketTypeId: 'open', quantity: 1 }] },
+    { ...campus, items: [{ ticketTypeId: 'open' }, { id: 'early' }] },
+    { ...campus, items: [{ ticketTypeId: 'removed' }] },
+    { school: '北一女中', customerEmail: 'x@gl.fg.tp.edu.tw', items: [{ ticketTypeId: 'removed' }] },
+    { ...campus, complimentary: true, items: [{ ticketTypeId: 'early' }] },
+    { ...campus, streetSale: true, items: [{ ticketTypeId: 'removed' }] },
+    { ...campus }
+  ]
+  const expected = [true, false, true, true, false, false, false, false]
+  orders.forEach((order, index) => {
+    assert.equal(page.requiresStudentCard(order, types), expected[index], `page ${index}`)
+    assert.equal(requiresStudentCard(order, ticketTypeMap({ types })), expected[index], `server ${index}`)
+  })
+})
+
+test('the login page takes the emails that sendLoginCode takes', async () => {
+  const schools = await import(srcFile('data/schools.js'))
+  const { LOGIN_CODE_DOMAINS, cleanLoginEmail } = await import('../../lib/loginCodes.js')
+  assert.deepEqual([...schools.LOGIN_CODE_DOMAINS].sort(), [...LOGIN_CODE_DOMAINS].sort())
+  const emails = [
+    '11412345@gs.hs.ntnu.edu.tw', 'ck11300123@GL.CK.TP.EDU.TW', ' teacher.wang@gl.ck.tp.edu.tw ', 'a@gs.hs.ntnu.edu.tw',
+    's1@mail.other.edu.tw', 'a@gmail.com', 'a@x.gs.hs.ntnu.edu.tw', '@gs.hs.ntnu.edu.tw',
+    // the part before the @ is checked the same way
+    'ck11300123+a@gl.ck.tp.edu.tw', '_s123@gs.hs.ntnu.edu.tw', 's123_@gs.hs.ntnu.edu.tw', 'a b@gs.hs.ntnu.edu.tw',
+    'a..b@gs.hs.ntnu.edu.tw', '.a@gs.hs.ntnu.edu.tw', 'a@b@gs.hs.ntnu.edu.tw', '學號@gs.hs.ntnu.edu.tw',
+    `${'a'.repeat(64)}@gs.hs.ntnu.edu.tw`, `${'a'.repeat(65)}@gs.hs.ntnu.edu.tw`, '', null, undefined, {}
+  ]
+  for (const email of emails) {
+    assert.equal(schools.isLoginCodeEmail(email), cleanLoginEmail(email) !== '', String(email))
+  }
+  assert.equal(emails.filter((email) => schools.isLoginCodeEmail(email)).length, 5)
+  // the schools sent straight to the code sign-in are 友校
+  for (const school of schools.CODE_LOGIN_SCHOOLS) assert.ok(schools.FRIEND_SCHOOLS.includes(school), school)
+})
+
+test('the login page reads codes as sendLoginCode makes them', async () => {
+  const page = await import(srcFile('data/loginCode.js'))
+  const { CODE_ALPHABET, CODE_LENGTH, cleanCode, newCode } = await import('../../lib/loginCodes.js')
+  assert.equal(page.LOGIN_CODE_ALPHABET, CODE_ALPHABET)
+  assert.equal(page.LOGIN_CODE_LENGTH, CODE_LENGTH)
+  for (const code of [newCode(), 'ab23-cd45', ' AB23 CD45', 'AB23CD4O', 'AB23CD4', '']) {
+    assert.equal(page.cleanLoginCode(code), cleanCode(code), code)
+  }
+})
+
+test('排斥票種 are read alike by the storefront and createOrder', async () => {
+  const front = await import(srcFile('data/ticketTypes.js'))
+  const { getExcludedTypeIds } = await import('../../lib/orderValidation.js')
+  for (const type of [
+    { id: 'a', excludedTicketTypeIds: ['b', 'a', 'b', 'c'] },
+    { id: 'a', excludedTicketTypeIds: 'b' },
+    { id: 'a' },
+    null
+  ]) {
+    assert.deepEqual(front.getExcludedTypeIds(type), getExcludedTypeIds(type))
+  }
+})
+
+test('寄信給購票人: the dialog\'s kinds, limits and default subject are the server\'s', async () => {
+  const page = await import(srcFile('data/buyerMessages.js'))
+  const server = await import('../../lib/buyerMessages.js')
+  assert.deepEqual(page.BUYER_MESSAGE_LIMITS, server.BUYER_MESSAGE_LIMITS)
+  assert.deepEqual(Object.keys(page.BUYER_MESSAGE_KINDS), Object.keys(server.BUYER_MESSAGE_KINDS))
+  for (const kind of Object.keys(server.BUYER_MESSAGE_KINDS)) {
+    assert.equal(page.BUYER_MESSAGE_KINDS[kind].label, server.BUYER_MESSAGE_KINDS[kind].label, kind)
+    assert.equal(page.defaultBuyerSubject('CKS202611050001', kind), server.defaultBuyerSubject('CKS202611050001', kind), kind)
+  }
+})
+
+test('黃牛票通知: the page gives the server\'s subject, and sends to the addresses it takes', async () => {
+  const page = await import(srcFile('utils/scalperNotices.js'))
+  const server = await import('../../lib/scalperNotices.js')
+  const { SCALPER_NOTICE, SCALPER_NOTICE_STATUSES } = await import('../../lib/constants.js')
+  assert.deepEqual(page.SCALPER_NOTICE, SCALPER_NOTICE)
+  assert.deepEqual(page.SCALPER_NOTICE_STATUSES, SCALPER_NOTICE_STATUSES)
+  for (const orderId of ['CKS202611050001', '']) {
+    assert.equal(page.defaultScalperSubject(orderId), server.defaultScalperSubject(orderId), orderId)
+  }
+  for (const customerEmail of ['Seller@Example.com ', 'seller@example', 'no at sign', '', `${'x'.repeat(120)}@example.com`]) {
+    assert.equal(page.noticeAddress({ customerEmail }), server.noticeAddressOf({ customerEmail }), customerEmail)
+  }
+})
+
+test('the pages wait for the same mail statuses as the queue, and clear the same 無效訂單通知 fields', async () => {
+  const { EMAIL_STATUS_GROUPS } = await import(srcFile('utils/orderSearch.js'))
+  const page = await import(srcFile('utils/invalidOrders.js'))
+  const { MAIL_IN_FLIGHT } = await import('../../lib/mailQueueCore.js')
+  const server = await import('../../lib/invalidOrders.js')
+  assert.deepEqual([...EMAIL_STATUS_GROUPS.pending].sort(), [...MAIL_IN_FLIGHT].sort())
+  assert.deepEqual(page.INVALID_NOTICE_FIELDS, server.INVALID_NOTICE_FIELDS)
+})
+
+// the site's PARTY_YEAR (src/services/partySurveyService.js) is EVENT_DATE's year
+test('檢舉黃牛 is filed under the year the site counts as the party\'s', async () => {
+  const app = await import(srcFile('config/app.js'))
+  const { PARTY_YEAR } = await import('../../lib/constants.js')
+  assert.equal(Number(app.EVENT_DATE.slice(0, 4)), PARTY_YEAR)
+})
+
+test('編輯購票資訊 edits the same fields on the order page and in updateOrderDetails', async () => {
+  const page = await import(srcFile('utils/orderDetails.js'))
+  const server = await import('../../lib/orderEdit.js')
+  assert.deepEqual(page.ORDER_DETAIL_FIELDS, server.ORDER_DETAIL_FIELDS)
+  assert.equal(page.ORDER_EDIT_NOTE_MAX, server.ORDER_EDIT_NOTE_MAX)
+  for (const order of [{}, { complimentary: true }, { streetSale: true }, { customerName: '王', school: 3 }]) {
+    assert.deepEqual(page.orderDetailsOf(order), server.orderDetailsOf(order))
+    assert.equal(page.hasFixedSchool(order), server.hasFixedSchool(order))
   }
 })

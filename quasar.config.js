@@ -5,7 +5,9 @@ export default configure(() => ({
 
   css: ['app.scss'],
 
-  extras: ['material-icons'],
+  // no icon font: the site's icons are lucide-vue-next SVGs, so it doesn't
+  // download Material Icons (~130 KB) for them
+  extras: [],
 
   build: {
     target: {
@@ -17,7 +19,12 @@ export default configure(() => ({
 
     publicPath: '/',
 
-    distDir: 'dist/spa'
+    distDir: 'dist/spa',
+
+    // Set by `yarn test:site`: use the local Firebase emulators
+    env: {
+      FIREBASE_EMULATORS: process.env.FIREBASE_EMULATORS === 'true' ? 'true' : ''
+    }
   },
 
   devServer: {

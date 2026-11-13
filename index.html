@@ -2,6 +2,9 @@
 <html>
   <head>
     <script type="text/javascript">
+      // Links rewritten to /?/path by the GitHub Pages fallback (404.html,
+      // gone since the move to Cloudflare Pages, which serves this page for
+      // any path) still open the right page.
       (function(l) {
         if (l.search[1] === '/') {
           var decoded = l.search.slice(1).split('&').map(function(s) {
@@ -43,9 +46,12 @@
       }(window.location));
     </script>
     <meta charset="UTF-8" />
+    <!-- no user-scalable / maximum-scale: people must be able to pinch in.
+         Fields stay 16px on touch screens (app.scss), so iOS doesn't zoom
+         in on them by itself -->
     <meta
       name="viewport"
-      content="user-scalable=no, initial-scale=1, maximum-scale=1, minimum-scale=1, width=device-width, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#050608" />
     <meta name="color-scheme" content="dark" />
@@ -100,43 +106,95 @@
     <title>建中舞會購票系統</title>
     <style>
       /* Shown from the first paint until the first page is ready
-         (MainLayout.vue removes it), instead of a blank screen */
+         (MainLayout.vue removes it), instead of a blank screen. The COSMOS
+         lettering sits where, and as large as, the home page's hero has it
+         (homepage.scss: .hero, .hero-content, .hero-title), so the page
+         takes over without it moving. */
       html { background: #050608; }
       #app-splash {
         position: fixed;
         inset: 0;
         z-index: 9999;
+        overflow: hidden;
+        background: #050608;
+        font: 500 10px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --gutter: clamp(24px, 6vw, 88px);
+      }
+      #app-splash .splash-hero {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: max(740px, 100svh);
+      }
+      #app-splash .splash-mark {
+        position: absolute;
+        left: 50%;
+        bottom: 274px;
+        transform: translateX(-50%);
+        width: min(calc(100% - var(--gutter) * 2), clamp(280px, 58vw, 820px));
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 22px;
-        padding: 0 16px;
-        background: #050608;
-        color: rgba(242, 240, 233, 0.62);
-        font: 500 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        letter-spacing: 6px;
       }
-      #app-splash img { width: min(78vw, 520px); height: auto; }
+      #app-splash p { margin: 0; }
+      #app-splash .splash-eyebrow {
+        margin-bottom: 21px;
+        color: #e7b47b;
+        letter-spacing: 6px;
+        white-space: nowrap;
+      }
+      #app-splash img { display: block; width: 100%; height: auto; }
+      #app-splash .splash-status {
+        position: absolute;
+        top: calc(100% + 26px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        color: rgba(242, 240, 233, 0.45);
+        font-size: 12px;
+        letter-spacing: 4px;
+      }
       #app-splash .splash-line {
         width: min(40vw, 200px);
         height: 1px;
         background: linear-gradient(90deg, transparent, rgba(242, 240, 233, 0.8), transparent);
         animation: splash-pulse 1.6s ease-in-out infinite;
       }
-      #app-splash p { margin: 0; }
-      #app-splash .splash-text { letter-spacing: 4px; font-size: 12px; color: rgba(242, 240, 233, 0.45); }
       @keyframes splash-pulse { 50% { opacity: 0.2; transform: scaleX(0.6); } }
+      @media (min-width: 1200px) {
+        #app-splash .splash-mark { bottom: 291px; }
+        #app-splash .splash-eyebrow { font-size: 13px; }
+      }
+      @media (max-width: 640px) {
+        #app-splash .splash-hero { height: max(760px, 100svh); }
+        #app-splash .splash-mark {
+          bottom: 205px;
+          width: min(calc(100% - var(--gutter) * 2), 440px);
+        }
+        #app-splash .splash-eyebrow { font-size: 8px; }
+      }
+      @media (max-width: 360px) {
+        #app-splash { --gutter: 20px; }
+        #app-splash .splash-mark { bottom: 269px; }
+      }
       @media (prefers-reduced-motion: reduce) { #app-splash .splash-line { animation: none; } }
     </style>
   </head>
   <body>
     <!-- quasar:entry-point -->
     <div id="app-splash" role="status" aria-label="載入中">
-      <p>2026 · CK PARTY NIGHT</p>
-      <img src="/cosmos-wordmark.png" alt="COSMOS" width="818" height="80" />
-      <span class="splash-line"></span>
-      <p class="splash-text">載入中</p>
+      <div class="splash-hero">
+        <div class="splash-mark">
+          <p class="splash-eyebrow">2026 · CK PARTY NIGHT</p>
+          <img src="/cosmos-wordmark.png" alt="COSMOS" width="818" height="80" fetchpriority="high" />
+          <div class="splash-status">
+            <span class="splash-line"></span>
+            <p>載入中</p>
+          </div>
+        </div>
+      </div>
     </div>
   </body>
 </html>

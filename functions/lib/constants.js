@@ -10,6 +10,11 @@ export const SITE_URL = 'https://tickets.cksc.tw'
 // only staff can order. Keep in sync with src/config/app.js
 export const SHOP_OPEN_AT = new Date('2026-11-05T12:00:00+08:00')
 
+// The party's year, as the site counts it (PARTY_YEAR in
+// src/services/partySurveyService.js, from EVENT_DATE in src/config/app.js):
+// the year the functions file 檢舉黃牛 under. Keep in sync
+export const PARTY_YEAR = 2026
+
 // Keep in sync with src/data/schools.js
 export const SCHOOL_CODES = {
   建國中學: 'CKS',
@@ -33,6 +38,35 @@ export const STREET_SCHOOL = '路宣'
 export const HOME_SCHOOL = '建國中學'
 export const SCHOOL_ACCOUNT_DOMAIN = 'gl.ck.tp.edu.tw'
 
+// A 建中 student's school account is ck{學號}@gl.ck.tp.edu.tw, so door staff
+// find a student's orders from the ID read off their student card
+// (studentCards.js). Keep in sync with src/data/schools.js
+export const STUDENT_ACCOUNT_PREFIX = 'ck'
+export const STUDENT_ID_PATTERN = /^[0-9]{6,8}$/
+
+// A student's school account at 建中 and each 友校 is {prefix}{學號}@{domain}:
+// d{學號} at 北一女中, the 學號 alone at the other 友校, so a 學號 typed at
+// the door finds a 友校 student's orders too. Keep in sync with
+// src/data/schools.js
+export const STUDENT_ACCOUNT_PREFIXES = {
+  建國中學: STUDENT_ACCOUNT_PREFIX,
+  北一女中: 'd',
+  中山女高: '',
+  景美女中: '',
+  成功高中: '',
+  師大附中: ''
+}
+
+// 友校: their students' school Google account domains, for tickets sold to
+// 建中及友校 only (friendSchoolsOnly). Keep in sync with src/data/schools.js
+export const FRIEND_SCHOOL_DOMAINS = {
+  北一女中: 'gapps.fg.tp.edu.tw',
+  中山女高: 'm2.csghs.tp.edu.tw',
+  景美女中: 'cmgsh.tp.edu.tw',
+  成功高中: 'gafe.cksh.tp.edu.tw',
+  師大附中: 'gs.hs.ntnu.edu.tw'
+}
+
 // Students of these schools give their class and seat number
 export const CAMPUS_SCHOOLS = new Set([
   '建國中學',
@@ -43,9 +77,12 @@ export const CAMPUS_SCHOOLS = new Set([
   '師大附中'
 ])
 
+// Keep in sync with src/data/ticketTypes.js
 export const ELIGIBLE_IDENTITIES = {
   CAMPUS_STUDENTS: 'campus_students',
-  ALL_USERS: 'all_users'
+  ALL_USERS: 'all_users',
+  // 測試票: only staff (友校幹部 and above) may buy it
+  ADMINS_ONLY: 'admins_only'
 }
 
 // orders.buyerType, set by createOrder from the account email and shown to
@@ -58,7 +95,8 @@ export const BUYER_TYPES = { STUDENT: 'student', PUBLIC: 'public' }
 export const ROLE_RANK = { manager: 1, admin: 2, super_admin: 3, developer: 4 }
 
 // 學弟登記賣票: tickets one registration may take (a seller sold 120 last
-// year). Keep in sync with src/data/sellerGuide.js
+// year), and one pickup may record (sellerPickups). Keep in sync with
+// src/data/sellerGuide.js and firestore.rules
 export const MAX_SELLER_TICKETS = 200
 
 // 公關票: tickets one send or invite link may carry, and the largest quota
@@ -68,6 +106,10 @@ export const MAX_GUEST_TICKETS = 10
 export const MAX_OFFICER_QUOTA = 500
 // characters in an invite link's note (officerInviteNotes)
 export const MAX_INVITE_NOTE = 100
+// 公關票登記連結: characters in a sign-up link's name (shown to whoever signs
+// up) and in what a guest writes about themselves for the review
+export const MAX_SIGNUP_TITLE = 50
+export const MAX_SIGNUP_NOTE = 100
 
 // How a guest invited before the officer quotas knew the council, kept on
 // their order: "建班大學長・80 屆 主席" / "親友・副主席 鄭詠齊不存在的女朋友".
@@ -90,3 +132,26 @@ export function getAdminOrderUrl(orderId, ticketCode = '') {
   const url = `${SITE_URL}/admin/orders/${encodeURIComponent(orderId)}`
   return ticketCode ? `${url}?c=${encodeURIComponent(ticketCode)}` : url
 }
+
+// 取消訂單 reasons (orderCancel.js, the cancellation email); the page keeps
+// the same in src/data/cancellations.js
+export const CANCEL_REASONS = {
+  unpaid: '逾期未繳費',
+  uncollected: '逾期未領票',
+  buyer_request: '購票人申請取消',
+  violation: '違反銷售條款',
+  other: '其他'
+}
+
+// 寄信給購票人 (buyerMessages.js), each kind's subject label and email
+// heading. 'message': any note (the admin order list); 'invalid': 無效訂單通知,
+// from 同名同生日 on /admin/cancel (one person buying on several accounts, 銷售條款 第二條第八款)
+export const BUYER_MESSAGE_KINDS = {
+  message: { label: '通知', heading: '訂單通知' },
+  invalid: { label: '無效訂單通知', heading: '無效訂單通知' }
+}
+
+// 黃牛票通知 (scalperNotices.js): told to the buyer of a 黃牛紀錄 marked
+// 疑似黃牛 or 確認黃牛 (never 已排除). Keep in sync with src/utils/scalperNotices.js
+export const SCALPER_NOTICE = { label: '黃牛票通知', heading: '黃牛票通知' }
+export const SCALPER_NOTICE_STATUSES = ['suspected', 'confirmed']

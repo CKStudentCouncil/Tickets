@@ -4,7 +4,7 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Timestamp } from 'firebase-admin/firestore'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { getBuyerKey } from '../../lib/orderValidation.js'
 import { getTaiwanYear } from '../../lib/time.js'
 import { PURGE_CONFIRM_PHRASE } from '../../lib/orderPurge.js'
@@ -14,7 +14,7 @@ assert.ok(isEmulator, 'these tests clear the database: emulator only')
 const callPurge = fft.wrap(functions.purgeOrders)
 // createOrder is a 2nd gen callable: one request carries the data and the auth
 const wrappedCreate = fft.wrap(functions.createOrder)
-const callCreate = (data, context = {}) => wrappedCreate({ data, ...context })
+const callCreate = (data, context = {}) => wrappedCreate({ data: asOwnPerson(data, context), ...context })
 const callRelease = fft.wrap(functions.releaseOrderStock)
 
 const TICKET_TYPES = [
@@ -264,6 +264,23 @@ describe('purgeOrders', () => {
     assert.equal(summary.ticketCount, 3)
     assert.equal(summary.purgeIds.length, 2)
     assert.ok(summary.purgeIds.includes(second.purgeId))
+  })
+
+  test('a 無效訂單 is archived but left out of the sale summary', async () => {
+    const a = await buy('a@example.com', [{ id: 'open', quantity: 1 }])
+    const b = await buy('b@example.com', [{ id: 'open', quantity: 2 }])
+    await db.doc(`orders/${b.id}`).update({ invalid: { at: Timestamp.now(), via: 'manual', byUid: SUPER.uid, byName: '總召' } })
+
+    await callPurge(purge({ orderIds: [a.id, b.id] }), as(SUPER))
+
+    const summary = await summaryOf(THIS_YEAR)
+    assert.equal(summary.orderCount, 1)
+    assert.equal(summary.ticketCount, 1)
+    assert.equal(summary.revenue, 900)
+    const rows = (await db.doc(`salesArchives/${THIS_YEAR}/rows/000`).get()).data().rows
+    assert.equal(rows.length, 1)
+    // kept whole in the archive, as every purged order is
+    assert.equal((await archivedOf(THIS_YEAR, b.id)).invalid.via, 'manual')
   })
 
   test('a year imported from its Excel export keeps its import', async () => {

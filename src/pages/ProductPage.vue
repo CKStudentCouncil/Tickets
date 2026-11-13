@@ -5,7 +5,7 @@
       class="back-button"
       aria-label="回到票種列表"
       style="margin-top: 4ch">
-        <q-icon name="arrow_back" size="18px" />
+        <ArrowLeft class="icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
     </router-link><br />
 
     <div v-if="loading" class="ticket-state">
@@ -41,8 +41,18 @@
           每人限購 {{ purchaseLimit }} 張
         </p>
 
-        <p v-if="isCampusTicket" class="ticket-limit">
-          限建中在學學生以 @{{ SCHOOL_ACCOUNT_DOMAIN }} 帳號登入購買，領票時須出示建中學生證
+        <p v-if="excludedNames.length" class="ticket-limit">
+          已購買{{ excludedNames.join('、') }}者不得購買此票種
+        </p>
+
+        <p v-if="isTestTicket" class="ticket-limit">
+          測試票：只有管理員看得到、也只有管理員能購買，一般使用者不會看到這個票種
+        </p>
+
+        <p v-if="notice" class="ticket-limit ticket-notice">{{ notice }}</p>
+
+        <p v-if="ticketType.requireIdCard" class="ticket-limit">
+          領票時須出示購票人的身分證或健保卡，核對姓名與生日；證件與訂單不符者不得領票
         </p>
 
         <template v-if="studentOnlyUntil">
@@ -91,19 +101,23 @@
           </button>
 
           <template v-else-if="needsOtherAccount">
-            <p v-if="!isCampusTicket" class="account-warning">
+            <p v-if="isCampusTicket" class="account-warning">
+              此票種限使用建中帳號（@{{ SCHOOL_ACCOUNT_DOMAIN }}）購買，你目前登入的是
+              <span class="account-email">{{ auth.email }}</span>。
+            </p>
+            <p v-else-if="isFriendSchoolsTicket" class="account-warning">
+              此票種限建中及友校學生以學校帳號購買，你目前登入的是
+              <span class="account-email">{{ auth.email }}</span>。
+            </p>
+            <p v-else class="account-warning">
               目前僅開放學校帳號（Email 結尾為 edu.tw）購買，你目前登入的是
               <span class="account-email">{{ auth.email }}</span>，
               {{ formatDateTime(studentOnlyUntil) }} 起開放所有人（倒數 {{ formatCountdown(studentOnlyUntil, now) }}）。
             </p>
-            <p v-else class="account-warning">
-              此票種限使用建中帳號（@{{ SCHOOL_ACCOUNT_DOMAIN }}）購買，你目前登入的是
-              <span class="account-email">{{ auth.email }}</span>。
-            </p>
             <button type="button" class="primary-button" @click="switchAccount">
-              {{ isCampusTicket ? '改用建中帳號登入' : '改用學校帳號登入' }}
+              {{ isCampusTicket ? '改用建中帳號登入' : isFriendSchoolsTicket ? '改用建中或友校帳號登入' : '改用學校帳號登入' }}
             </button>
-            <button v-if="!isCampusTicket" type="button" class="declaration-link" @click="declarationOpen = true">
+            <button v-if="!isCampusTicket && !isFriendSchoolsTicket" type="button" class="declaration-link" @click="declarationOpen = true">
               無法使用學校帳號？填寫學生切結後購買
             </button>
           </template>
@@ -166,6 +180,18 @@
                 :aria-invalid="validationAttempted && !!fieldErrors.customerName" aria-describedby="name-error" required>
               <span id="name-error" v-if="validationAttempted && fieldErrors.customerName" class="field-error">{{ fieldErrors.customerName }}</span>
             </label>
+
+            <label>
+              生日（民國年/月/日）
+              <input :value="buyer.customerBirthday" inputmode="numeric" autocomplete="off" placeholder="例：095/08/17" maxlength="9"
+                :aria-invalid="validationAttempted && !!fieldErrors.customerBirthday" aria-describedby="birthday-error birthday-note" required
+                @input="onBirthdayInput">
+              <span id="birthday-error" v-if="validationAttempted && fieldErrors.customerBirthday" class="field-error">{{ fieldErrors.customerBirthday }}</span>
+            </label>
+
+            <p id="birthday-note" class="account-row">
+              姓名與生日請與身分證件相同；每人限用一個帳號購票，系統會以姓名與生日比對是否已用其他帳號購買，領票時核對證件
+            </p>
 
             <label>
               電話
@@ -246,6 +272,7 @@
 </template>
 
 <script setup>
+import { ArrowLeft } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useToastStore } from 'src/stores/toast'
@@ -255,16 +282,19 @@ import StudentDeclarationDialog from 'src/components/StudentDeclarationDialog.vu
 import { TURNSTILE_SITE_KEY } from 'src/config/app'
 import {
   ELIGIBLE_IDENTITIES,
-  fetchSoldOut,
-  fetchTicketTypes,
   getPurchaseLimit,
   getTicketStatus,
+  isAdminOnlyType,
+  isFriendSchoolsOnlyType,
   isTicketTypeListed
 } from 'src/services/ticketTypeService'
 import { CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOLS, SCHOOL_ACCOUNT_DOMAIN } from 'src/data/schools'
+import { defaultTicketNotice, excludedTypesOf } from 'src/data/ticketTypes'
 import { useAuthStore } from 'src/stores/auth'
 import { useNow } from 'src/composables/useNow'
+import { useStorefront } from 'src/composables/useStorefront'
 import { formatCountdown, formatDateTime, parseDate } from 'src/utils/datetime'
+import { cleanBirthday, formatBirthdayInput, nameKeyOf } from 'src/utils/birthday'
 
 const MAX_TICKETS_PER_ORDER = 20 // same cap as functions/lib/orderValidation.js
 
@@ -273,20 +303,21 @@ const router = useRouter()
 const auth = useAuthStore()
 const toast = useToastStore()
 
-const ticketTypes = ref([])
-const soldOut = ref({})
-const loading = ref(true)
-const loadError = ref(false)
+// the public storefront, or the whole configuration for staff
+const { ticketTypes, soldOut, loading, error: loadError, reload: loadTicketTypes } = useStorefront()
 
 // ticks every second so the buy button appears the moment sales open (PARTY-24)
 const now = useNow(1000)
 
-// a type hidden until sales open reads as 找不到 until then
+// a type hidden until sales open reads as 找不到 until then; so does a
+// 測試票 for anyone but staff (友校幹部 and above)
 const ticketType = computed(() => {
   const type = ticketTypes.value.find((t) => t.id === route.params.id)
 
-  return type && isTicketTypeListed(type, now.value) ? type : null
+  return type && isTicketTypeListed(type, now.value, { isStaff: auth.isManager }) ? type : null
 })
+
+const isTestTicket = computed(() => isAdminOnlyType(ticketType.value))
 
 const status = computed(() =>
   ticketType.value ? getTicketStatus(ticketType.value, now.value, soldOut.value) : null
@@ -296,26 +327,17 @@ const purchaseLimit = computed(() =>
   ticketType.value ? getPurchaseLimit(ticketType.value) : null
 )
 
-async function loadTicketTypes() {
-  loading.value = true
-  loadError.value = false
+// 排斥票種 this buyer can see (hidden ones stay unnamed); createOrder checks
+// all of them
+const excludedNames = computed(() =>
+  ticketType.value
+    ? excludedTypesOf(ticketTypes.value, ticketType.value)
+      .filter((type) => isTicketTypeListed(type, now.value, { isStaff: auth.isManager }))
+      .map((type) => type.name)
+    : []
+)
 
-  try {
-    ;[ticketTypes.value, soldOut.value] = await Promise.all([fetchTicketTypes(), fetchSoldOut()])
-  } catch (error) {
-    console.error('Load ticket types error:', error)
-    loadError.value = true
-    ticketTypes.value = []
-    soldOut.value = {}
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(() => {
-  refreshPendingCheckout()
-  loadTicketTypes()
-})
+onMounted(refreshPendingCheckout)
 
 /* ---------- inline order form ---------- */
 
@@ -336,14 +358,37 @@ const buyer = ref({
   number: '',
   office: '',
   customerName: '',
+  // 民國 yyy/mm/dd: with the name, createOrder tells whether this person
+  // already bought with another account (一人一帳號)
+  customerBirthday: '',
   customerPhone: ''
 })
+
+// slashes go in as the digits are typed (a phone's number pad has none)
+function onBirthdayInput(event) {
+  const text = formatBirthdayInput(event.target.value)
+  buyer.value.customerBirthday = text
+  event.target.value = text
+}
 
 // 本校學生 tickets can only be bought by 建國中學 students signed in with a
 // school account (checked again by createOrder)
 const isCampusTicket = computed(() =>
   ticketType.value?.eligibleBuyerIdentity === ELIGIBLE_IDENTITIES.CAMPUS_STUDENTS
 )
+
+// 僅限建中及友校: a 建中 or 友校 school account, ordering as that school
+// (checked again by createOrder); no 學生切結
+const isFriendSchoolsTicket = computed(
+  () => !isCampusTicket.value && isFriendSchoolsOnlyType(ticketType.value)
+)
+
+// set per ticket type in 票種管理 ('' = none); types saved before that show
+// the notice they always had
+const notice = computed(() => {
+  const saved = ticketType.value?.notice
+  return typeof saved === 'string' ? saved : defaultTicketNotice(ticketType.value)
+})
 
 // 學生優先購買: until studentOnlyUntil only school accounts (edu.tw) may buy,
 // then everyone (checked again by createOrder)
@@ -363,7 +408,12 @@ const declarationOpen = ref(false)
 const studentDeclared = ref(false)
 const studentDeclaration = ref(null)
 const usesDeclaration = computed(
-  () => studentDeclared.value && isStudentPhase.value && !isCampusTicket.value && !auth.isEduAccount
+  () =>
+    studentDeclared.value &&
+    isStudentPhase.value &&
+    !isCampusTicket.value &&
+    !isFriendSchoolsTicket.value &&
+    !auth.isEduAccount
 )
 watch(() => [auth.user?.uid, ticketType.value?.id], () => {
   studentDeclared.value = false
@@ -373,6 +423,7 @@ watch(() => [auth.user?.uid, ticketType.value?.id], () => {
 const needsOtherAccount = computed(
   () =>
     (isCampusTicket.value && !auth.isSchoolAccount) ||
+    (isFriendSchoolsTicket.value && !auth.accountSchool) ||
     (!isCampusTicket.value && isStudentPhase.value && !auth.isEduAccount && !studentDeclared.value)
 )
 
@@ -382,10 +433,21 @@ function agreeDeclaration(declaration) {
   openOrderForm()
 }
 
-const schoolOptions = computed(() => (isCampusTicket.value ? [HOME_SCHOOL] : SCHOOLS))
+// 僅限建中及友校: only the school of the signed-in account
+const schoolOptions = computed(() => {
+  if (isCampusTicket.value) return [HOME_SCHOOL]
+  if (isFriendSchoolsTicket.value) return auth.accountSchool ? [auth.accountSchool] : []
+  return SCHOOLS
+})
 
 function goToLogin() {
-  const account = isCampusTicket.value ? 'school' : isStudentPhase.value ? 'edu' : null
+  const account = isCampusTicket.value
+    ? 'school'
+    : isFriendSchoolsTicket.value
+      ? 'friend'
+      : isStudentPhase.value
+        ? 'edu'
+        : null
   router.push({
     name: 'login',
     query: { redirect: route.fullPath, ...(account ? { account } : {}) }
@@ -411,7 +473,10 @@ const fieldErrors = computed(() => {
   if (!schoolOptions.value.includes(buyer.value.school)) errors.school = '請選擇學校或身分'
   if (needsClass.value && !buyer.value.class.trim()) errors.class = '請填寫班級'
   if (needsClass.value && !buyer.value.number.trim()) errors.number = '請填寫座號'
-  if (!buyer.value.customerName.trim()) errors.customerName = '請填寫購票人姓名'
+  if (!nameKeyOf(buyer.value.customerName)) errors.customerName = '請填寫購票人姓名'
+  if (!cleanBirthday(buyer.value.customerBirthday)) {
+    errors.customerBirthday = '請填寫民國年/月/日，例如 2006 年 8 月 17 日填 095/08/17'
+  }
   if (!buyer.value.customerPhone.trim()) errors.customerPhone = '請填寫聯絡電話'
   if (!acceptedTerms.value) errors.terms = '請閱讀並同意銷售與使用者條款'
   if (needsStudentConfirm.value && !studentConfirmed.value) errors.student = '請確認你是在學學生'
@@ -464,6 +529,7 @@ async function submitDirectOrder() {
   await sendOrder({
     school,
     customerName: customerName.trim(),
+    customerBirthday: cleanBirthday(buyer.value.customerBirthday),
     customerPhone: customerPhone.trim(),
     class: needsClass.value ? buyer.value.class.trim() : '',
     number: needsClass.value ? buyer.value.number.trim() : '',

@@ -1,24 +1,71 @@
 import * as functions from 'firebase-functions/v1'
 import { randomUUID } from 'node:crypto'
 import { db } from './common.js'
-import { REGION, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
+import { BUYER_MESSAGE_KINDS, REGION, SCALPER_NOTICE, SCALPER_NOTICE_STATUSES, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
 import { MAIL_SECRETS, SENDER } from './mailSender.js'
 import { SES_RECIPIENTS_PER_SECOND } from './params.js'
 import { createMailQueue } from './mailQueueCore.js'
 import { generateEmailHTML } from '../templates/orderConfirmation.js'
 import { generateGuestInvitationHTML } from '../templates/guestInvitation.js'
 import { generateOrderNotificationHTML } from '../templates/notification.js'
+import { generateCancellationHTML } from '../templates/orderCancellation.js'
 import { heroAttachment } from '../templates/shared.js'
 
 export const NOTIFY_TO = 'ckhssc@gl.ck.tp.edu.tw'
 export const MAX_BCC_PER_BATCH = 49
 
-async function buildMessage(job) {
+const buyerMessage = (job) => ({
+  from: SENDER, to: job.to, subject: job.subject,
+  html: generateOrderNotificationHTML({
+    type: 'custom', message: job.message, orderId: job.buyerOrderId,
+    heading: (BUYER_MESSAGE_KINDS[job.messageKind] || BUYER_MESSAGE_KINDS.message).heading
+  }),
+  attachments: [heroAttachment()]
+})
+
+// exported for the emulator tests, which run the worker with a fake sender.
+// `id`: the job's id. null: nothing to send (skipped).
+export async function buildMessage(job, id) {
   if (job.kind === 'notification') return {
     from: SENDER, to: NOTIFY_TO, bcc: job.recipients,
     subject: job.subject,
     html: generateOrderNotificationHTML({ type: job.type, ...job.fields }),
     attachments: [heroAttachment()]
+  }
+  // 寄信給購票人 (buyerMessages.js): one admin's message to one order's buyer
+  if (job.kind === 'buyerMessage') {
+    // a 無效訂單通知 goes only while the order still waits for it: a super
+    // admin who cleared the mark (setInvalidOrder) or sent another one since
+    // has called this one off
+    if (job.invalidOrderId) {
+      const snap = await db.doc(`orders/${job.invalidOrderId}`).get()
+      if (!snap.exists || snap.data().invalidNoticeJobId !== id) return null
+    }
+    return buyerMessage(job)
+  }
+  // 黃牛票通知 (scalperNotices.js): goes only while its 黃牛紀錄 still asks for
+  // it: deleted, set to 已排除, or sent again since, and a super admin has
+  // called this one off
+  if (job.kind === 'scalperNotice') {
+    const snap = await db.doc(`scalperReports/${job.scalperReportId}`).get()
+    if (!snap.exists || snap.data().noticeJobId !== id || !SCALPER_NOTICE_STATUSES.includes(snap.data().status)) return null
+    return {
+      from: SENDER, to: job.to, subject: job.subject,
+      html: generateOrderNotificationHTML({
+        type: 'custom', message: job.message, orderId: job.buyerOrderId || '', heading: SCALPER_NOTICE.heading
+      }),
+      attachments: [heroAttachment()]
+    }
+  }
+  if (job.kind === 'cancellation') {
+    const snap = await db.doc(`cancelledOrders/${job.cancelledOrderId}`).get()
+    if (!snap.exists || !snap.data().customerEmail) return null
+    return {
+      from: SENDER, to: snap.data().customerEmail,
+      subject: `建中舞會購票系統訂單取消通知 - 票券編號：${job.cancelledOrderId}`,
+      html: generateCancellationHTML(job.cancelledOrderId, snap.data(), getBuyerOrderUrl(job.cancelledOrderId)),
+      attachments: [heroAttachment()]
+    }
   }
   if (job.kind !== 'confirmation') throw new Error('Unsupported queue message kind')
   const snap = await db.doc(`orders/${job.orderId}`).get()
@@ -82,8 +129,27 @@ export function enqueueManualOrderResend(orderId, order, actorUid, { requestId }
 }
 
 export const enqueueNotificationBatch = (id, payload) => queue.enqueue(id, payload)
+// `options.tx`: queued in the caller's transaction (a 無效訂單通知 with its order)
+export const enqueueBuyerMessage = (id, payload, options) => queue.enqueue(id, payload, options)
+// `options.tx`: queued in sendScalperNotice's transaction, with its 黃牛紀錄
+export const enqueueScalperNotice = (id, payload, options) => queue.enqueue(id, payload, options)
+
+// 訂單取消通知, queued in cancelOrders' transaction (before its writes: the
+// queue reads its job first). The cancelled order, written in the same
+// transaction, carries cancelEmailJobId so the worker records the outcome.
+export const cancellationJobId = (orderId) => `cancellation_${orderId}`
+// A resend (resendCancellationNotice) is another job, under its own id.
+export function enqueueCancellationNotice(tx, orderId, actorUid, jobId = cancellationJobId(orderId)) {
+  return queue.enqueue(jobId, {
+    kind: 'cancellation', cancelledOrderId: orderId, recipientCount: 1, buyerCount: 1,
+    createdBy: actorUid
+  }, { tx })
+}
 
 export const processMailQueue = functions.region(REGION)
-  .runWith({ secrets: MAIL_SECRETS, timeoutSeconds: 120, maxInstances: 1 })
+  // 1GB for its CPU (7/12 vCPU instead of 1/6 at 256MB): the one worker renders
+  // every QR code and sends one email after another, so a sale opening's
+  // confirmations wait on it
+  .runWith({ secrets: MAIL_SECRETS, timeoutSeconds: 120, maxInstances: 1, memory: '1GB' })
   .pubsub.schedule('every 1 minutes').timeZone('Asia/Taipei')
   .onRun(() => queue.runWorker())

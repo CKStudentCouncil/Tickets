@@ -21,12 +21,18 @@ import { auth, db, functions } from 'src/boot/firebase'
 import { GATE_WORKER_URL } from 'src/config/app'
 import { createCheckoutRecovery, submitRecoveredCheckout } from 'src/utils/checkoutRecovery'
 import { parseDate } from 'src/utils/datetime'
-import { scanOrderSearchPage } from 'src/utils/orderSearch'
+import { EMAIL_STATUS_GROUPS } from 'src/utils/orderSearch'
 
 const createOrderCallable = httpsCallable(functions, 'createOrder')
 const resendOrderEmailCallable = httpsCallable(functions, 'resendOrderEmail')
+const buyerMessageCallable = httpsCallable(functions, 'sendBuyerMessage')
+const invalidCallable = httpsCallable(functions, 'setInvalidOrder')
 const deliveryCallable = httpsCallable(functions, 'updateOrderDelivery')
 const paymentCallable = httpsCallable(functions, 'updateOrderPayment')
+const cancelCallable = httpsCallable(functions, 'cancelOrders')
+const refundCallable = httpsCallable(functions, 'updateRefundStatus')
+const cancelNoticeCallable = httpsCallable(functions, 'resendCancellationNotice')
+const testOrdersCallable = httpsCallable(functions, 'deleteTestOrders', { timeout: 300_000 })
 
 // Errors where the order may or may not have been saved, or the server was
 // just too busy; retrying with the same requestId is safe (the server returns
@@ -155,9 +161,9 @@ export const ORDER_PAGE_SIZE = 50
 function orderFilters({ school = 'all', emailStatus = 'all', delivered, paid } = {}) {
   const constraints = []
   if (school !== 'all') constraints.push(where('school', '==', school))
-  if (emailStatus === 'pending') constraints.push(where('emailStatus', 'in', ['pending', 'queued', 'sending', 'retry']))
-  else if (emailStatus === 'accepted') constraints.push(where('emailStatus', 'in', ['accepted', 'sent']))
-  else if (emailStatus !== 'all') constraints.push(where('emailStatus', '==', emailStatus))
+  const statuses = EMAIL_STATUS_GROUPS[emailStatus]
+  if (statuses?.length > 1) constraints.push(where('emailStatus', 'in', statuses))
+  else if (statuses) constraints.push(where('emailStatus', '==', statuses[0]))
   if (typeof delivered === 'boolean') constraints.push(where('delivered', '==', delivered))
   if (typeof paid === 'boolean') constraints.push(where('paid', '==', paid))
   return constraints
@@ -184,31 +190,31 @@ export function subscribeOrderPage({ filters, cursor, onData, onError }) {
     }, onError)
 }
 
-// Search every filtered order, scanning bounded batches until a full page of
-// matches (plus one lookahead) is found. Existing orders need no backfill.
-export function fetchOrderSearchPage({ filters = {}, searchText, cursor = null, signal }) {
-  return scanOrderSearchPage({
-    searchText, cursor, signal, pageSize: ORDER_PAGE_SIZE,
-    fetchBatch: async (batchCursor, batchSize) => {
-      const snapshot = await getDocsFromServer(pagedOrderQuery(filters, batchCursor, batchSize))
-      return snapshot.docs.map((item) => ({
-        order: { id: item.id, ...item.data() }, cursor: item
-      }))
-    }
-  })
-}
-
-// Export materializes the full filtered dataset in bounded requests. The
-// dashboard uses server aggregates; search retains only one page of matches.
-export async function fetchAllOrders(filters = {}) {
+// Every order the filters select, in bounded requests: for the export, and
+// for searching and the finer filters, which run in the browser
+// (useAdminOrders). `onProgress(count)` after each batch; `signal` stops it.
+export async function fetchAllOrders(filters = {}, { onProgress, signal } = {}) {
   const orders = []
   let cursor = null
   for (;;) {
+    if (signal?.aborted) throw Object.assign(new Error('Order load cancelled'), { name: 'AbortError' })
     const snapshot = await getDocsFromServer(pagedOrderQuery(filters, cursor, 250))
     orders.push(...snapshot.docs.map((item) => ({ id: item.id, ...item.data() })))
+    onProgress?.(orders.length)
     if (snapshot.docs.length < 250) return orders
     cursor = snapshot.docs.at(-1)
   }
+}
+
+// An order's audit records (orders/{id}/history, functions/lib/orderActions.js),
+// oldest first, straight from the server. Managers and above (firestore.rules).
+// `reads`: what Firestore bills, one for an empty result.
+export async function fetchOrderHistory(orderId) {
+  const snapshot = await getDocsFromServer(collection(db, 'orders', orderId, 'history'))
+  const events = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+  const time = (event) => parseDate(event.occurredAt)?.getTime() ?? 0
+  events.sort((a, b) => time(a) - time(b))
+  return { events, reads: Math.max(1, snapshot.docs.length) }
 }
 
 // The backup taken before 清除所有訂單: every order straight from the server,
@@ -251,13 +257,32 @@ export async function fetchOrderSummary(filters = {}) {
     )
     return snapshot.data()
   }
-  const [booked, collected, delivered] = await Promise.all([
-    aggregate(), aggregate({ paid: true }), aggregate({ delivered: true })
-  ])
+  // A filter that already fixes paid / delivered answers its own part: the
+  // extra condition would replace it, not narrow it (paid: false + paid: true).
+  const none = { orderCount: 0, amount: 0 }
+  const part = (field) => typeof filters[field] === 'boolean' ? null : aggregate({ [field]: true })
+  const [booked, paid, delivered] = await Promise.all([aggregate(), part('paid'), part('delivered')])
+  const fixed = (field, result) => result || (filters[field] ? booked : none)
   return {
     orderCount: booked.orderCount, bookedAmount: booked.amount,
-    paidAmount: collected.amount, deliveredOrderCount: delivered.orderCount
+    paidAmount: fixed('paid', paid).amount, deliveredOrderCount: fixed('delivered', delivered).orderCount
   }
+}
+
+// How many orders each status tab holds under the other filters:
+// { [tabId]: count } for tabs [{ id, paid, delivered }] (null = either)
+export async function fetchStatusCounts(filters = {}, tabs = []) {
+  const counts = await Promise.all(tabs.map(async (tab) => {
+    const extra = {
+      ...(typeof tab.paid === 'boolean' ? { paid: tab.paid } : {}),
+      ...(typeof tab.delivered === 'boolean' ? { delivered: tab.delivered } : {})
+    }
+    const snapshot = await getAggregateFromServer(
+      query(collection(db, 'orders'), ...orderFilters({ ...filters, ...extra })), { orderCount: count() }
+    )
+    return [tab.id, snapshot.data().orderCount]
+  }))
+  return Object.fromEntries(counts)
 }
 
 function normalizeMetadata(data) {
@@ -280,8 +305,81 @@ async function statusCall(callable, payload) {
   }
 }
 
-export function updateOrderDelivery(orderId, delivered, { ticketCode = '', expectedDelivered, overrideReason = '' } = {}) {
-  return statusCall(deliveryCallable, { orderId, delivered, ticketCode, expectedDelivered, overrideReason })
+// `studentId` with `studentCardChecked`: found by scanning the buyer's 建中
+// student card, whose photo staff compared with the person (no QR code)
+export function updateOrderDelivery(
+  orderId,
+  delivered,
+  {
+    ticketCode = '', expectedDelivered, overrideReason = '', studentId = '', studentCardChecked = false,
+    skipQr = false, idCheck = null, markPaid = false, ticketSerials = null
+  } = {}
+) {
+  // studentId: the buyer's student card, its photo checked; skipQr: an admin
+  // lets it stand in for a forgotten QR code; idCheck: { method, note },
+  // another check of who collects (src/data/pickup.js); markPaid: an unpaid
+  // order is paid at the desk in the same step (any staff with both the QR
+  // code and the card, else admins);
+  // ticketSerials: [{ stack, serials }], the paper tickets handed over
+  // (src/utils/ticketSerials.js). The result has `ticketSerials` as recorded
+  // and `serialDuplicates`, the ones that are on another order too
+  return statusCall(deliveryCallable, {
+    orderId,
+    delivered,
+    ticketCode,
+    expectedDelivered,
+    overrideReason,
+    ...(studentId ? { studentId, studentCardChecked } : {}),
+    ...(skipQr ? { skipQr: true } : {}),
+    ...(idCheck ? { idCheck } : {}),
+    ...(markPaid ? { markPaid: true } : {}),
+    ...(ticketSerials?.length ? { ticketSerials } : {})
+  })
+}
+
+const serialsCallable = httpsCallable(functions, 'updateOrderSerials')
+
+// 改票號: the paper tickets' numbers of an order already collected, as
+// [{ stack, serials }] ([] records none); `expected`: the ones shown, as
+// recordedSerials(order). Returns { ticketSerials, serialDuplicates }; when
+// someone changed them meanwhile, the error's details.ticketSerials has
+// what is recorded now
+export async function updateOrderSerials(orderId, ticketSerials, expected = []) {
+  const { data } = await serialsCallable({
+    orderId,
+    ticketSerials,
+    expectedSerials: expected.map(({ stack, serials }) => ({ stack, serials }))
+  })
+  return data
+}
+
+const detailsCallable = httpsCallable(functions, 'updateOrderDetails')
+
+// 編輯購票資訊 (super admins, functions/lib/orderEdit.js): `details` the new
+// values of ORDER_DETAIL_FIELDS (src/utils/orderDetails.js), `expected` the
+// ones shown. Resolves { changed, details, changedFields, samePersonOrderIds,
+// detailsUpdatedAt, detailsUpdatedByName }; when someone changed them
+// meanwhile, the error (functions/failed-precondition) has what the order
+// holds now in its details
+export async function updateOrderDetails(orderId, details, expected, note = '') {
+  const { data } = await detailsCallable({ orderId, details, expected, note })
+  return data
+}
+
+const studentOrdersCallable = httpsCallable(functions, 'findStudentOrders')
+
+// The orders of the 建中 and 友校 accounts with this 學號 (managers):
+// { studentId, emails, orders }
+export async function findStudentOrders(studentId) {
+  const { data } = await studentOrdersCallable({ studentId })
+  return data
+}
+
+// 都掃不到 (managers): a classifySearch() result that is not an order
+// number, as { orders }. Names and emails must match exactly
+export async function lookupOrders(query) {
+  const { data } = await studentOrdersCallable({ [query.kind]: query[query.kind] })
+  return data
 }
 
 export function updateOrderPayment(orderId, paid, expectedPaid) {
@@ -293,6 +391,92 @@ export async function resendOrderEmail(orderId, requestId = createRequestId()) {
   return data
 }
 
+// 寄信給購票人 (functions/lib/buyerMessages.js): one message to one order's
+// buyer. Retry with the same requestId; the mail is queued once.
+// `kind`: 'message', or 'invalid' for 無效訂單通知
+export async function sendBuyerMessage(orderId, { kind = 'message', subject = '', message }, requestId = createRequestId()) {
+  const { data } = await buyerMessageCallable({ orderId, kind, subject, message, requestId })
+  return data
+}
+
+// 無效訂單 (functions/lib/invalidOrders.js), super admins: `invalid` true
+// records a 無效訂單通知 sent some other way, false clears the mark.
+// Resolves { invalid: { at, via, byName, note, jobId } | null, changed }
+export async function setInvalidOrder(orderId, invalid, note = '') {
+  const { data } = await invalidCallable({ orderId, invalid, note })
+  return data
+}
+
 export function deleteOrder(orderId) {
   return deleteDoc(doc(db, 'orders', orderId))
+}
+
+/* ---------- 刪除所有測試票訂單 (functions/lib/testOrders.js) ---------- */
+
+// { ticketTypes: [{ id, name }], orderCount, ticketCount, paidCount,
+// deliveredCount, cancelledCount, mixedCount }: the orders made only of
+// 測試票, paid, collected and cancelled ones included, deleting nothing
+export async function previewTestOrders() {
+  const { data } = await testOrdersCallable({ dryRun: true })
+  return data
+}
+
+// Deletes them; adds deletedCount, cancelledDeletedCount and deletedOrderIds
+export async function deleteTestOrders() {
+  const { data } = await testOrdersCallable({ confirm: true })
+  return data
+}
+
+/* ---------- 取消訂單與退款 (functions/lib/orderCancel.js) ---------- */
+
+// { results: [{ orderId, status: 'cancelled' | 'already' | 'skipped',
+// refundAmount?, message? }], cancelledCount }. refund: 'full' | 'none', or a
+// whole NT$ amount for a single order; notify emails each buyer the
+// 訂單取消通知.
+export async function cancelOrders(orderIds, { reason, note = '', refund = null, notify = true }) {
+  const { data } = await cancelCallable({ orderIds, reason, note, refund, notify })
+  return data
+}
+
+export async function updateRefundStatus(orderId, refunded, expectedRefunded) {
+  try {
+    const { data } = await refundCallable({ orderId, refunded, expectedRefunded })
+    return { ...data, refundedAt: data.refundedAt ? new Date(data.refundedAt) : null }
+  } catch (error) {
+    if (error?.details?.refundedAt) error.details = { ...error.details, refundedAt: new Date(error.details.refundedAt) }
+    throw error
+  }
+}
+
+// 寄送／補寄取消通知 to a cancelled order's buyer (functions/lib/orderCancel.js).
+// Retry with the same requestId; the mail is queued once.
+export async function resendCancellationNotice(orderId, requestId = createRequestId()) {
+  const { data } = await cancelNoticeCallable({ orderId, requestId })
+  return data
+}
+
+const cancelledOf = (snapshot) => snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+const byCancelledAtDesc = (a, b) => (parseDate(b.cancelledAt)?.getTime() || 0) - (parseDate(a.cancelledAt)?.getTime() || 0)
+
+// One cancelled order: staff any, a buyer only their own; null otherwise
+export async function fetchCancelledOrder(orderId) {
+  if (!orderId) return null
+  try {
+    const snap = await getDoc(doc(db, 'cancelledOrders', orderId))
+    return snap.exists() ? { id: snap.id, ...snap.data() } : null
+  } catch (error) {
+    if (error?.code === 'permission-denied') return null
+    throw error
+  }
+}
+
+export async function fetchMyCancelledOrders(uid) {
+  const snapshot = await getDocs(query(collection(db, 'cancelledOrders'), where('userId', '==', uid)))
+  return cancelledOf(snapshot).sort(byCancelledAtDesc)
+}
+
+// A party's cancelled orders (admins), newest first
+export async function fetchCancelledOrders(year) {
+  const snapshot = await getDocsFromServer(query(collection(db, 'cancelledOrders'), where('cancelYear', '==', year)))
+  return cancelledOf(snapshot).sort(byCancelledAtDesc)
 }

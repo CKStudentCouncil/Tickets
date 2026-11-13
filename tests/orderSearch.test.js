@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOrderMatcher, scanOrderSearchPage } from '../src/utils/orderSearch.js'
+import { createOrderFilter, createOrderMatcher, highlightParts } from '../src/utils/orderSearch.js'
 
 const order = {
   id: 'CKS202611050123', customerName: '王小明', customerEmail: 'Buyer@Example.com',
@@ -52,6 +52,28 @@ test('numeric terms can match class and seat without matching separate phone seg
   assert.equal(createOrderMatcher('王小明 912-345')(order), true)
 })
 
+test('finds an order by the number of a paper ticket handed over for it', () => {
+  const collected = {
+    ...order,
+    ticketSerials: [
+      { stack: '二售票', name: '二售票', serials: ['0124', '0125'] },
+      { stack: 'early', name: '早鳥票', serials: ['A-0031'] }
+    ]
+  }
+  for (const search of ['0124', '0125', '０１２５', 'a-0031', 'A-0031', '王小明 0124']) {
+    assert.equal(createOrderMatcher(search)(collected), true, search)
+  }
+  // numbers of other tickets, and two numbers run together
+  for (const search of ['0126', '01240125', '0124 0199']) {
+    assert.equal(createOrderMatcher(search)(collected), false, search)
+  }
+  assert.equal(createOrderMatcher('0124')(order), false)
+  // the stack's name is found as a ticket name, not through the numbers
+  assert.equal(createOrderMatcher('早鳥票')(collected), false)
+  assert.equal(createOrderMatcher('0124')({ ticketSerials: 'legacy' }), false)
+  assert.equal(createOrderMatcher('0124')({ ticketSerials: [null, { stack: 'x', serials: [] }] }), false)
+})
+
 test('handles missing legacy fields and numeric values; blank search matches all', () => {
   assert.equal(createOrderMatcher('missing')({}), false)
   assert.equal(createOrderMatcher('missing')({ items: [null, {}] }), false)
@@ -60,130 +82,60 @@ test('handles missing legacy fields and numeric values; blank search matches all
   assert.equal(createOrderMatcher(' \t　 ')(null), true)
 })
 
-function dataset(size, matching = () => true) {
-  const entries = Array.from({ length: size }, (_, index) => ({
-    order: { id: `order-${index}`, customerName: matching(index) ? 'match' : 'other' },
-    cursor: index
-  }))
-  const calls = []
-  return {
-    entries, calls,
-    fetchBatch: async (cursor, batchSize) => {
-      calls.push({ cursor, batchSize })
-      const start = cursor === null ? 0 : cursor + 1
-      return entries.slice(start, start + batchSize)
-    }
+test('欄位:值 narrows a term to one field; other terms still match anywhere', () => {
+  const collected = { ...order, ticketSerials: [{ stack: 'early', name: '早鳥票', serials: ['0124'] }] }
+  for (const search of [
+    '班級:一三', 'class:一三', '班級：一三', '座號:12', '姓名:小明', 'name:小明 建國', '電話:912-345',
+    'email:buyer@', '學校:建國', '辦公室:教務', '票種:學生', '票號:0124', '訂單:cks2026', '更新者:取票', 'staff:收款'
+  ]) assert.equal(createOrderMatcher(search)(collected), true, search)
+  for (const search of ['班級:12', '座號:1', '姓名:建國', '電話:999', '票號:0125', '票種:早鳥', '更新者:小明']) {
+    assert.equal(createOrderMatcher(search)(collected), false, search)
   }
-}
-
-test('finds sparse results beyond the first 250 documents using bounded batches', async () => {
-  const data = dataset(620, (index) => index >= 510 && index % 20 === 0)
-  const result = await scanOrderSearchPage({ searchText: 'match', fetchBatch: data.fetchBatch })
-  assert.deepEqual(result.orders.map((item) => item.id), [
-    'order-520', 'order-540', 'order-560', 'order-580', 'order-600'
-  ])
-  assert.equal(result.cursor, 600)
-  assert.equal(result.hasNext, false)
-  assert.deepEqual(data.calls, [
-    { cursor: null, batchSize: 250 }, { cursor: 249, batchSize: 250 }, { cursor: 499, batchSize: 250 }
-  ])
+  // an unknown field is plain text, an empty one is left out
+  assert.equal(createOrderMatcher('abc:小明')(order), false)
+  assert.equal(createOrderMatcher('姓名: 小明')(order), true)
 })
 
-test('stops at a matching lookahead and pages without skipped or duplicated results', async () => {
-  const data = dataset(920, (index) => index % 3 === 0)
-  const first = await scanOrderSearchPage({ searchText: 'match', fetchBatch: data.fetchBatch })
-  assert.equal(first.orders.length, 50)
-  assert.equal(first.hasNext, true)
-  assert.equal(first.cursor, 147)
-  assert.equal(data.calls.length, 1)
-
-  const found = [...first.orders]
-  let previous = first
-  while (previous.hasNext) {
-    previous = await scanOrderSearchPage({
-      searchText: 'match', fetchBatch: data.fetchBatch, cursor: previous.cursor
-    })
-    found.push(...previous.orders)
-  }
-  assert.deepEqual(found.map((item) => item.id), data.entries
-    .filter((entry) => entry.order.customerName === 'match').map((entry) => entry.order.id))
-  assert.equal(new Set(found.map((item) => item.id)).size, found.length)
-  assert.equal(previous.hasNext, false)
-  assert.ok(data.calls.every((call) => call.batchSize === 250))
+test('createOrderFilter applies each admin filter that is set', () => {
+  const at = (day) => ({ toDate: () => new Date(`${day}T10:00:00+08:00`) })
+  const orders = [
+    { id: 'a', paid: true, delivered: false, school: '建國中學', emailStatus: 'queued', buyerType: 'student', items: [{ ticketTypeId: 'early' }], createdAt: at('2026-11-01') },
+    { id: 'b', paid: false, delivered: true, school: '北一女中', emailStatus: 'failed', buyerType: 'student', studentDeclared: true, items: [{ id: 'general' }], createdAt: at('2026-11-05'), ticketSerials: [{ stack: 'general', serials: ['0001'] }] },
+    { id: 'c', paid: true, delivered: true, school: '', emailStatus: 'skipped', buyerType: 'public', streetSale: true, items: [{ ticketTypeId: 'general' }], createdAt: at('2026-11-09') },
+    { id: 'd', paid: false, delivered: false, complimentary: true, emailStatus: 'sent', buyerType: 'public', items: [], createdAt: null }
+  ]
+  const ids = (criteria) => orders.filter(createOrderFilter(criteria)).map((item) => item.id).join('')
+  assert.equal(ids({}), 'abcd')
+  assert.equal(ids({ paid: false, delivered: true }), 'b')
+  assert.equal(ids({ paid: true, delivered: false }), 'a')
+  assert.equal(ids({ school: '建國中學' }), 'a')
+  assert.equal(ids({ school: 'all', emailStatus: 'pending' }), 'a')
+  assert.equal(ids({ emailStatus: 'accepted' }), 'd')
+  assert.equal(ids({ ticketTypes: ['general'] }), 'bc')
+  assert.equal(ids({ ticketTypes: ['early', 'general'] }), 'abc')
+  assert.equal(ids({ buyer: 'student' }), 'a')
+  assert.equal(ids({ buyer: 'declared' }), 'b')
+  assert.equal(ids({ buyer: 'public' }), 'cd')
+  assert.equal(ids({ kind: 'street' }), 'c')
+  assert.equal(ids({ kind: 'complimentary' }), 'd')
+  assert.equal(ids({ kind: 'regular' }), 'ab')
+  assert.equal(ids({ serials: 'with' }), 'b')
+  assert.equal(ids({ serials: 'without' }), 'acd')
+  // whole Taipei days, both ends included; orders without a time are left out
+  assert.equal(ids({ dateFrom: '2026-11-05' }), 'bc')
+  assert.equal(ids({ dateTo: '2026-11-05' }), 'ab')
+  assert.equal(ids({ dateFrom: '2026-11-02', dateTo: '2026-11-08' }), 'b')
+  assert.equal(ids({ dateFrom: 'not a day' }), 'abcd')
+  assert.equal(createOrderFilter({})(null), false)
 })
 
-test('exactly one full matching page has no next page after all documents are scanned', async () => {
-  const data = dataset(600, (index) => index < 50)
-  const result = await scanOrderSearchPage({ searchText: 'match', fetchBatch: data.fetchBatch })
-  assert.equal(result.orders.length, 50)
-  assert.equal(result.cursor, 49)
-  assert.equal(result.hasNext, false)
-  assert.equal(data.calls.length, 3)
-})
-
-test('exhausts empty results and a full final batch without inventing a next page', async () => {
-  const data = dataset(500, () => false)
-  const result = await scanOrderSearchPage({ searchText: 'match', fetchBatch: data.fetchBatch })
-  assert.deepEqual(result, { orders: [], cursor: null, hasNext: false })
-  assert.equal(data.calls.length, 3)
-
-  const empty = dataset(0)
-  assert.deepEqual(await scanOrderSearchPage({ searchText: 'match', fetchBatch: empty.fetchBatch }), result)
-})
-
-test('blank searches match all with configurable page and batch sizes and a zero cursor', async () => {
-  const data = dataset(3)
-  const first = await scanOrderSearchPage({
-    searchText: ' ', fetchBatch: data.fetchBatch, pageSize: 1, batchSize: 2
-  })
-  assert.equal(first.cursor, 0)
-  assert.equal(first.hasNext, true)
-  const next = await scanOrderSearchPage({
-    searchText: '', fetchBatch: data.fetchBatch, cursor: first.cursor, pageSize: 2, batchSize: 2
-  })
-  assert.deepEqual(next.orders.map((item) => item.id), ['order-1', 'order-2'])
-  assert.equal(next.hasNext, false)
-})
-
-test('a cancelled search performs no reads and stops after an in-flight batch', async () => {
-  const before = new AbortController()
-  before.abort()
-  let calls = 0
-  await assert.rejects(scanOrderSearchPage({
-    searchText: 'match', signal: before.signal,
-    fetchBatch: async () => { calls += 1; return [] }
-  }), { name: 'AbortError' })
-  assert.equal(calls, 0)
-
-  const during = new AbortController()
-  await assert.rejects(scanOrderSearchPage({
-    searchText: 'match', signal: during.signal, batchSize: 1,
-    fetchBatch: async () => {
-      calls += 1
-      during.abort()
-      return [{ order: { id: 'match' }, cursor: 0 }]
-    }
-  }), { name: 'AbortError' })
-  assert.equal(calls, 1)
-})
-
-test('propagates failed reads without returning partial results', async () => {
-  const failure = new Error('offline')
-  let calls = 0
-  await assert.rejects(scanOrderSearchPage({
-    searchText: 'match', batchSize: 1,
-    fetchBatch: async () => {
-      if (++calls === 2) throw failure
-      return [{ order: { id: 'match' }, cursor: 0 }]
-    }
-  }), (error) => error === failure)
-  assert.equal(calls, 2)
-})
-
-test('rejects invalid sizes before reading', async () => {
-  for (const sizes of [{ pageSize: 0 }, { batchSize: -1 }, { pageSize: 1.5 }]) {
-    await assert.rejects(scanOrderSearchPage({
-      ...sizes, fetchBatch: async () => { assert.fail('must not read') }
-    }), RangeError)
-  }
+test('highlightParts marks what the search looks for, field values included', () => {
+  const marked = (text, search) => highlightParts(text, search).map((part) => (part.match ? `[${part.text}]` : part.text)).join('')
+  assert.equal(marked('Buyer@Example.com', 'example'), 'Buyer@[Example].com')
+  assert.equal(marked('王小明', '小明 建國'), '王[小明]')
+  assert.equal(marked('0124、0125', '票號:0125'), '0124、[0125]')
+  assert.equal(marked('aaa', 'aa'), '[aaa]')
+  assert.equal(marked('王小明', ''), '王小明')
+  assert.deepEqual(highlightParts('', 'x'), [])
+  assert.deepEqual(highlightParts(null, ''), [])
 })

@@ -1,89 +1,88 @@
-name: Deploy Quasar to GitHub Pages
+name: Deploy Quasar to Cloudflare Pages
 
 on:
-  push:
-    branches:
-      - main
+    push:
+        branches:
+            - main
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+    contents: read
+    # wrangler-action uses gitHubToken to record a GitHub deployment
+    deployments: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+    group: pages
+    cancel-in-progress: true
 
 jobs:
-  # Unit, Firestore rules and createOrder emulator tests; the site is only
-  # published when they pass
-  test:
-    runs-on: ubuntu-latest
+    # Unit, Firestore rules and createOrder emulator tests; the site is only
+    # published when they pass
+    test:
+        runs-on: ubuntu-latest
 
-    steps:
-      - uses: actions/checkout@v4
+        # the stock gate's emulator tests need a Redis; a container from Docker
+        # Hub, since the runner's Ubuntu apt mirrors have failed to resolve
+        services:
+            redis:
+                image: redis:8
+                ports:
+                    - 6379:6379
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: yarn
-          cache-dependency-path: |
-            yarn.lock
-            functions/yarn.lock
+        env:
+            REDIS_PORT: 6379
 
-      # the Firestore emulator runs on Java
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
+        steps:
+            - uses: actions/checkout@v4
 
-      # the stock gate's emulator tests run a local Redis
-      - run: sudo apt-get update && sudo apt-get install -y redis-server
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: yarn
+                  cache-dependency-path: |
+                      yarn.lock
+                      functions/yarn.lock
 
-      - run: yarn global add firebase-tools && echo "$(yarn global bin)" >> "$GITHUB_PATH"
+            # the Firestore emulator runs on Java
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 21
 
-      - run: yarn install --frozen-lockfile
+            - run: yarn global add firebase-tools && echo "$(yarn global bin)" >> "$GITHUB_PATH"
 
-      - run: yarn --cwd functions install --frozen-lockfile
+            - run: yarn install --frozen-lockfile
 
-      - run: yarn test
+            - run: yarn --cwd functions install --frozen-lockfile
 
-      - run: yarn test:rules
+            - run: yarn test
 
-      - run: yarn --cwd functions test:emulator
+            - run: yarn test:rules
 
-  build:
-    needs: test
+            - run: yarn --cwd functions test:emulator
 
-    runs-on: ubuntu-latest
+    build:
+        needs: test
 
-    steps:
-      - uses: actions/checkout@v4
+        runs-on: ubuntu-latest
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: yarn
+        steps:
+            - uses: actions/checkout@v4
 
-      - run: yarn install --frozen-lockfile
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: yarn
 
-      - run: yarn build
+            - run: yarn install --frozen-lockfile
 
-      - uses: actions/configure-pages@v5
+            - run: yarn build
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: ./dist/spa
+            - name: Deploy to Cloudflare Pages
+              uses: cloudflare/wrangler-action@v4
+              with:
+                  apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+                  accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+                  workingDirectory: dist/spa
+                  command: pages deploy . --project-name=tickets --branch=${{ github.head_ref || github.ref_name }}
+                  gitHubToken: ${{ secrets.GITHUB_TOKEN }}
 
-  deploy:
-    needs: build
-
-    runs-on: ubuntu-latest
-
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

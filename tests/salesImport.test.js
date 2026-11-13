@@ -80,6 +80,29 @@ test("the purge backup's 原始資料 sheet", async () => {
   assert.deepEqual(result.names, { open: '一階票' })
 })
 
+test("a 無效訂單 in the backup's 原始資料 sheet is not imported", async () => {
+  const base = {
+    createdAt: { toDate: () => new Date('2025-11-05T04:03:00Z') }, school: '建國中學', class: '三數',
+    finalTotal: 900, paid: true, items: [{ ticketTypeId: 'open', name: '一階票', price: 900, quantity: 1 }]
+  }
+  const orders = [
+    { ...base, id: 'CKS20251105AAAAAA' },
+    { ...base, id: 'CKS20251105BBBBBB', invalid: { at: { toDate: () => new Date('2025-11-12T10:30:00Z') }, via: 'manual', byName: '總召' } }
+  ]
+  const sheets = await roundTrip((workbook) => {
+    buildOrderBackup(orders).forEach(({ name, columns, rows }) => {
+      const sheet = workbook.addWorksheet(name)
+      sheet.columns = columns
+      sheet.addRows(rows)
+    })
+  })
+
+  const result = readSalesWorkbook(sheets)
+  assert.equal(result.rows.length, 1)
+  assert.equal(result.invalid, 1)
+  assert.equal(result.skipped, 0)
+})
+
 test('files that are not a full order export are refused with a reason', () => {
   const header = ['訂單ID', '建立時間', '訂單總金額', '票種名稱', '數量', '單價']
   assert.match(readSalesWorkbook([{ name: '已領票訂單明細', rows: [header] }]).error, /已領票/)

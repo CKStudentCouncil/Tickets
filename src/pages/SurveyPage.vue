@@ -112,7 +112,7 @@
       </template>
 
       <div v-else class="thanks-state">
-        <div class="thanks-icon"><q-icon name="check" /></div>
+        <div class="thanks-icon"><Check class="icon" size="1em" :stroke-width="1.75" aria-hidden="true" /></div>
         <p class="eyebrow">已收到</p>
         <h1>謝謝你的回饋</h1>
         <p class="lead">你的意見已經送出，我們會參考這些資料持續改善系統。</p>
@@ -123,6 +123,7 @@
 </template>
 
 <script setup>
+import { Check } from 'lucide-vue-next'
 import { computed, reactive, ref } from 'vue'
 import { useToastStore } from 'src/stores/toast'
 import TurnstileWidget from 'src/components/TurnstileWidget.vue'

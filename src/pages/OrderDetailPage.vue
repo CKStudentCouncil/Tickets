@@ -1,14 +1,115 @@
 <template>
   <div class="detail-page">
-    <div v-if="loading && !order" class="state-screen" role="status">
+    <div v-if="loading && !order && !cancelledOrder" class="state-screen" role="status">
       <p>載入訂單中...</p>
     </div>
 
-    <div v-else-if="loadError && !order" class="state-screen" role="alert">
+    <div v-else-if="loadError && !order && !cancelledOrder" class="state-screen" role="alert">
       <h1>目前無法載入訂單</h1>
       <p>請檢查連線後重試</p>
       <button type="button" class="btn" @click="loadOrder">重新載入</button>
     </div>
+
+    <!-- ---------- cancelled (functions/lib/orderCancel.js) ---------- -->
+    <main v-else-if="!order && cancelledOrder" class="detail-content">
+      <header class="page-heading">
+        <p class="eyebrow">
+          CK PARTY NIGHT · {{ isAdminView ? 'STAFF VIEW' : 'CUSTOMER VIEW' }}
+        </p>
+        <h1>訂單已取消</h1>
+        <p class="heading-meta" style="margin-bottom: 2ch;">
+          ORDER <span class="mono">{{ cancelledOrder.id }}</span>
+        </p>
+        <div class="heading-actions">
+          <button type="button" class="btn-outline" @click="goBack">返回</button>
+          <button
+            v-if="isAdminView"
+            type="button"
+            class="btn"
+            @click="router.push({ name: scanDesk.active ? 'admin-scan-desk' : 'admin-scan' })"
+          >
+            {{ scanDesk.active ? '回到電腦領票' : '回到領票' }}
+          </button>
+        </div>
+      </header>
+
+      <p v-if="isAdminView" class="qr-check danger cancelled-alert" role="alert">
+        ⚠ 此訂單已取消，QR Code 已失效，不得領票
+      </p>
+
+      <section class="panel" :style="isAdminView ? '' : 'border-top: none; margin-top: 0; padding-top: 0;'">
+        <h2>取消資訊</h2>
+        <dl class="info-list">
+          <div>
+            <dt>取消原因</dt>
+            <dd>{{ CANCEL_REASONS[cancelledOrder.cancelReason] || '—' }}</dd>
+          </div>
+          <div v-if="isAdminView && cancelledOrder.cancelNote">
+            <dt>說明</dt>
+            <dd>{{ cancelledOrder.cancelNote }}</dd>
+          </div>
+          <div>
+            <dt>取消時間</dt>
+            <dd class="num">{{ formatDateTime(cancelledOrder.cancelledAt) }}</dd>
+          </div>
+          <div v-if="isAdminView && cancelledOrder.cancelledByName">
+            <dt>取消人員</dt>
+            <dd>{{ cancelledOrder.cancelledByName }}</dd>
+          </div>
+          <div v-if="isAdminView && cancelledOrder.cancelEmailStatus">
+            <dt>取消通知信</dt>
+            <dd>
+              {{ CANCEL_EMAIL_LABELS[cancelledOrder.cancelEmailStatus] || cancelledOrder.cancelEmailStatus }}
+              <span v-if="cancelledOrder.cancelEmailError" class="mono">（{{ cancelledOrder.cancelEmailError }}）</span>
+            </dd>
+          </div>
+          <div>
+            <dt>訂單金額</dt>
+            <dd class="num">NT$ {{ Number(cancelledOrder.finalTotal ?? 0).toLocaleString() }}・{{ cancelledOrder.paid ? '已付款' : '未付款' }}</dd>
+          </div>
+          <div v-if="cancelledOrder.paid">
+            <dt>退款</dt>
+            <dd>
+              {{ REFUND_STATUS_LABELS[cancelledOrder.refundStatus] || '—' }}
+              <span v-if="cancelledOrder.refundAmount" class="num">NT$ {{ Number(cancelledOrder.refundAmount).toLocaleString() }}</span>
+              <span v-if="cancelledOrder.refundStatus === 'done' && cancelledOrder.refundedAt" class="num">・{{ formatDateTime(cancelledOrder.refundedAt) }}</span>
+            </dd>
+          </div>
+        </dl>
+        <p v-if="!isAdminView && cancelledOrder.refundStatus === 'pending'" class="panel-copy">
+          退款將依主辦單位公告之時間、地點及方式辦理；如有疑問請聯繫建國中學班聯會
+        </p>
+      </section>
+
+      <section class="panel">
+        <h2>票券明細</h2>
+        <ul v-if="(cancelledOrder.items || []).length" class="product-stats">
+          <li v-for="(item, index) in cancelledOrder.items || []" :key="item.id || index">
+            <span>{{ item.name }}</span>
+            <span class="item-meta">
+              <span class="num">× {{ item.quantity }}</span>
+              <strong class="num">
+                NT$ {{ (Number(item.price || 0) * Number(item.quantity || 0)).toLocaleString() }}
+              </strong>
+            </span>
+          </li>
+        </ul>
+        <dl v-if="isAdminView" class="info-list">
+          <div v-if="cancelledOrder.customerName">
+            <dt>購票人</dt>
+            <dd>{{ cancelledOrder.customerName }}</dd>
+          </div>
+          <div v-if="cancelledOrder.customerEmail">
+            <dt>Email</dt>
+            <dd class="mono">{{ cancelledOrder.customerEmail }}</dd>
+          </div>
+          <div v-if="cancelledOrder.customerPhone">
+            <dt>聯絡電話</dt>
+            <dd class="mono">{{ cancelledOrder.customerPhone }}</dd>
+          </div>
+        </dl>
+      </section>
+    </main>
 
     <div v-else-if="!order" class="state-screen">
       <p class="eyebrow">CK PARTY NIGHT</p>
@@ -27,139 +128,211 @@
 
       <!-- ---------- heading ---------- -->
       <header class="page-heading">
-        <p class="eyebrow">
-          CK PARTY NIGHT · {{ isAdminView ? 'STAFF VIEW' : 'CUSTOMER VIEW' }}
-        </p>
+        <p v-if="!isAdminView" class="eyebrow">CK PARTY NIGHT</p>
         <h1>訂單詳情</h1>
         <p class="heading-meta" style="margin-bottom: 2ch;">
           ORDER <span class="mono">{{ order.id }}</span>
         </p>
         <div class="heading-actions">
           <button type="button" class="btn-outline" @click="goBack">返回</button>
-          <button
-            v-if="isAdminView"
-            type="button"
-            class="btn"
-            @click="router.push({ name: 'admin-scan' })"
-          >
-            掃描下一張
-          </button>
         </div>
       </header>
 
-      <!-- ---------- status / check-in ---------- -->
-      <section class="panel" style="border-top: none; margin-top: 0; padding-top: 0;">
-        <div class="panel-head">
-          <h2>{{ isAdminView ? '領票作業' : '訂單狀態' }}</h2>
-          <span v-if="isAdminView" class="panel-tag">CHECK-IN DESK</span>
-        </div>
-
-        <template v-if="isAdminView">
-          <p v-if="qrCheck === 'ok'" class="qr-check ok">✓ QR 驗證碼相符</p>
-          <p v-else-if="qrCheck === 'mismatch'" class="qr-check danger">
-            ⚠ QR 驗證碼不符，可能是偽造的 QR Code。請核對購票人姓名與證件後再處理
-          </p>
-          <p v-else-if="qrCheck === 'none'" class="qr-check warn">
-            請掃描購票人的票券 QR Code 後領票。管理員可核對身分並填寫原因後手動處理
-          </p>
-
-          <div v-if="idCheck" class="identity-check" :class="{ student: needsIdCheck }" role="status">
-            <p class="identity-title">{{ buyerTypeLabel || '購票身分未知' }}</p>
-            <p v-if="idCheck.campus">建中學生票：請查驗建中學生證（背面須有本學期註冊章）或酷課雲，資格不符者不得領票</p>
-            <p v-else-if="idCheck.student">請查驗學生證（背面須有本學期註冊章）或酷課雲，資格不符者不得領票</p>
-            <p v-else>社會人士：不需查驗學生證</p>
-            <label v-if="needsIdCheck" class="identity-confirm">
-              <input v-model="identityChecked" type="checkbox">
-              <span>已查驗身分</span>
-            </label>
+      <!-- ---------- staff: who, what, where it stands, and the actions ---------- -->
+      <template v-if="isAdminView">
+        <section class="summary-card" aria-label="訂單摘要">
+          <p class="summary-name">{{ order.customerName || '（未填姓名）' }}</p>
+          <p v-if="buyerLine" class="summary-meta">{{ buyerLine }}</p>
+          <p class="summary-items">{{ itemsText || '尚無票券資料' }}・<span class="num">NT$ {{ Number(order.finalTotal ?? 0).toLocaleString() }}</span></p>
+          <div class="summary-actions">
+            <button type="button" class="btn-sm" @click="printReceipt">列印收據</button>
+            <button type="button" class="btn-sm" :disabled="downloadingReceipt" @click="downloadReceipt">
+              {{ downloadingReceipt ? '產生中…' : '下載收據' }}
+            </button>
+            <!-- 編輯購票資訊 (src/components/admin/OrderDetailsDialog.vue) -->
+            <button
+              v-if="auth.isSuperAdmin"
+              type="button"
+              class="btn-sm"
+              :disabled="loading || loadError"
+              @click="detailsOpen = true"
+            >
+              編輯購票資訊…
+            </button>
+            <!-- 無效訂單 (src/utils/invalidOrders.js): super admins mark or clear it -->
+            <button
+              v-if="auth.isSuperAdmin && invalid"
+              type="button"
+              class="btn-sm"
+              :disabled="invalidBusy.has(order.id) || loading"
+              @click="clearInvalid(order)"
+            >
+              解除無效
+            </button>
+            <button
+              v-else-if="auth.isSuperAdmin && !order.delivered"
+              type="button"
+              class="btn-sm danger"
+              :disabled="invalidBusy.has(order.id) || loading"
+              @click="markInvalid(order)"
+            >
+              標記無效…
+            </button>
+            <button
+              v-if="auth.isSuperAdmin && !cancelBlockOf(order)"
+              type="button"
+              class="btn-sm danger"
+              :disabled="changingStatus || loading"
+              @click="cancelOpen = true"
+            >
+              取消訂單…
+            </button>
+            <button
+              v-if="canDelete"
+              type="button"
+              class="btn-sm danger"
+              :disabled="deleting || changingStatus || loading"
+              @click="removeOrder"
+            >
+              {{ deleting ? '刪除中…' : '刪除訂單' }}
+            </button>
           </div>
-          <p v-else-if="buyerTypeLabel" class="identity-check general">購票身分：{{ buyerTypeLabel }}</p>
+        </section>
 
-          <label v-if="auth.isAdmin" class="manual-reason">
-            手動領票或重設的原因
-            <input v-model="overrideReason" maxlength="500" placeholder="核對身分的方式或重設原因">
-          </label>
+        <p v-if="invalid" class="qr-check danger" role="alert">
+          <span>無效訂單，不得領票<template v-if="invalidLine">・{{ invalidLine }}</template></span>
+        </p>
+        <p v-else-if="noticePending" class="check-meta" role="status">
+          無效訂單通知{{ noticePending.label }}<template v-if="noticePending.inFlight">；寄出後這筆訂單就不能領票</template>
+        </p>
+        <p v-if="statusError" class="qr-check danger" role="alert">{{ statusError }}</p>
+        <p v-if="changingStatus" class="check-meta" role="status">正在更新訂單…</p>
 
-          <p v-if="statusError" class="qr-check danger" role="alert">{{ statusError }}</p>
-        </template>
+        <div class="status-grid">
+          <section class="status-box" :class="order.delivered ? 'good' : 'quiet'" aria-labelledby="pickup-title">
+            <h2 id="pickup-title">領票</h2>
+            <p class="status-value">{{ order.delivered ? '已領票' : '未領票' }}</p>
+            <p v-if="order.deliveryUpdatedByName" class="status-note">
+              {{ order.deliveryUpdatedByName }}<template v-if="order.deliveryUpdatedAt">・{{ formatDateTime(order.deliveryUpdatedAt) }}</template>
+            </p>
+            <button
+              v-if="!order.delivered"
+              type="button"
+              class="btn-sm"
+              :disabled="!canMarkDelivered || changingStatus || loading || loadError"
+              :title="markDeliveredBlock"
+              @click="askDelivery(true)"
+            >
+              標記已領票
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn-sm muted"
+              :disabled="!auth.isAdmin || changingStatus || loading || loadError"
+              :title="auth.isAdmin ? '' : '需管理員'"
+              @click="askDelivery(false)"
+            >
+              標記未領票
+            </button>
+            <p v-if="!order.delivered && markDeliveredBlock" class="status-note">{{ markDeliveredBlock }}</p>
+            <!-- the paper tickets handed over; staff who collected it, and admins, may correct them -->
+            <TicketSerialBox
+              v-if="order.delivered && serialRows.length"
+              class="status-serials"
+              title="紙本票號"
+              compact
+              saved
+              :rows="serialRows"
+              :editable="canEditSerials"
+              :busy="savingSerials"
+              :error="serialError"
+              :warning="serialWarning"
+              empty-hint="還沒記錄；輸入交付的票號"
+              @change="saveSerials"
+            />
+          </section>
 
-        <div class="status-block">
-          <div class="delivery-bar" :class="order.delivered ? 'delivered' : 'pending'">
-            <span class="status-dot" />
-            <span>領票狀態：{{ order.delivered ? '已領票' : '未領票' }}</span>
-            <div v-if="isAdminView" class="delivery-actions">
-              <button
-                type="button"
-                class="btn-sm muted"
-                :disabled="changingStatus || !order.delivered || !auth.isAdmin || !overrideReason.trim() || loading || loadError"
-                @click="setDelivered(false)"
-              >
-                標記未領票
-              </button>
-              <button
-                type="button"
-                class="btn-sm"
-                :disabled="changingStatus || order.delivered || !canCollect || loading || loadError"
-                @click="setDelivered(true)"
-              >
-                標記已領票
-              </button>
-            </div>
-          </div>
-
-          <div class="delivery-bar" :class="order.paid ? 'paid' : 'pending'">
-            <span class="status-dot" />
-            <span>付款狀態：{{ order.paid ? '已付款' : '未付款' }}</span>
-            <div v-if="isAdminView && auth.isAdmin" class="delivery-actions">
-              <button
-                type="button"
-                class="btn-sm muted"
-                :disabled="changingStatus || !order.paid || loading || loadError"
-                @click="setPaid(false)"
-              >
-                標記未付款
-              </button>
-              <button
-                type="button"
-                class="btn-sm"
-                :disabled="changingStatus || order.paid || loading || loadError"
-                @click="setPaid(true)"
-              >
+          <section class="status-box" :class="order.paid || order.complimentary ? 'good' : 'pending'" aria-labelledby="payment-title">
+            <h2 id="payment-title">付款</h2>
+            <p class="status-value">{{ order.complimentary ? '公關票' : order.paid ? '已付款' : '未付款' }}</p>
+            <p v-if="order.paymentUpdatedByName" class="status-note">
+              {{ order.paymentUpdatedByName }}<template v-if="order.paymentUpdatedAt">・{{ formatDateTime(order.paymentUpdatedAt) }}</template>
+            </p>
+            <template v-if="auth.isAdmin && !order.complimentary">
+              <button v-if="!order.paid" type="button" class="btn-sm" :disabled="changingStatus || loading || loadError" @click="setPaid(true)">
                 標記已付款
               </button>
+              <button v-else type="button" class="btn-sm muted" :disabled="changingStatus || loading || loadError" @click="setPaid(false)">
+                標記未付款
+              </button>
+            </template>
+            <p v-if="order.notices" class="status-note">已寄通知：繳費 {{ noticeCounts.payment }} 次・領票 {{ noticeCounts.pickup }} 次</p>
+          </section>
+        </div>
+
+        <!-- 標記已領票 / 未領票: the server keeps the reason with the order -->
+        <q-dialog v-model="deliveryDialog.open" aria-labelledby="delivery-title">
+          <form class="pickup-dialog" @submit.prevent="markDelivered">
+            <h2 id="delivery-title">{{ deliveryDialog.delivered ? '標記為已領票？' : '標記為未領票？' }}</h2>
+            <p class="dialog-lead">
+              {{ deliveryDialog.delivered ? '不經過掃描，直接把這筆訂單標記為已領票。' : '這筆訂單會變回「未領票」，可以再領一次。' }}
+            </p>
+            <label v-if="deliveryDialog.needsReason" class="dialog-field">
+              原因（會記在訂單）
+              <input v-model="deliveryDialog.reason" maxlength="500" required>
+            </label>
+            <div class="dialog-actions">
+              <button type="button" class="dialog-cancel" @click="deliveryDialog.open = false">取消</button>
+              <button
+                type="submit"
+                class="dialog-confirm"
+                :class="{ danger: !deliveryDialog.delivered }"
+                :disabled="changingStatus || (deliveryDialog.needsReason && !deliveryDialog.reason.trim()) || loading || loadError"
+              >
+                {{ deliveryDialog.delivered ? '標記已領票' : '標記未領票' }}
+              </button>
             </div>
-          </div>
-        </div>
+          </form>
+        </q-dialog>
+      </template>
 
-        <p v-if="changingStatus" class="check-meta" role="status">正在確認並更新訂單…</p>
-        <p v-if="isAdminView && order.deliveryUpdatedByName" class="check-meta">
-          最後領票更新：{{ order.deliveryUpdatedByName }} · {{ formatDateTime(order.deliveryUpdatedAt) }}
-        </p>
-      </section>
+      <!-- ---------- buyer: the QR code first, then where it stands ---------- -->
+      <template v-else>
+        <section class="panel" style="border-top: none; margin-top: 0; padding-top: 0;">
+          <h2>訂單 QR Code</h2>
+          <p class="panel-copy">{{ invalid ? '這筆訂單是無效訂單，QR Code 已停用' : '領票時請出示此 QR Code 給工作人員掃描' }}</p>
 
-      <!-- ---------- QR ---------- -->
-      <section class="panel">
-        <h2>訂單 QR Code</h2>
-        <p class="panel-copy">領票時請出示此 QR Code 給工作人員掃描</p>
-
-        <div class="order-qr-card">
-          <div class="qr-canvas-wrapper">
-            <canvas
-              ref="qrCanvas"
-              class="order-qr"
-              width="220"
-              height="220"
-              role="img"
-              :aria-label="`訂單 ${order.id} 的領票 QR Code`"
-            />
+          <!-- 無效訂單: no QR code to show at the desk -->
+          <div v-if="invalid" class="order-qr-card invalid-card" role="alert">
+            <p class="invalid-card-title">無效訂單</p>
+            <p class="invalid-card-text">{{ buyerInvalidText(order) }}</p>
           </div>
 
-          <p v-if="qrError" role="alert">{{ qrError }}</p>
-          <button v-if="qrError" type="button" class="btn" @click="renderQr">
-            重新產生 QR Code
-          </button>
-        </div>
-      </section>
+          <div v-else class="order-qr-card">
+            <div class="qr-canvas-wrapper">
+              <canvas
+                ref="qrCanvas"
+                class="order-qr"
+                width="220"
+                height="220"
+                role="img"
+                :aria-label="`訂單 ${order.id} 的領票 QR Code`"
+              />
+            </div>
+
+            <p v-if="qrError" role="alert">{{ qrError }}</p>
+            <button v-if="qrError" type="button" class="btn" @click="renderQr">
+              重新產生 QR Code
+            </button>
+          </div>
+
+          <div class="status-chips">
+            <span class="status-chip" :class="order.paid ? 'good' : 'pending'">{{ order.paid ? '已付款' : '未付款' }}</span>
+            <span class="status-chip" :class="order.delivered ? 'good' : 'quiet'">{{ order.delivered ? '已領票' : '未領票' }}</span>
+          </div>
+        </section>
+      </template>
 
       <!-- ---------- buyer info ---------- -->
       <section class="panel">
@@ -177,6 +350,10 @@
           <div v-if="order.customerName">
             <dt>購票人</dt>
             <dd>{{ order.customerName }}</dd>
+          </div>
+          <div v-if="order.customerBirthday">
+            <dt>生日（民國）</dt>
+            <dd class="num">{{ order.customerBirthday }}</dd>
           </div>
           <div v-if="order.customerEmail">
             <dt>Email</dt>
@@ -210,6 +387,10 @@
             <dt>辦公室</dt>
             <dd>{{ order.office }}</dd>
           </div>
+          <div v-if="isAdminView && order.detailsUpdatedByName">
+            <dt>資料修改</dt>
+            <dd>{{ order.detailsUpdatedByName }}・<span class="num">{{ formatDateTime(order.detailsUpdatedAt) }}</span></dd>
+          </div>
         </dl>
       </section>
 
@@ -230,7 +411,7 @@
         </ul>
         <p v-else class="panel-copy">尚無票券資料</p>
 
-        <div class="stats-row">
+        <div v-if="!isAdminView" class="stats-row">
           <div class="stat">
             <div>應付總額</div>
             <div class="num accent">NT$ {{ Number(order.finalTotal ?? 0).toLocaleString() }}</div>
@@ -247,7 +428,7 @@
       </section>
 
       <!-- ---------- event ---------- -->
-      <section class="panel">
+      <section v-if="!isAdminView" class="panel">
         <h2>活動資訊</h2>
 
         <dl class="info-list">
@@ -270,7 +451,7 @@
         </p>
       </section>
 
-      <div class="order-actions">
+      <div v-if="!isAdminView" class="order-actions">
         <button
           type="button"
           class="btn-outline"
@@ -285,6 +466,8 @@
         </button>
       </div>
 
+      <CancelOrderDialog v-if="isAdminView && auth.isSuperAdmin" v-model="cancelOpen" :orders="[order]" @cancelled="onCancelled" />
+      <OrderDetailsDialog v-if="isAdminView && auth.isSuperAdmin" v-model="detailsOpen" :order="order" @saved="onDetailsSaved" @stale="loadOrder" />
       <footer class="page-footer">
         <span>臺北市立建國高級中學班聯會</span>
         <span>CK PARTY NIGHT 2026 · COSMOS</span>
@@ -294,18 +477,28 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { EVENT_DATE_LONG, EVENT_VENUE } from 'src/config/app'
 import { guestSourceText } from 'src/data/guests'
-import { fetchOrder, updateOrderDelivery, updateOrderPayment } from 'src/services/orderService'
+import { deleteOrder, fetchCancelledOrder, fetchOrder, updateOrderDelivery, updateOrderPayment, updateOrderSerials } from 'src/services/orderService'
+import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, REFUND_STATUS_LABELS } from 'src/data/cancellations'
+import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
+import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
+import OrderDetailsDialog from 'src/components/admin/OrderDetailsDialog.vue'
+import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { useAuthStore } from 'src/stores/auth'
+import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useToastStore } from 'src/stores/toast'
 import { formatDateTime } from 'src/utils/datetime'
-import { getBuyerTypeLabel, getIdCheck } from 'src/utils/buyerIdentity'
+import { buyerInvalidText, invalidText, isInvalidOrder, pendingNotice } from 'src/utils/invalidOrders'
+import { useInvalidOrder } from 'src/composables/useInvalidOrder'
+import { withTimeout } from 'src/utils/withTimeout'
+import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { escapeHtml } from 'src/utils/text'
 import { downloadElementAsPdf } from 'src/utils/pdf'
 import { renderOrderQr } from 'src/utils/qrcode'
+import { duplicatesText, orderStacks, recordedSerials, savedSerialRows } from 'src/utils/ticketSerials'
 
 // Styles for the plain receipt used by both the print window and the PDF,
 // all scoped to .receipt-doc
@@ -447,58 +640,172 @@ const router = useRouter()
 
 const auth = useAuthStore()
 const toast = useToastStore()
+// receiving a phone's scans (/admin/scan/desk): 掃描下一張 goes back there
+const scanDesk = useScanDeskStore()
 
 const loading = ref(true)
 const order = ref(null)
+// the order when it is no longer in `orders` but in cancelledOrders
+const cancelledOrder = ref(null)
+const cancelOpen = ref(false)
+// 編輯購票資訊 (super admins)
+const detailsOpen = ref(false)
 const qrCanvas = ref(null)
 const loadError = ref(false)
 const qrError = ref('')
 const changingStatus = ref(false)
 const downloadingReceipt = ref(false)
 const statusError = ref('')
-const overrideReason = ref('')
 let loadSequence = 0
+// past this, the page offers 重新載入 instead of 載入訂單中… for good
+const LOAD_TIMEOUT_MS = 15000
 
 const orderId = computed(() => String(route.params.id || ''))
 
 // /admin/orders/:id is only reachable by managers (router guard)
 const isAdminView = computed(() => route.name === 'admin-order-detail' && auth.isManager)
 
-// Code from the scanned ticket QR (?c=...), compared with the order's secret
-// ticketCode so a QR generated from a guessed order id is flagged (PARTY-19)
-const scannedCode = computed(() => String(route.query.c || ''))
-
-const qrCheck = computed(() => {
-  if (!isAdminView.value || !order.value?.ticketCode) return null
-  if (!scannedCode.value) return 'none'
-  return scannedCode.value === order.value.ticketCode ? 'ok' : 'mismatch'
+// 無效訂單 (src/utils/invalidOrders.js)
+const invalid = computed(() => isInvalidOrder(order.value))
+const invalidLine = computed(() => invalidText(order.value))
+const noticePending = computed(() => pendingNotice(order.value))
+const { busy: invalidBusy, mark: markInvalid, clear: clearInvalid } = useInvalidOrder((target, fields) => {
+  if (order.value?.id === target.id) order.value = { ...order.value, ...fields }
 })
-// 學生 / 社會人士 (staff only). 學生 buyers of types sold to students first
-// need 已查驗身分 ticked before the tickets can be collected
-const buyerTypeLabel = computed(() => getBuyerTypeLabel(order.value))
-const idCheck = computed(() => getIdCheck(order.value))
-const needsIdCheck = computed(() => !!idCheck.value?.student)
-const identityChecked = ref(false)
 
-const canCollect = computed(
-  () =>
-    (qrCheck.value === 'ok' || (auth.isAdmin && !!overrideReason.value.trim())) &&
-    (!needsIdCheck.value || identityChecked.value)
-)
+// the ticket code read off the QR code when a phone's own camera app opened
+// this page (?c=), passed on to the scan page so the QR code counts there
+const scannedCode = String(route.query.c || '')
+
+const itemsText = computed(() => (order.value?.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、'))
+// 學生・建國中學 205 班 12 號
+const buyerLine = computed(() => {
+  const current = order.value
+  if (!current) return ''
+  const seat = [current.class && `${current.class} 班`, current.number && `${current.number} 號`].filter(Boolean).join(' ')
+  return [getBuyerTypeLabel(current), current.complimentary ? guestSourceText(current) : current.school, seat, current.office]
+    .filter(Boolean)
+    .join('・')
+})
+
+// 標記已領票 without the scan page: admins with a reason (kept with the
+// order); other staff only with the ticket's QR code, read by the phone's
+// camera app that opened this page (?c=). The server checks the same
+const codeMatches = computed(() => !!scannedCode && scannedCode === order.value?.ticketCode)
+const markDeliveredBlock = computed(() => {
+  const current = order.value
+  if (!current || current.delivered) return ''
+  // updateOrderDelivery refuses it too
+  if (isInvalidOrder(current)) return '無效訂單，不得領票'
+  if (current.paid !== true && current.complimentary !== true) return '要先標記已付款'
+  if (!auth.isAdmin && !codeMatches.value) return '需管理員，或用手機相機掃這張票的 QR Code 開啟這頁'
+  return ''
+})
+const canMarkDelivered = computed(() => !markDeliveredBlock.value)
+
+const deliveryDialog = reactive({ open: false, delivered: true, needsReason: true, reason: '' })
+function askDelivery(delivered) {
+  Object.assign(deliveryDialog, {
+    open: true,
+    delivered,
+    // with the right QR code, a ticket is collected like at the scan page
+    needsReason: !delivered || !codeMatches.value,
+    reason: delivered ? '在訂單頁手動標記已領票' : '在訂單頁改回未領票'
+  })
+}
+
+const noticeCounts = computed(() => noticeCountsOf(order.value))
+
+// 紙本票號 (src/utils/ticketSerials.js): the numbers of the paper tickets
+// handed over, by stack. Door staff correct the orders they collected
+// themselves, admins any (updateOrderSerials)
+const serialRows = computed(() => (order.value ? savedSerialRows(order.value) : []))
+const canEditSerials = computed(() => {
+  const current = order.value
+  return !!current && isAdminView.value && (auth.isAdmin || (!!current.deliveryUpdatedByUid && current.deliveryUpdatedByUid === auth.user?.uid))
+})
+const savingSerials = ref(false)
+const serialError = ref('')
+const serialWarning = ref('')
+async function saveSerials({ stack, serials }) {
+  const current = order.value
+  if (!current || savingSerials.value || !canEditSerials.value) return
+  savingSerials.value = true
+  serialError.value = ''
+  const id = current.id
+  const before = recordedSerials(current)
+  const wanted = orderStacks(current)
+    .map((entry) => ({ stack: entry.stack, serials: entry.stack === stack ? serials : before.find((group) => group.stack === entry.stack)?.serials || [] }))
+    .filter((group) => group.serials.length)
+  const apply = (ticketSerials) => {
+    const { ticketSerials: _old, ...rest } = order.value
+    order.value = ticketSerials.length ? { ...rest, ticketSerials } : rest
+  }
+  try {
+    const result = await updateOrderSerials(id, wanted, before)
+    if (orderId.value !== id) return
+    apply(result.ticketSerials || [])
+    serialWarning.value = duplicatesText(result.serialDuplicates || [])
+    toast.show(serials.length ? '已更新票號' : '已清除票號')
+  } catch (error) {
+    console.error(error)
+    if (orderId.value !== id) return
+    serialError.value = error.message || '票號沒有存到，請再試一次'
+    if (Array.isArray(error?.details?.ticketSerials)) apply(error.details.ticketSerials)
+  } finally {
+    if (orderId.value === id) savingSerials.value = false
+  }
+}
+
+// 刪除訂單, as on the admin list: only unpaid orders, 公關票 and 路宣 (a
+// paid order is cancelled instead, keeping its refund; firestore.rules)
+const canDelete = computed(() => {
+  const current = order.value
+  return auth.isAdmin && !!current && (current.paid !== true || current.complimentary === true || current.streetSale === true)
+})
+const deleting = ref(false)
+async function removeOrder() {
+  const current = order.value
+  if (!canDelete.value || deleting.value) return
+  const hint = current.complimentary || current.streetSale ? '' : '\n刪除只用於重複或誤建的訂單，不會留下紀錄；購票人放棄或逾期請改用「取消訂單」'
+  if (!window.confirm(`確定要刪除此訂單嗎？\nID: ${current.id}${hint}`)) return
+  deleting.value = true
+  try {
+    await deleteOrder(current.id)
+    toast.show('已刪除訂單')
+    router.replace({ name: 'admin' })
+  } catch {
+    toast.show('刪除失敗')
+  } finally {
+    deleting.value = false
+  }
+}
+
+function onDetailsSaved(fields) {
+  if (order.value) order.value = { ...order.value, ...fields }
+}
+
+function onCancelled({ refundAmount }) {
+  toast.show(refundAmount ? `已取消訂單，待退款 NT$ ${refundAmount.toLocaleString()}` : '已取消訂單')
+  order.value = null
+  loadOrder()
+}
 
 async function loadOrder() {
   const sequence = ++loadSequence
   const id = orderId.value
   loading.value = true
   loadError.value = false
-  if (order.value?.id !== id) identityChecked.value = false
 
   try {
-    // staff can read any order, a buyer only their own (firestore.rules)
-    const result = await fetchOrder(id)
+    // staff can read any order, a buyer only their own (firestore.rules);
+    // a cancelled one moved to cancelledOrders, where the same holds
+    const result = await withTimeout(fetchOrder(id), LOAD_TIMEOUT_MS)
+    const cancelled = result ? null : await withTimeout(fetchCancelledOrder(id), LOAD_TIMEOUT_MS)
     if (sequence !== loadSequence) return
 
     order.value = result ? { ...result, delivered: Boolean(result.delivered) } : null
+    cancelledOrder.value = cancelled
   } catch (error) {
     console.error('Failed to load order:', error)
     if (sequence !== loadSequence) return
@@ -523,32 +830,32 @@ async function renderQr() {
   }
 }
 
-async function setDelivered(delivered) {
-  if (!isAdminView.value || !order.value || changingStatus.value || loading.value || loadError.value || order.value.delivered === delivered) {
-    return
-  }
-
-  if (delivered ? !canCollect.value : (!auth.isAdmin || !overrideReason.value.trim())) return
-
+// 標記已領票 / 未領票 from the dialog
+async function markDelivered() {
+  const current = order.value
+  const delivered = deliveryDialog.delivered
+  if (!isAdminView.value || !current || changingStatus.value || loading.value || loadError.value || Boolean(current.delivered) === delivered) return
+  if (delivered ? !canMarkDelivered.value : !auth.isAdmin) return
+  const reason = deliveryDialog.needsReason ? deliveryDialog.reason.trim() : ''
+  if (deliveryDialog.needsReason && !reason) return
   changingStatus.value = true
   statusError.value = ''
-  const id = order.value.id
+  const id = current.id
   try {
     const patch = await updateOrderDelivery(id, delivered, {
-      ticketCode: scannedCode.value,
-      expectedDelivered: order.value.delivered,
-      overrideReason: auth.isAdmin ? overrideReason.value.trim() : ''
+      expectedDelivered: Boolean(current.delivered),
+      ...(delivered && codeMatches.value ? { ticketCode: scannedCode } : {}),
+      ...(reason ? { overrideReason: reason } : {})
     })
     if (orderId.value !== id) return
-    order.value = { ...order.value, ...patch }
-    overrideReason.value = ''
-    // a later collection of the same order needs a new check
-    identityChecked.value = false
+    order.value = { ...order.value, ...patch, delivered }
+    deliveryDialog.open = false
     toast.show(delivered ? '已標記為已領票' : '已標記為未領票')
   } catch (error) {
     console.error(error)
     if (orderId.value !== id) return
     statusError.value = error.message || '更新失敗，請重新確認訂單狀態。'
+    deliveryDialog.open = false
     await loadOrder()
   } finally {
     if (orderId.value === id) changingStatus.value = false
@@ -861,13 +1168,22 @@ function goBack() {
 
 watch(orderId, () => {
   order.value = null
+  cancelledOrder.value = null
   statusError.value = ''
-  overrideReason.value = ''
+  deliveryDialog.open = false
   changingStatus.value = false
+  savingSerials.value = false
+  serialError.value = ''
+  serialWarning.value = ''
   loadOrder()
 }, { immediate: true })
 </script>
 
 <style scoped>
 @import 'src/css/orderdetailpage.scss';
+</style>
+
+<!-- the 重設為未領票 dialog -->
+<style lang="scss">
+@import 'src/css/pickupdialog.scss';
 </style>

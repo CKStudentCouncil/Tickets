@@ -17,8 +17,15 @@ import {
   getBuyerKey,
   isSchoolAccount,
   isEduAccount,
+  accountSchoolOf,
   getBuyerType,
-  MAX_TICKETS_PER_ORDER
+  checkExcludedTypes,
+  cleanBirthday,
+  getPersonKey,
+  nameKeyOf,
+  getExcludedTypeIds,
+  MAX_TICKETS_PER_ORDER,
+  sharesPersonWithOtherAccount
 } from '../../lib/orderValidation.js'
 import { parseTaipeiDateTime, getTaiwanDateKey } from '../../lib/time.js'
 
@@ -27,6 +34,7 @@ const ACCOUNT_EMAIL = ' Buyer@Example.com '
 
 const BUYER = {
   customerName: '王小明',
+  customerBirthday: '095/08/17',
   customerPhone: '0912345678',
   school: '建國中學',
   class: '329',
@@ -104,7 +112,20 @@ describe('sanitizeOrderInput', () => {
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }]), 'nope'), 'invalid-argument')
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { school: 'Hogwarts' })), 'invalid-argument')
     expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerName: ' ' })), 'invalid-argument')
+    expectHttpsError(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerName: '．．' })), 'invalid-argument')
     expectHttpsError(() => sanitize(null), 'invalid-argument')
+  })
+
+  test('takes the birthday as 民國 yyy/mm/dd and refuses an order without a real one', () => {
+    const { order } = sanitize(withItems([{ id: 'a', quantity: 1 }], { customerBirthday: ' 95/8/17 ' }))
+    assert.equal(order.customerBirthday, '095/08/17')
+    for (const customerBirthday of [undefined, '', '2006/08/17', '095/02/30', '999/01/01', 950817]) {
+      assert.throws(() => sanitize(withItems([{ id: 'a', quantity: 1 }], { customerBirthday })), (error) => {
+        assert.equal(error.code, 'invalid-argument')
+        assert.match(error.message, /生日/)
+        return true
+      }, String(customerBirthday))
+    }
   })
 
   test('drops every field that is not whitelisted (prices, totals, flags, userId)', () => {
@@ -124,7 +145,7 @@ describe('sanitizeOrderInput', () => {
       })
     )
     assert.deepEqual(Object.keys(order).sort(), [
-      'class', 'customerEmail', 'customerName', 'customerPhone', 'number', 'office', 'school', 'studentConfirmed', 'studentDeclared'
+      'class', 'customerBirthday', 'customerEmail', 'customerName', 'customerPhone', 'number', 'office', 'school', 'studentConfirmed', 'studentDeclared'
     ])
     assert.equal(order.studentConfirmed, false)
     assert.equal(order.studentDeclared, false)
@@ -214,6 +235,58 @@ describe('checkTicketType', () => {
     }
   })
 
+  test('測試票: staff (友校幹部 and above) only, before anything else is checked', () => {
+    const testType = { ...ticketType, eligibleBuyerIdentity: 'admins_only' }
+    const buyer = { ...ok, email: 'a@gmail.com' }
+    for (const roleRank of [1, 2, 3, 4]) {
+      assert.doesNotThrow(() => checkTicketType(testType, 1, { ...buyer, roleRank }))
+    }
+    for (const roleRank of [undefined, 0, '1', 1.5, NaN]) {
+      expectHttpsError(() => checkTicketType(testType, 1, { ...buyer, roleRank }), 'permission-denied')
+    }
+    // other buyers are not told when its sale opens
+    const later = { ...testType, salesStartTime: '2026-11-20T12:00:00+08:00' }
+    expectHttpsError(() => checkTicketType(later, 1, buyer), 'permission-denied')
+    expectHttpsError(() => checkTicketType(later, 1, { ...buyer, roleRank: 1 }), 'failed-precondition')
+    // the sale window and per-person limit still hold for staff
+    expectHttpsError(() => checkTicketType(testType, 1, { ...buyer, roleRank: 1, alreadyBought: 4 }), 'failed-precondition')
+    // other types don't need a rank
+    assert.doesNotThrow(() => checkTicketType(ticketType, 1, buyer))
+  })
+
+  test('僅限建中及友校: a 建中 or 友校 account, ordering as that school', () => {
+    const friendOnly = { ...ticketType, friendSchoolsOnly: true }
+    const accounts = {
+      建國中學: 's1234@gl.ck.tp.edu.tw',
+      北一女中: 'S1234@GAPPS.FG.TP.EDU.TW',
+      中山女高: 'a@m2.csghs.tp.edu.tw',
+      景美女中: 'a@cmgsh.tp.edu.tw',
+      成功高中: 'a@gafe.cksh.tp.edu.tw',
+      師大附中: ' a@gs.hs.ntnu.edu.tw '
+    }
+    for (const [school, email] of Object.entries(accounts)) {
+      assert.equal(accountSchoolOf(email), school, email)
+      assert.doesNotThrow(() => checkTicketType(friendOnly, 1, { ...ok, school, email }))
+      // the school must be the account's own
+      const other = school === '北一女中' ? '中山女高' : '北一女中'
+      for (const wrong of [other, '建中老師', '其他學校或社會人士']) {
+        expectHttpsError(() => checkTicketType(friendOnly, 1, { ...ok, school: wrong, email }), 'permission-denied')
+      }
+    }
+    // other accounts, look-alike domains and the 學生身分切結書 don't count
+    for (const email of ['a@gmail.com', 'a@apps.ntpc.edu.tw', 'a@sub.gapps.fg.tp.edu.tw', 'a@gapps.fg.tp.edu.tw.evil.com', 'gapps.fg.tp.edu.tw', '@gapps.fg.tp.edu.tw', undefined]) {
+      assert.equal(accountSchoolOf(email), '', String(email))
+      expectHttpsError(() => checkTicketType(friendOnly, 1, { ...ok, email, studentDeclared: true }), 'permission-denied')
+    }
+    // the sale window still comes first
+    expectHttpsError(
+      () => checkTicketType(friendOnly, 1, { ...ok, email: 'a@gmail.com', now: new Date('2026-11-05T03:00:00Z') }),
+      'failed-precondition'
+    )
+    // unticked types take any account
+    assert.doesNotThrow(() => checkTicketType({ ...friendOnly, friendSchoolsOnly: false }, 1, { ...ok, email: 'a@gmail.com' }))
+  })
+
   test('isSchoolAccount matches the whole domain only', () => {
     assert.equal(isSchoolAccount('S1234@GL.CK.TP.EDU.TW'), true)
     assert.equal(isSchoolAccount('s1234@gl.ck.tp.edu.tw.evil.com'), false)
@@ -261,6 +334,117 @@ describe('checkTicketType', () => {
     expectHttpsError(() => checkTicketType(ticketType, 1, { ...ok, alreadyBought: 4 }), 'failed-precondition')
     expectHttpsError(() => checkTicketType(ticketType, 5, ok), 'failed-precondition')
     assert.doesNotThrow(() => checkTicketType({ ...ticketType, unlimited: true }, 20, { ...ok, alreadyBought: 50 }))
+  })
+})
+
+describe('排斥票種', () => {
+  const types = new Map([
+    ['friend', { id: 'friend', name: '友校二售票', excludedTicketTypeIds: ['general'] }],
+    ['general', { id: 'general', name: '一般二售票', excludedTicketTypeIds: ['friend', 'general', 'friend'] }],
+    ['early', { id: 'early', name: '早鳥票' }],
+    ['oneWay', { id: 'oneWay', name: '加購票', excludedTicketTypeIds: ['early'] }]
+  ])
+  const check = (id, bought, quantities = new Map([[id, 1]])) =>
+    checkExcludedTypes(types.get(id), { ticketTypes: types, bought, quantities })
+
+  test('drops itself and repeats; a missing list excludes nothing', () => {
+    assert.deepEqual(getExcludedTypeIds(types.get('general')), ['friend'])
+    assert.deepEqual(getExcludedTypeIds(types.get('early')), [])
+    assert.deepEqual(getExcludedTypeIds({ id: 'x', excludedTicketTypeIds: 'friend' }), [])
+  })
+
+  test('a 友校二售票 bought before blocks the 一般二售票, and the other way round', () => {
+    assert.throws(() => check('general', { friend: 1 }), (error) => {
+      assert.equal(error.code, 'failed-precondition')
+      assert.equal(error.message, '已購買友校二售票者不得購買一般二售票')
+      return true
+    })
+    expectHttpsError(() => check('friend', { general: 2 }), 'failed-precondition')
+  })
+
+  test('buying more of the same type, or types not excluded, is not blocked here', () => {
+    assert.doesNotThrow(() => check('general', { general: 1, early: 3 }))
+    assert.doesNotThrow(() => check('early', { friend: 1, general: 1 }))
+  })
+
+  test('counts only types that list the other: one way when only one does', () => {
+    expectHttpsError(() => check('oneWay', { early: 1 }), 'failed-precondition')
+    assert.doesNotThrow(() => check('early', { oneWay: 1 }))
+  })
+
+  test('a cancelled order (counter back to 0) no longer blocks', () => {
+    assert.doesNotThrow(() => check('general', { friend: 0 }))
+  })
+
+  test('both in the same order are blocked', () => {
+    const quantities = new Map([['friend', 1], ['general', 1]])
+    expectHttpsError(() => check('general', {}, quantities), 'failed-precondition')
+  })
+
+  test('a deleted excluded type still blocks, without its name', () => {
+    const only = new Map([['general', types.get('general')]])
+    assert.throws(
+      () => checkExcludedTypes(types.get('general'), { ticketTypes: only, bought: { friend: 1 }, quantities: new Map() }),
+      /已購買其他票種者不得購買一般二售票/
+    )
+  })
+})
+
+describe('一人一帳號 (姓名與生日)', () => {
+  const NOW = new Date('2026-11-11T12:00:00+08:00')
+  const types = new Map([
+    ['general', { id: 'general', name: '一般二售票', purchaseLimitPerPerson: 2, excludedTicketTypeIds: ['friend'] }],
+    ['friend', { id: 'friend', name: '友校二售票', purchaseLimitPerPerson: 2 }],
+    ['free', { id: 'free', name: '加購票', unlimited: true }]
+  ])
+  const shares = (id, accounts, buyerKey = 'mine') =>
+    sharesPersonWithOtherAccount(types.get(id), { accounts, buyerKey })
+
+  test('cleanBirthday: 民國 yyy/mm/dd, a real date, not after today in Taiwan', () => {
+    assert.equal(cleanBirthday('095/08/17', NOW), '095/08/17')
+    assert.equal(cleanBirthday('95/8/17', NOW), '095/08/17')
+    assert.equal(cleanBirthday('0950817', NOW), '095/08/17')
+    assert.equal(cleanBirthday('097/02/29', NOW), '097/02/29')
+    assert.equal(cleanBirthday('098/02/29', NOW), '')
+    assert.equal(cleanBirthday('115/11/11', NOW), '115/11/11')
+    assert.equal(cleanBirthday('115/11/12', NOW), '')
+    assert.equal(cleanBirthday('2006/08/17', NOW), '')
+    assert.equal(cleanBirthday({}, NOW), '')
+  })
+
+  test('the same name and birthday is one person, however the name is typed', () => {
+    const key = getPersonKey('王小明', '095/08/17')
+    assert.match(key, /^[0-9a-f]{64}$/)
+    assert.equal(getPersonKey(' 王 小明. ', '095/08/17'), key)
+    assert.equal(getPersonKey('John Smith', '095/08/17'), getPersonKey('john-smith', '095/08/17'))
+    assert.notEqual(getPersonKey('王小明', '095/08/18'), key)
+    assert.notEqual(getPersonKey('王大明', '095/08/17'), key)
+    assert.equal(getPersonKey('王小明', ''), '')
+    assert.equal(getPersonKey('…', '095/08/17'), '')
+    assert.equal(nameKeyOf('Ｊｏｈｎ'), 'john')
+  })
+
+  test('tickets of the type under another account mark this one (not refused)', () => {
+    assert.equal(shares('general', { other: { general: 1 } }), true)
+  })
+
+  test('the same account buys on (its own limit is checkTicketType’s), and nobody shares with nothing', () => {
+    assert.equal(shares('general', { mine: { general: 1 } }), false)
+    assert.equal(shares('general', {}), false)
+    assert.equal(shares('general', undefined), false)
+  })
+
+  test('a cancelled order (back to 0) frees the name and birthday for another account', () => {
+    assert.equal(shares('general', { other: { general: 0 } }), false)
+  })
+
+  test('another type under another account does not count, unless it is excluded', () => {
+    assert.equal(shares('friend', { other: { general: 2 } }), false)
+    assert.equal(shares('general', { other: { friend: 1 } }), true)
+  })
+
+  test('a type without a per-person limit has nothing to get around', () => {
+    assert.equal(shares('free', { other: { free: 5 } }), false)
   })
 })
 
