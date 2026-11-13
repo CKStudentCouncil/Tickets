@@ -308,3 +308,14 @@ test('排斥票種 are read alike by the storefront and createOrder', async () =
     assert.deepEqual(front.getExcludedTypeIds(type), getExcludedTypeIds(type))
   }
 })
+
+test('編輯購票資訊 edits the same fields on the order page and in updateOrderDetails', async () => {
+  const page = await import(srcFile('utils/orderDetails.js'))
+  const server = await import('../../lib/orderEdit.js')
+  assert.deepEqual(page.ORDER_DETAIL_FIELDS, server.ORDER_DETAIL_FIELDS)
+  assert.equal(page.ORDER_EDIT_NOTE_MAX, server.ORDER_EDIT_NOTE_MAX)
+  for (const order of [{}, { complimentary: true }, { streetSale: true }, { customerName: '王', school: 3 }]) {
+    assert.deepEqual(page.orderDetailsOf(order), server.orderDetailsOf(order))
+    assert.equal(page.hasFixedSchool(order), server.hasFixedSchool(order))
+  }
+})
