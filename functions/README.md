@@ -140,7 +140,7 @@ Deploying the shards (PARTY-28) or rolling them back: do it when no sale is open
 | `TURNSTILE_HOSTNAMES` | `tickets.cksc.tw` | Comma-separated site hostnames whose tokens are accepted. Never add `localhost` |
 | `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 10 an hour regardless |
 | `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash secrets |
-| `MCP_SERVICE_ACCOUNT` | `mcp-readonly@` | The service account the `mcp` function runs as (`name@` is completed with the project id). It must exist, with viewer roles only, before the functions are deployed (see MCP) |
+| `MCP_SERVICE_ACCOUNT` | `mcp-readonly@cksc-ticket.iam.gserviceaccount.com` | The service account the `mcp` function runs as, by its full email (the `name@` shorthand fails the deploy when the CLI grants it the secrets). It must exist, with viewer roles only, before the functions are deployed (see MCP) |
 | `MCP_PUBLIC_URL` | (empty) | The address MCP clients are given for the `mcp` function, e.g. a custom domain in front of it; empty = the address each request came to |
 
 Change a value and redeploy the functions.

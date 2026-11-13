@@ -42,10 +42,14 @@ export const TURNSTILE_HOSTNAMES = defineString('TURNSTILE_HOSTNAMES', { default
 export const LOGIN_CODES_PER_HOUR = defineInt('LOGIN_CODES_PER_HOUR', { default: 0 })
 
 // MCP 唯讀連線 (lib/mcp): the service account the mcp function runs as,
-// given only viewer roles so it cannot write (README.md, MCP). "name@" is
-// completed with the project's id at deploy. The account must exist before
-// the functions are deployed.
-export const MCP_SERVICE_ACCOUNT = defineString('MCP_SERVICE_ACCOUNT', { default: 'mcp-readonly@' })
+// given only viewer roles so it cannot write (README.md, MCP). Its full
+// email: the CLI does complete a "name@" shorthand for the function, but
+// not when it grants the account access to the function's secrets, which
+// then fails the deploy. The account must exist before the functions are
+// deployed.
+export const MCP_SERVICE_ACCOUNT = defineString('MCP_SERVICE_ACCOUNT', {
+  default: 'mcp-readonly@cksc-ticket.iam.gserviceaccount.com'
+})
 
 // The address MCP clients are given for the mcp function, e.g. a custom
 // domain in front of it; empty = the address each request came to (its
