@@ -30,12 +30,18 @@ export const EVENT_VENUE = '建中明道樓後停車場'
 // checks it too. Keep in sync with functions/lib/orderPurge.js
 export const PURGE_CONFIRM_PHRASE = 'DELETE ALL ORDERS'
 
-// 截圖浮水印: a faint pattern over every signed-in page that carries a code
-// naming the account (src/composables/useWatermark.js). Strength is how many
-// brightness levels (of 255) its light and dark cells differ by. 2 is hard
-// to see; phone screenshots with 30% covered read back after a chat app's
-// usual compression, but about 1 in 3 is lost to heavy compression. 3 reads
-// all of those, but shows faintly on dark cards
-// (scripts/watermark-poc/README.md). false = no watermark.
+// 截圖浮水印: a pattern over every signed-in page that carries a code
+// naming the account (src/composables/useWatermark.js). Its cells differ in
+// colour, blue against yellow, not in brightness, which is what makes it
+// invisible on light backgrounds too. Strength is how many levels of blue
+// (of 255) the most and the least blue cells differ by:
+//   6   the faintest that still reads back after a chat app's usual
+//       compression
+//   8   also reads from small pieces and after heavier compression; by the
+//       numbers about a third as visible as the pattern before it was at
+//       its faintest
+//   10  also reads from most screenshots shrunk to 800 px
+// (docs/screen-watermark.md, scripts/watermark-poc/README.md).
+// false = no watermark.
 export const WATERMARK_ENABLED = true
-export const WATERMARK_STRENGTH = 1
+export const WATERMARK_STRENGTH = 8

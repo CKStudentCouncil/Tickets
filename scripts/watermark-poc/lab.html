@@ -121,8 +121,9 @@
     return { ...result, width: canvas.width, height: canvas.height, ms: Math.round(performance.now() - started) }
   }
 
-  // why a read failed: for the likeliest scales, how many cells came out
-  // wrong where the tile was found (the code is lost past about 12%)
+  // why a read failed: for each place tried, the tile period, how far its
+  // start stood out, how well the cells matched a codeword and how many
+  // cells came out wrong (the code is lost past a fifth or so)
   window.diagnose = async (url, steps, token) => {
     let canvas = await load(url)
     for (const step of steps) canvas = await ops[step.op](canvas, step)
@@ -132,16 +133,14 @@
     const truth = tileCells(token)
     return {
       result,
-      tried: debug.tried.slice(0, 4).map((t) => {
-        const sign = t.start.score < 0 ? -1 : 1
-        let wrong = 0
-        let zero = 0
-        t.values.forEach((v, i) => {
-          if (!v) zero++
-          else if (Math.sign(v * sign) !== truth[i]) wrong++
-        })
-        return { px: +t.px.toFixed(3), py: +t.py.toFixed(3), z: +t.start.z.toFixed(2), sx: t.start.sx, sy: t.start.sy, wrong, zero, of: CELLS * CELLS }
-      })
+      periods: (debug.periods || []).map((p) => ({ period: +p.period.toFixed(2), z: +p.z.toFixed(1) })),
+      tried: (debug.tried || []).slice(0, 8).map((t) => ({
+        px: +t.px.toFixed(3),
+        z: +t.start.z.toFixed(2),
+        match: +t.match.toFixed(2),
+        wrong: t.values.filter((v, i) => Math.sign(v) !== truth[i]).length,
+        of: CELLS * CELLS
+      }))
     }
   }
 
@@ -157,27 +156,28 @@
     })
   }
 
-  // the pattern made visible: gray minus its surroundings, amplified
-  window.reveal = async (url, steps, gain = 25) => {
+  // the pattern made visible: how blue against yellow each pixel is, minus
+  // its surroundings, amplified (blue cells light, yellow cells dark)
+  window.reveal = async (url, steps, gain = 30) => {
     let canvas = await load(url)
     for (const step of steps) canvas = await ops[step.op](canvas, step)
     const ctx = canvas.getContext('2d')
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
     const { width: w, height: h, data } = img
-    const gray = new Float32Array(w * h)
-    for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]
-    const r = 6
+    const blue = new Float32Array(w * h)
+    for (let i = 0; i < blue.length; i++) blue[i] = -0.168736 * data[i * 4] - 0.331264 * data[i * 4 + 1] + 0.5 * data[i * 4 + 2]
+    const r = 12
     const out = new ImageData(w, h)
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         let sum = 0
         let n = 0
-        for (let dy = -r; dy <= r; dy += 3) for (let dx = -r; dx <= r; dx += 3) {
+        for (let dy = -r; dy <= r; dy += 4) for (let dx = -r; dx <= r; dx += 4) {
           const yy = y + dy
           const xx = x + dx
-          if (yy >= 0 && yy < h && xx >= 0 && xx < w) { sum += gray[yy * w + xx]; n++ }
+          if (yy >= 0 && yy < h && xx >= 0 && xx < w) { sum += blue[yy * w + xx]; n++ }
         }
-        const v = Math.max(0, Math.min(255, 128 + (gray[y * w + x] - sum / n) * gain))
+        const v = Math.max(0, Math.min(255, 128 + (blue[y * w + x] - sum / n) * gain))
         const i = (y * w + x) * 4
         out.data[i] = out.data[i + 1] = out.data[i + 2] = v
         out.data[i + 3] = 255
