@@ -88,6 +88,46 @@ async function call(url, init = {}) {
   return response.json()
 }
 
+/* ---------- reading (MCP 唯讀連線, lib/mcp/tools.js) ---------- */
+
+export const FILE_FIELDS = 'id,name,mimeType,size,createdTime,modifiedTime,parents,description,trashed,webViewLink'
+
+// files.list with Drive's own query language (q); drive.file shows only
+// what the functions made: the 報帳 and 檢舉黃牛 folders and their files
+export async function listFiles({ q = '', pageSize = 100, pageToken = '', orderBy = 'modifiedTime desc' } = {}) {
+  const params = new URLSearchParams({
+    fields: `nextPageToken,files(${FILE_FIELDS})`,
+    pageSize: String(pageSize),
+    spaces: 'drive',
+    orderBy
+  })
+  if (q) params.set('q', q)
+  if (pageToken) params.set('pageToken', pageToken)
+  return call(`${API}/files?${params}`)
+}
+
+export async function fileMetadata(fileId) {
+  return call(`${API}/files/${encodeURIComponent(fileId)}?fields=${encodeURIComponent(FILE_FIELDS)}`)
+}
+
+// The file's bytes; refuses one over maxBytes before downloading it
+export async function downloadFile(fileId, maxBytes) {
+  const response = await fetch(`${API}/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: { Authorization: `Bearer ${await accessToken()}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS)
+  })
+  if (!response.ok) {
+    if (response.status === 401) cachedToken = null
+    throw new DriveError(`Drive download ${response.status}`, { status: response.status })
+  }
+  const length = Number(response.headers.get('content-length'))
+  if (maxBytes && length > maxBytes) {
+    await response.body?.cancel().catch(() => {})
+    throw new DriveError(`file is ${length} bytes, more than ${maxBytes}`, { status: 413 })
+  }
+  return Buffer.from(await response.arrayBuffer())
+}
+
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=UTF-8' }
 const quote = (value) => `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 

@@ -45,3 +45,10 @@ export const PURGE_CONFIRM_PHRASE = 'DELETE ALL ORDERS'
 // false = no watermark.
 export const WATERMARK_ENABLED = true
 export const WATERMARK_STRENGTH = 8
+
+// MCP 唯讀連線 (functions/lib/mcp): the address of the deployed mcp
+// function with /mcp on the end, e.g. https://mcp-xxxxxxxxxx-de.a.run.app/mcp
+// (`firebase functions:list`, or the deploy output, shows the run.app URL).
+// Shown on /super_admin/mcp for super admins to paste into their AI tool;
+// empty = the page says it is not set up yet.
+export const MCP_SERVER_URL = ''

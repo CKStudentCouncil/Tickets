@@ -35,7 +35,15 @@ functions/
 │   ├── partySurvey.js           # submitPartySurvey (舞會滿意度調查)
 │   ├── reimbursements.js        # submitReimbursement, trashReimbursementInvoices (報帳)
 │   ├── drive.js                 # the council's Google Drive for 報帳 invoices (plain REST, no SDK)
-│   └── lineup.js                # uploadLineupImage, deleteLineupImage
+│   ├── lineup.js                # uploadLineupImage, deleteLineupImage
+│   └── mcp/                     # MCP 唯讀連線 for AI tools (see MCP below)
+│       ├── index.js             # the mcp HTTPS function and the mcpAuthorization callable
+│       ├── oauth.js             # OAuth 2.1: client registration, PKCE, codes and tokens
+│       ├── tokens.js            # the signed (never stored) OAuth values
+│       ├── rpc.js               # the MCP protocol (JSON-RPC, stateless Streamable HTTP)
+│       ├── tools.js             # the read-only tools
+│       ├── values.js            # Firestore values to JSON and back, filters, grouping
+│       └── guide.js             # what the AI is told about the data
 ├── scripts/
 │   └── driveAuth.js             # one-time Google Drive grant (yarn drive:auth)
 └── templates/
@@ -132,6 +140,8 @@ Deploying the shards (PARTY-28) or rolling them back: do it when no sale is open
 | `TURNSTILE_HOSTNAMES` | `tickets.cksc.tw` | Comma-separated site hostnames whose tokens are accepted. Never add `localhost` |
 | `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 10 an hour regardless |
 | `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash secrets |
+| `MCP_SERVICE_ACCOUNT` | `mcp-readonly@` | The service account the `mcp` function runs as (`name@` is completed with the project id). It must exist, with viewer roles only, before the functions are deployed (see MCP) |
+| `MCP_PUBLIC_URL` | (empty) | The address MCP clients are given for the `mcp` function, e.g. a custom domain in front of it; empty = the address each request came to |
 
 Change a value and redeploy the functions.
 
@@ -208,6 +218,48 @@ Set it up once, before the next functions deploy (which fails while any of the t
 6. Nothing to share by hand: each invoice is set to *Anyone with the link* (viewer, not searchable) when it is uploaded, so 報帳管理 and the backups link to files any reviewer can open, signed in or not. The folder itself stays private. If the `gl.ck.tp.edu.tw` Workspace does not allow sharing outside the organisation, the upload fails and claims fail with 「發票上傳失敗」 (the function logs show Drive's 403); the Workspace admin must allow link sharing (Admin console → Apps → Google Workspace → Drive and Docs → Sharing settings).
 
 Whoever made the OAuth client does not matter: the account that signs in at step 4 is the one the functions act as, and it owns the invoices. If that grant stops working (password reset, the app removed from the account), claims fail with 「雲端硬碟的授權失效了」; repeat step 4 and redeploy the two functions.
+
+## MCP 唯讀連線 (AI tools)
+
+Super admins and developers can connect an AI tool (Claude on the web, desktop or phone as a custom connector, Claude Code, Cursor, VS Code, anything that speaks remote MCP with OAuth) to everything the project holds, read-only: every Firestore collection and subcollection, Firebase Auth accounts, Cloud Storage, the functions' logs, and the Drive files the functions made (報帳 invoices, 檢舉黃牛 screenshots). The code is in [lib/mcp/](lib/mcp/); the site's side is `/super_admin/mcp` (the address, how to connect, revoking) and `/mcp/authorize` (where a super admin approves a tool).
+
+How it holds together:
+
+- **One HTTPS function, `mcp`** (2nd gen), serves the MCP endpoint at `/mcp` and the OAuth endpoints the MCP spec asks for (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/register`, `/authorize`, `/token`). Clients use its **run.app** address, which serves every path, `/.well-known` included; the `cloudfunctions.net` one does not.
+- **Read-only by IAM.** `mcp` runs as `MCP_SERVICE_ACCOUNT`, which has viewer roles only, so a write would be refused even if the code tried one. The tools never write. The Drive grant (`drive.file`) could write, so for Drive the guarantee is the code's: the tools only list and download.
+- **Nothing is stored.** Clients, sign-in requests, codes and tokens are HMAC-signed with the `MCP_SIGNING_KEY` secret ([lib/mcp/tokens.js](lib/mcp/tokens.js)). Codes last 2 minutes and need the client's PKCE verifier; they are not single-use (that would need a write). Access tokens last an hour, refresh tokens 30 days, renewed while used, at most 90 days after the approval.
+- **Checked on every request**: the account must still be `super_admin` or `developer`, and its grant must be newer than `mcpAccess/{uid}.revokedBefore`, which 撤銷我的所有授權 on `/super_admin/mcp` sets (any super admin may set it for any account; `firestore.rules`). Changing `MCP_SIGNING_KEY` cuts off every grant at once.
+- **Audit trail**: every tool call is logged (`[mcp] tool call`, with the account's uid, the tool and its arguments) in Cloud Logging, and so is each approval (`[mcp] client approved`).
+- **Cost**: each document read is a Firestore read. `group_by` and `scan` read up to 20,000 documents per call by default (200,000 at most); `aggregate` is cheap.
+
+### Setting it up
+
+1. Make the signing key, at least 32 characters (paste the output of `openssl rand -base64 48` when asked):
+   ```bash
+   firebase functions:secrets:set MCP_SIGNING_KEY -P cksc-ticket
+   ```
+2. Make the read-only service account and give it the viewer roles:
+   ```bash
+   gcloud iam service-accounts create mcp-readonly --display-name="MCP read-only" --project cksc-ticket
+   for role in roles/datastore.viewer roles/firebaseauth.viewer roles/storage.objectViewer roles/logging.viewer roles/logging.logWriter; do
+     gcloud projects add-iam-policy-binding cksc-ticket --condition=None --role="$role" \
+       --member=serviceAccount:mcp-readonly@cksc-ticket.iam.gserviceaccount.com
+   done
+   for secret in MCP_SIGNING_KEY DRIVE_CLIENT_ID DRIVE_CLIENT_SECRET DRIVE_REFRESH_TOKEN; do
+     gcloud secrets add-iam-policy-binding "$secret" --project cksc-ticket --role=roles/secretmanager.secretAccessor \
+       --member=serviceAccount:mcp-readonly@cksc-ticket.iam.gserviceaccount.com
+   done
+   ```
+   If the Auth tools answer `PERMISSION_DENIED` about using the project's services, also give it `roles/serviceusage.serviceUsageConsumer`.
+3. Deploy the rules and the two functions:
+   ```bash
+   firebase deploy --only firestore:rules,functions:mcp,functions:mcpAuthorization -P cksc-ticket
+   ```
+4. Find the function's run.app address and put it, with `/mcp` on the end, in `MCP_SERVER_URL` in `src/config/app.js`; deploy the site:
+   ```bash
+   gcloud run services describe mcp --region asia-east1 --project cksc-ticket --format='value(status.url)'
+   ```
+5. On `/super_admin/mcp`, follow 怎麼連線. In Claude: Settings → Connectors → Add custom connector, paste the address, Connect, sign in on the site and press 允許讀取.
 
 ## Order actions and checkout recovery
 

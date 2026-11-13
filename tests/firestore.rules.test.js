@@ -1880,3 +1880,29 @@ describe('截圖浮水印 (watermarkTokens, watermarkEvents)', () => {
     await assertFails(deleteDoc(doc(db, 'watermarkEvents', 'e-1')))
   })
 })
+
+describe('MCP 唯讀連線 (mcpAccess)', () => {
+  const revoke = (who, uid = who.uid, extra = {}) =>
+    setDoc(doc(as(who), 'mcpAccess', uid), { revokedBefore: serverTimestamp(), revokedByUid: who.uid, ...extra })
+
+  test('super admins and developers revoke grants, their own or anyone\'s, at the time of the write', async () => {
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertSucceeds(revoke(staff.developer, staff.superAdmin.uid))
+    await assertSucceeds(getDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid)))
+  })
+
+  test('nobody else reads or writes them, and no time but now is set, nor anything deleted', async () => {
+    await assertFails(revoke(staff.admin))
+    await assertFails(revoke(buyer))
+    await assertFails(getDoc(doc(as(staff.admin), 'mcpAccess', staff.superAdmin.uid)))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid), {
+      revokedBefore: Timestamp.fromMillis(0), revokedByUid: staff.superAdmin.uid
+    }))
+    await assertFails(revoke(staff.superAdmin, staff.superAdmin.uid, { revokedByUid: staff.developer.uid }))
+    await assertFails(revoke(staff.superAdmin, staff.superAdmin.uid, { note: 'x' }))
+    await assertSucceeds(revoke(staff.superAdmin))
+    await assertFails(deleteDoc(doc(as(staff.superAdmin), 'mcpAccess', staff.superAdmin.uid)))
+    await assertFails(getDocs(collection(as(staff.superAdmin), 'mcpAccess')))
+  })
+})

@@ -40,3 +40,14 @@ export const TURNSTILE_HOSTNAMES = defineString('TURNSTILE_HOSTNAMES', { default
 // Login codes (學校信箱驗證碼登入, lib/loginCodes.js) mailed per hour across
 // every address, 0 = no limit. Each address also gets at most 5 an hour.
 export const LOGIN_CODES_PER_HOUR = defineInt('LOGIN_CODES_PER_HOUR', { default: 0 })
+
+// MCP 唯讀連線 (lib/mcp): the service account the mcp function runs as,
+// given only viewer roles so it cannot write (README.md, MCP). "name@" is
+// completed with the project's id at deploy. The account must exist before
+// the functions are deployed.
+export const MCP_SERVICE_ACCOUNT = defineString('MCP_SERVICE_ACCOUNT', { default: 'mcp-readonly@' })
+
+// The address MCP clients are given for the mcp function, e.g. a custom
+// domain in front of it; empty = the address each request came to (its
+// run.app URL)
+export const MCP_PUBLIC_URL = defineString('MCP_PUBLIC_URL', { default: '' })
