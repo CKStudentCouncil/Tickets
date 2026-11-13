@@ -5,7 +5,7 @@ import { BUYER_MESSAGE_KINDS, REGION, ROLE_RANK } from './constants.js'
 import { SENDER_EMAIL } from './mailSender.js'
 import { enqueueBuyerMessage } from './mailQueue.js'
 import { staffName } from './orderActions.js'
-import { ORDER_ID_PATTERN } from './orderValidation.js'
+import { ORDER_ID_PATTERN, isValidRequestId } from './orderValidation.js'
 
 // 寄信給購票人: an admin writes to the buyer of one order from the admin
 // order list (src/pages/AdminPage.vue). The mail is the custom notice
@@ -16,11 +16,11 @@ import { ORDER_ID_PATTERN } from './orderValidation.js'
 // status, mailQueueCore.js), and becomes invalid once SES accepts it, so its
 // tickets can no longer be collected (invalidOrders.js).
 
+// Keep in sync with src/data/buyerMessages.js
 export const BUYER_MESSAGE_LIMITS = { subject: 200, message: 8000 }
 export { BUYER_MESSAGE_KINDS }
 export const defaultBuyerSubject = (orderId, kind = 'message') =>
   `【建中舞會購票系統】${BUYER_MESSAGE_KINDS[kind].label} - 票券編號：${orderId}`
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/
 
 // { orderId, kind, subject, message, requestId } from the callable's data,
 // checked; an empty subject becomes the kind's default one
@@ -35,7 +35,7 @@ export function readBuyerMessage(data) {
   if (!message) throw new HttpsError('invalid-argument', '請填寫信件內容')
   if (message.length > BUYER_MESSAGE_LIMITS.message) throw new HttpsError('invalid-argument', `信件內容最多 ${BUYER_MESSAGE_LIMITS.message} 字`)
   const requestId = String(data?.requestId || '')
-  if (!REQUEST_ID_PATTERN.test(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
+  if (!isValidRequestId(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
   return { orderId, kind, subject: subject || defaultBuyerSubject(orderId, kind), message, requestId }
 }
 

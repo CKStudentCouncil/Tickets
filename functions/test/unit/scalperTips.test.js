@@ -7,6 +7,7 @@ import {
   tipPhotoDescription,
   tipPhotoFileName
 } from '../../lib/scalperTips.js'
+import { PARTY_YEAR } from '../../lib/constants.js'
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)])
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(60, 2)])
@@ -53,6 +54,12 @@ test('a tip keeps its trimmed fields, its links as addresses and the decoded scr
   assert.equal(tip.photos[0].name, 'a.jpg')
 })
 
+test('the year is the party\'s, whatever the page sends: each year makes a Drive folder', () => {
+  for (const year of [2026, 1999, 2999, '2026', undefined]) {
+    assert.equal(sanitizeScalperTipInput({ ...TIP, year }).year, PARTY_YEAR, String(year))
+  }
+})
+
 test('only the platform and the description are required, with a link or a screenshot', () => {
   const bare = { requestId: TIP.requestId, platform: '當面', description: '在福利社兜售', year: 2026 }
   const withLink = sanitizeScalperTipInput({ ...bare, links: ['https://dcard.tw/f/ck/p/1'] })
@@ -77,8 +84,7 @@ test('every field is checked', () => {
     { orderId: 'CKS#1' }, { orderId: 'CK' },
     { serials: ['第二張'] }, { serials: [124] }, { serials: Array.from({ length: 21 }, (_, i) => String(i)) },
     { description: '' }, { description: '   ' }, { description: 'x'.repeat(1001) }, { description: 3 },
-    { links: ['javascript:alert(1)'] }, { links: ['在 IG 看到'] }, { links: Array(6).fill('https://a.tw') },
-    { year: '2026' }, { year: 1999 }
+    { links: ['javascript:alert(1)'] }, { links: ['在 IG 看到'] }, { links: Array(6).fill('https://a.tw') }
   ]) {
     assert.equal(code(() => sanitizeScalperTipInput({ ...TIP, ...fields })), 'invalid-argument', JSON.stringify(fields))
   }

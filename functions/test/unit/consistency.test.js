@@ -309,6 +309,33 @@ test('排斥票種 are read alike by the storefront and createOrder', async () =
   }
 })
 
+test('寄信給購票人: the dialog\'s kinds, limits and default subject are the server\'s', async () => {
+  const page = await import(srcFile('data/buyerMessages.js'))
+  const server = await import('../../lib/buyerMessages.js')
+  assert.deepEqual(page.BUYER_MESSAGE_LIMITS, server.BUYER_MESSAGE_LIMITS)
+  assert.deepEqual(Object.keys(page.BUYER_MESSAGE_KINDS), Object.keys(server.BUYER_MESSAGE_KINDS))
+  for (const kind of Object.keys(server.BUYER_MESSAGE_KINDS)) {
+    assert.equal(page.BUYER_MESSAGE_KINDS[kind].label, server.BUYER_MESSAGE_KINDS[kind].label, kind)
+    assert.equal(page.defaultBuyerSubject('CKS202611050001', kind), server.defaultBuyerSubject('CKS202611050001', kind), kind)
+  }
+})
+
+test('the pages wait for the same mail statuses as the queue, and clear the same 無效訂單通知 fields', async () => {
+  const { EMAIL_STATUS_GROUPS } = await import(srcFile('utils/orderSearch.js'))
+  const page = await import(srcFile('utils/invalidOrders.js'))
+  const { MAIL_IN_FLIGHT } = await import('../../lib/mailQueueCore.js')
+  const server = await import('../../lib/invalidOrders.js')
+  assert.deepEqual([...EMAIL_STATUS_GROUPS.pending].sort(), [...MAIL_IN_FLIGHT].sort())
+  assert.deepEqual(page.INVALID_NOTICE_FIELDS, server.INVALID_NOTICE_FIELDS)
+})
+
+// the site's PARTY_YEAR (src/services/partySurveyService.js) is EVENT_DATE's year
+test('檢舉黃牛 is filed under the year the site counts as the party\'s', async () => {
+  const app = await import(srcFile('config/app.js'))
+  const { PARTY_YEAR } = await import('../../lib/constants.js')
+  assert.equal(Number(app.EVENT_DATE.slice(0, 4)), PARTY_YEAR)
+})
+
 test('編輯購票資訊 edits the same fields on the order page and in updateOrderDetails', async () => {
   const page = await import(srcFile('utils/orderDetails.js'))
   const server = await import('../../lib/orderEdit.js')

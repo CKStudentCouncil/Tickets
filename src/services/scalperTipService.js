@@ -2,7 +2,6 @@ import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, query, 
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from 'src/boot/firebase'
 import { RETRYABLE, byCreatedAtDesc } from 'src/services/orderService'
-import { PARTY_YEAR } from 'src/services/partySurveyService'
 
 // 檢舉黃牛 (functions/lib/scalperTips.js). Anyone signed in reports a
 // scalper with links or screenshots (/report); submitScalperTip puts the
@@ -32,7 +31,8 @@ const toItem = (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
 export async function submitScalperTip(input) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const { data } = await submitCallable({ ...input, year: PARTY_YEAR })
+      // the year is the server's own (PARTY_YEAR in functions/lib/constants.js)
+      const { data } = await submitCallable(input)
       return data
     } catch (error) {
       if (!RETRYABLE.includes(error?.code) || attempt >= 3) throw error

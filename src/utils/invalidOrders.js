@@ -6,6 +6,7 @@
 // is on its way. Only Cloud Functions write either (firestore.rules).
 
 import { parseDate } from './datetime.js'
+import { EMAIL_STATUS_GROUPS } from './orderSearch.js'
 
 // Keep in sync with functions/lib/orderValidation.js
 export function isInvalidOrder(order) {
@@ -23,7 +24,14 @@ export const INVALID_NOTICE_LABELS = {
   skipped: '未寄出'
 }
 // a notice not yet sent or given up on: another one is not sent meanwhile
-export const INVALID_NOTICE_IN_FLIGHT = ['queued', 'pending', 'retry', 'sending']
+export const INVALID_NOTICE_IN_FLIGHT = EMAIL_STATUS_GROUPS.pending
+
+// the order's latest 無效訂單通知, forgotten when the mark is cleared.
+// Keep in sync with functions/lib/invalidOrders.js
+export const INVALID_NOTICE_FIELDS = [
+  'invalidNoticeJobId', 'invalidNoticeStatus', 'invalidNoticeUpdatedAt', 'invalidNoticeError',
+  'invalidNoticeProviderMessageId', 'invalidNoticeRequestedAt', 'invalidNoticeByUid', 'invalidNoticeByName'
+]
 
 // built from parts: ICU's own patterns put other spaces in, and differ
 // between browsers

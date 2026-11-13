@@ -1,8 +1,8 @@
 import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
-import { db, HttpsError } from './common.js'
-import { REGION } from './constants.js'
+import { ALREADY_EXISTS, db, HttpsError } from './common.js'
+import { PARTY_YEAR, REGION } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
 import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { SERIAL_PATTERN } from './ticketSerials.js'
@@ -15,6 +15,7 @@ import { getTaiwanDateKey } from './time.js'
 // screenshots go to the council's Google Drive (drive.js), into a folder
 // per party year, each viewable by anyone with its link, and only then is
 // the tip saved.
+// The year is the party's (PARTY_YEAR), whatever the page sends.
 // Super admins and developers review the tips on /super_admin/scalper-tips
 // (黃牛檢舉): the status and a reply the reporter sees, written by the client
 // under firestore.rules. Deleting a tip moves its screenshots to the
@@ -28,6 +29,10 @@ import { getTaiwanDateKey } from './time.js'
 //                             retried call returns it.
 //   scalperTipFolders/{year}  { folderId, name }: that year's Drive folder.
 //                             Written only here (denied by the rules).
+//   scalperTipLimits/{uid}    { sent: [{ id (requestId), at (ms) }] }: the
+//                             account's tips in the last 24 hours, counted
+//                             before anything is uploaded. A withdrawn tip
+//                             still counts. Written only here.
 //
 // The reporter reads the whole tip, so nothing on it is for staff alone.
 // Who reported is not written into the Drive files, whose links may be
@@ -56,9 +61,6 @@ export const ORDER_ID_PATTERN = /^[A-Z0-9][A-Z0-9-]{3,39}$/
 
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const DAY_MS = 24 * 60 * 60 * 1000
-
-// Firestore's gRPC code when create() finds the document already there
-const ALREADY_EXISTS = 6
 
 const invalid = (message) => new HttpsError('invalid-argument', message)
 
@@ -136,10 +138,8 @@ export function sanitizeScalperTipInput(data) {
 
   if (!links.length && !photos.length) throw invalid('請附上連結或截圖，至少一項')
 
-  const year = data?.year
-  if (!Number.isInteger(year) || year < 2000 || year > 2999) throw invalid('檢舉年度不正確')
-
-  return { requestId: data.requestId, platform, seller, price, orderId, serials, description, links, photos, year }
+  // the party's year, not the page's: each year makes a Drive folder
+  return { requestId: data.requestId, platform, seller, price, orderId, serials, description, links, photos, year: PARTY_YEAR }
 }
 
 // Sorts by date in the Drive folder: 20261112_Instagram_ticket.sell_a1b2c3_1.jpg
@@ -158,15 +158,38 @@ export function tipPhotoDescription(tip) {
   ].filter(Boolean).join('\n')
 }
 
-// How many tips this account sent in the last 24 hours. Read as all its
-// tips and counted here: a range on createdAt next to the reporterUid
-// filter would need a composite index, and nobody sends many.
-async function recentTipCount(uid, now = Date.now()) {
-  const snapshot = await db.collection('scalperTips').where('reporterUid', '==', uid).select('createdAt').get()
-  return snapshot.docs.filter((item) => {
-    const at = item.data().createdAt?.toMillis?.()
-    return at === undefined || at > now - DAY_MS
-  }).length
+// MAX_TIPS_PER_DAY per account: a tip takes its place in the account's
+// scalperTipLimits before its screenshots go up, in a transaction, so tips
+// sent at the same time cannot all slip under it. A retry of the same tip
+// (same requestId) holds the place it took.
+const limitRef = (uid) => db.doc(`scalperTipLimits/${uid}`)
+
+export async function reserveTipSlot(uid, requestId, now = Date.now()) {
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(limitRef(uid))
+    const sent = (Array.isArray(snap.data()?.sent) ? snap.data().sent : [])
+      .filter((item) => typeof item?.id === 'string' && Number(item.at) > now - DAY_MS)
+    if (sent.some((item) => item.id === requestId)) return
+    if (sent.length >= MAX_TIPS_PER_DAY) {
+      throw new HttpsError('resource-exhausted', `一天最多檢舉 ${MAX_TIPS_PER_DAY} 次，請明天再試`)
+    }
+    tx.set(limitRef(uid), { sent: [...sent, { id: requestId, at: now }] })
+  })
+}
+
+// A tip that was not saved gives its place back. Never throws: at worst the
+// account waits a day for that one place.
+async function releaseTipSlot(uid, requestId) {
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(limitRef(uid))
+      const sent = Array.isArray(snap.data()?.sent) ? snap.data().sent : []
+      if (!sent.some((item) => item?.id === requestId)) return
+      tx.set(limitRef(uid), { sent: sent.filter((item) => item?.id !== requestId) })
+    })
+  } catch (error) {
+    console.error('[submitScalperTip] could not release a place:', error)
+  }
 }
 
 const folderRef = (year) => db.doc(`scalperTipFolders/${year}`)
@@ -187,9 +210,7 @@ export const submitScalperTip = functions
       return { id: tipRef.id }
     }
 
-    if ((await recentTipCount(uid)) >= MAX_TIPS_PER_DAY) {
-      throw new HttpsError('resource-exhausted', `一天最多檢舉 ${MAX_TIPS_PER_DAY} 次，請明天再試`)
-    }
+    await reserveTipSlot(uid, tip.requestId)
 
     let photos = []
     if (tip.photos.length) {
@@ -203,6 +224,7 @@ export const submitScalperTip = functions
         })), 'scalperTips')
       } catch (error) {
         console.error('[submitScalperTip] Drive upload failed:', error)
+        await releaseTipSlot(uid, tip.requestId)
         // the owner deleted the folder: the next try makes a new one
         if (error.status === 404) await folderRef(tip.year).delete().catch(() => {})
         if (error.auth) {
@@ -235,6 +257,7 @@ export const submitScalperTip = functions
       // a retry of the same tip was saved first, with its own copies
       if (error.code === ALREADY_EXISTS) return { id: tipRef.id }
       console.error('[submitScalperTip] save failed:', error)
+      await releaseTipSlot(uid, tip.requestId)
       throw new HttpsError('internal', '檢舉失敗，請稍後再試')
     }
 

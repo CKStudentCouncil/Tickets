@@ -627,8 +627,8 @@ service cloud.firestore {
     // Anyone signed in reports a scalper on /report with links or
     // screenshots. Tips are created only by submitScalperTip
     // (functions/lib/scalperTips.js), which first puts the screenshots in
-    // the council's Google Drive; its scalperTipFolders fall through to the
-    // deny-all rule below. The reporter reads all of their own tip, so it
+    // the council's Google Drive; its scalperTipFolders and the per-account
+    // daily count scalperTipLimits fall through to the deny-all rule below. The reporter reads all of their own tip, so it
     // holds nothing for staff alone: notes on the seller go in 黃牛紀錄.
     match /scalperTips/{tipId} {
       // reporters read their own (lists must filter on reporterUid)

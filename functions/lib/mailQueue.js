@@ -14,8 +14,18 @@ import { heroAttachment } from '../templates/shared.js'
 export const NOTIFY_TO = 'ckhssc@gl.ck.tp.edu.tw'
 export const MAX_BCC_PER_BATCH = 49
 
-// exported for the emulator tests, which run the worker with a fake sender
-export async function buildMessage(job) {
+const buyerMessage = (job) => ({
+  from: SENDER, to: job.to, subject: job.subject,
+  html: generateOrderNotificationHTML({
+    type: 'custom', message: job.message, orderId: job.buyerOrderId,
+    heading: (BUYER_MESSAGE_KINDS[job.messageKind] || BUYER_MESSAGE_KINDS.message).heading
+  }),
+  attachments: [heroAttachment()]
+})
+
+// exported for the emulator tests, which run the worker with a fake sender.
+// `id`: the job's id. null: nothing to send (skipped).
+export async function buildMessage(job, id) {
   if (job.kind === 'notification') return {
     from: SENDER, to: NOTIFY_TO, bcc: job.recipients,
     subject: job.subject,
@@ -23,13 +33,15 @@ export async function buildMessage(job) {
     attachments: [heroAttachment()]
   }
   // 寄信給購票人 (buyerMessages.js): one admin's message to one order's buyer
-  if (job.kind === 'buyerMessage') return {
-    from: SENDER, to: job.to, subject: job.subject,
-    html: generateOrderNotificationHTML({
-      type: 'custom', message: job.message, orderId: job.buyerOrderId,
-      heading: (BUYER_MESSAGE_KINDS[job.messageKind] || BUYER_MESSAGE_KINDS.message).heading
-    }),
-    attachments: [heroAttachment()]
+  if (job.kind === 'buyerMessage') {
+    // a 無效訂單通知 goes only while the order still waits for it: a super
+    // admin who cleared the mark (setInvalidOrder) or sent another one since
+    // has called this one off
+    if (job.invalidOrderId) {
+      const snap = await db.doc(`orders/${job.invalidOrderId}`).get()
+      if (!snap.exists || snap.data().invalidNoticeJobId !== id) return null
+    }
+    return buyerMessage(job)
   }
   if (job.kind === 'cancellation') {
     const snap = await db.doc(`cancelledOrders/${job.cancelledOrderId}`).get()
