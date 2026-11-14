@@ -603,6 +603,45 @@ describe('settings/shop (opening time)', () => {
   })
 })
 
+describe('settings/serialRanges (票號清點)', () => {
+  const ranges = (who, fields = {}) => ({
+    text: '301-500 早鳥\n501-1100 一售',
+    updatedAt: serverTimestamp(),
+    updatedByUid: who.uid,
+    ...fields
+  })
+  const rangesDoc = (who) => doc(as(who), 'settings', 'serialRanges')
+
+  test('only super admins read and write it, the way saveSerialRanges does', async () => {
+    await assertFails(getDoc(doc(anon(), 'settings', 'serialRanges')))
+    for (const who of [staff.manager, staff.admin]) {
+      await assertFails(getDoc(rangesDoc(who)))
+      await assertFails(setDoc(rangesDoc(who), ranges(who)))
+    }
+    await assertSucceeds(setDoc(rangesDoc(staff.superAdmin), ranges(staff.superAdmin))) // create
+    await assertSucceeds(setDoc(rangesDoc(staff.superAdmin), ranges(staff.superAdmin))) // update
+    await assertSucceeds(getDoc(rangesDoc(staff.superAdmin)))
+    await assertSucceeds(getDoc(rangesDoc(staff.developer)))
+    await assertFails(deleteDoc(rangesDoc(staff.admin)))
+    await assertSucceeds(deleteDoc(rangesDoc(staff.superAdmin)))
+  })
+
+  test('a malformed document is rejected', async () => {
+    for (const fields of [
+      { text: 301 },
+      { text: 'x'.repeat(2001) },
+      { updatedAt: Timestamp.fromDate(new Date('2020-01-01T00:00:00Z')) },
+      { updatedByUid: staff.admin.uid },
+      { note: 'x' }
+    ]) {
+      await assertFails(setDoc(rangesDoc(staff.superAdmin), ranges(staff.superAdmin, fields)))
+    }
+    const { text, ...withoutText } = ranges(staff.superAdmin)
+    assert.ok(text)
+    await assertFails(setDoc(rangesDoc(staff.superAdmin), withoutText))
+  })
+})
+
 describe('scheduled content (PARTY-16)', () => {
   const HOUR = 60 * 60 * 1000
   const at = (offset) => Timestamp.fromMillis(Date.now() + offset)

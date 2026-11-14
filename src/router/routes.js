@@ -339,6 +339,11 @@ const routes = [
         name: 'super-admin-mcp',
         component: () => import('pages/McpPage.vue')
       },
+      {
+        path: 'serialstock',
+        name: 'super-admin-serialstock',
+        component: () => import('pages/SerialStockPage.vue')
+      }
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and
         // opening it

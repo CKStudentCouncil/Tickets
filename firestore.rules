@@ -259,7 +259,19 @@ service cloud.firestore {
     // matches below, so a new settings document stays read-only until it
     // gets its own rule.
     match /settings/{settingId} {
-      allow read: if !(settingId in ['ticketTypes', 'ticketSoldOut']);
+      allow read: if !(settingId in ['ticketTypes', 'ticketSoldOut', 'serialRanges']);
+    }
+
+    // 票號清點 (src/services/serialRangeService.js): the paper tickets'
+    // number ranges as typed, for super admins only, as is the page
+    match /settings/serialRanges {
+      allow read, delete: if isSuperAdmin();
+      allow create, update: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['text', 'updatedAt', 'updatedByUid'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedByUid == request.auth.uid;
     }
 
     // Ticket configuration (src/services/ticketTypeService.js), also read by

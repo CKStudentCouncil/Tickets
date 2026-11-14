@@ -1,0 +1,468 @@
+<template>
+  <div class="admin-page serial-page">
+    <div class="page-heading">
+      <p class="eyebrow">後台管理</p>
+      <h1>票號清點</h1>
+      <p class="panel-copy heading-copy">
+        輸入每一段紙本票號，對照領票時記下的號碼：哪些還沒發出、記在誰的訂單、哪些記錯了；只有舞會總副召與開發者看得到
+      </p>
+      <div class="heading-links">
+        <router-link :to="{ name: 'admin' }" class="btn-outline">回後台管理</router-link>
+        <router-link :to="{ name: 'super-admin-scalpers' }" class="btn-outline">黃牛紀錄</router-link>
+      </div>
+    </div>
+
+    <!-- ---------- 總覽 ---------- -->
+    <section class="summary-card" aria-labelledby="summary-title">
+      <div class="summary-head">
+        <h2 id="summary-title">
+          全部 <span class="num">{{ stock.totals.size.toLocaleString() }}</span> 張
+        </h2>
+        <p class="summary-meta" aria-live="polite">
+          {{ loadLine }}
+          <button type="button" class="btn-sm" :disabled="loading" @click="loadOrders">重新整理</button>
+        </p>
+      </div>
+      <p v-if="loadError" class="error-line" role="alert">{{ loadError }}</p>
+      <template v-else-if="ready">
+        <div class="state-bar" role="img" :aria-label="barLabel(stock.totals)">
+          <span
+            v-for="state in barParts(stock.totals)"
+            :key="state"
+            class="state-part"
+            :class="state"
+            :style="{ flexGrow: stock.totals[state] }"
+          />
+        </div>
+        <ul class="state-legend">
+          <li v-for="(label, state) in SERIAL_STATES" :key="state">
+            <span class="state-dot" :class="state" aria-hidden="true" />
+            {{ label }}
+            <strong class="num">{{ stock.totals[state] }}</strong>
+          </li>
+        </ul>
+        <p class="panel-copy legend-copy">
+          訂單無效：票發出去了，但訂單已取消或成為無效訂單；待確認：號碼記在兩筆以上的訂單，或記到別的票種、學校的訂單
+        </p>
+      </template>
+    </section>
+
+    <!-- ---------- 查票號 ---------- -->
+    <section class="panel first-panel" aria-labelledby="lookup-title">
+      <h2 id="lookup-title">查票號</h2>
+      <p class="panel-copy">輸入一張票上的號碼，看它記在哪一筆訂單</p>
+      <label class="field lookup-field">
+        <span>票號</span>
+        <input
+          v-model="lookupText"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="0302"
+        >
+      </label>
+      <div v-if="lookup" class="lookup-box" role="status">
+        <p v-if="lookup.invalid" class="hint bad">這不是票號</p>
+        <p v-else-if="!ready" class="empty">訂單還在讀取</p>
+        <template v-else>
+          <p class="lookup-head">
+            <span class="state-chip" :class="lookup.state">{{ SERIAL_STATES[lookup.state] }}</span>
+            <span class="mono">No. {{ lookup.number ?? lookup.serial }}</span>
+            <span class="lookup-where">{{ lookup.section ? sectionName(lookup.section) : '不在任何一段' }}</span>
+          </p>
+          <p v-for="reason in lookup.reasons" :key="reason" class="hint bad">{{ reason }}</p>
+          <SerialRecords v-if="lookup.records.length" :records="lookup.records" />
+          <p v-else class="empty">沒有訂單記著這個號碼</p>
+        </template>
+      </div>
+    </section>
+
+    <!-- ---------- 票號範圍 ---------- -->
+    <section class="panel" aria-labelledby="ranges-title">
+      <div class="panel-head">
+        <h2 id="ranges-title">票號範圍</h2>
+        <span v-if="dirty" class="tag warn">尚未存檔</span>
+      </div>
+      <p class="panel-copy">
+        一行一段，寫號碼和名稱，例如「301-500 早鳥」「北一 1153～1256」；名稱寫了票種（早鳥、一售、二售）或學校（北一、中山…），就會檢查號碼有沒有記到別的票種或學校的訂單
+      </p>
+      <label class="field ranges-field">
+        <span>每段票號</span>
+        <textarea
+          v-model="rangesText"
+          rows="8"
+          spellcheck="false"
+          :maxlength="RANGE_TEXT_MAX"
+          aria-describedby="ranges-preview"
+        />
+      </label>
+      <ul id="ranges-preview" class="range-preview">
+        <li v-for="section in stock.sections" :key="section.line">
+          <span class="preview-line">第 {{ section.line }} 行</span>
+          <strong>{{ section.label || '（沒有名稱）' }}</strong>
+          <span class="mono">No. {{ section.from }}–{{ section.to }}</span>
+          <span>{{ section.size }} 張</span>
+          <span v-if="ticketTypes.length" class="preview-targets">{{ targetsText(section.targets) }}</span>
+        </li>
+        <li v-for="error in parsed.errors" :key="`error-${error.line}`" class="bad">
+          <span class="preview-line">第 {{ error.line }} 行</span>
+          「{{ error.text }}」{{ error.message }}
+        </li>
+      </ul>
+      <p v-if="rangesError" class="hint bad">{{ rangesError }}</p>
+      <div class="form-actions">
+        <button type="button" class="btn" :disabled="!canSave" @click="saveRanges">
+          {{ saving ? '存檔中…' : '存檔' }}
+        </button>
+        <button type="button" class="btn-outline" :disabled="saving || !dirty" @click="revertRanges">還原</button>
+        <span class="hint saved-line">{{ savedLine }}</span>
+      </div>
+    </section>
+
+    <!-- ---------- 每一段 ---------- -->
+    <p v-if="!ready && !loadError" class="empty sections-wait">讀取訂單中…</p>
+    <template v-else-if="ready">
+      <section
+        v-for="section in stock.sections"
+        :key="section.line"
+        class="panel range-panel"
+        :aria-labelledby="`range-${section.line}`"
+      >
+        <div class="panel-head">
+          <h2 :id="`range-${section.line}`">
+            {{ section.label || `No. ${section.from}–${section.to}` }}
+            <span v-if="section.label" class="range-span mono">No. {{ section.from }}–{{ section.to }}</span>
+          </h2>
+          <p class="range-ratio">
+            已發出 <strong class="num">{{ section.size - section.counts.left }}</strong> / {{ section.size }}
+          </p>
+        </div>
+        <p class="panel-copy">{{ targetsText(section.targets) }}</p>
+
+        <div class="state-bar" role="img" :aria-label="barLabel(section.counts)">
+          <span
+            v-for="state in barParts(section.counts)"
+            :key="state"
+            class="state-part"
+            :class="state"
+            :style="{ flexGrow: section.counts[state] }"
+          />
+        </div>
+        <ul class="state-legend">
+          <li v-for="(label, state) in SERIAL_STATES" :key="state">
+            <span class="state-dot" :class="state" aria-hidden="true" />
+            {{ label }}
+            <strong class="num">{{ section.counts[state] }}</strong>
+          </li>
+        </ul>
+
+        <div v-if="section.sales" class="sales-box">
+          <p class="block-title">這段的訂單</p>
+          <ul class="sales-stats">
+            <li>售出 <strong class="num">{{ section.sales.sold }}</strong></li>
+            <li>已領 <strong class="num">{{ section.sales.delivered }}</strong></li>
+            <li>未領 <strong class="num">{{ section.sales.waiting }}</strong></li>
+            <li v-if="section.sales.blocked">無效訂單未領 <strong class="num">{{ section.sales.blocked }}</strong></li>
+            <li :class="{ warn: section.sales.unrecordedTickets }">
+              已領沒記票號 <strong class="num">{{ section.sales.unrecordedTickets }}</strong>
+            </li>
+          </ul>
+          <p v-if="section.sales.sold !== section.size" class="hint warn">{{ sizeNote(section) }}</p>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <p class="block-title">未發出的票號（{{ section.left.length }}）</p>
+            <button v-if="section.left.length" type="button" class="btn-sm" @click="copyLeft(section)">複製</button>
+          </div>
+          <p v-if="section.left.length" class="numbers mono">{{ numbersText(section.left) }}</p>
+          <p v-else class="empty">全部發出了</p>
+        </div>
+
+        <div v-if="section.checks.length" class="block">
+          <p class="block-title bad">待確認（{{ section.checks.length }}）</p>
+          <ul class="check-list">
+            <li v-for="check in shown(section.checks, `check-${section.line}`)" :key="check.number">
+              <p class="check-head">
+                <span class="mono">No. {{ check.number }}</span>
+                <span class="bad">{{ check.reasons.join('；') }}</span>
+              </p>
+              <SerialRecords :records="check.records" />
+            </li>
+          </ul>
+          <button v-if="section.checks.length > LIST_LIMIT" type="button" class="btn-sm show-all" @click="toggle(`check-${section.line}`)">
+            {{ expanded[`check-${section.line}`] ? '收起' : `顯示全部 ${section.checks.length} 筆` }}
+          </button>
+        </div>
+
+        <div v-if="section.sales?.unrecorded.length" class="block">
+          <p class="block-title warn">
+            已領票但沒記票號（{{ section.sales.unrecordedTickets }} 張，{{ section.sales.unrecorded.length }} 筆訂單）
+          </p>
+          <p class="panel-copy">這些票的號碼不知道是哪幾張，所以會算在未發出裡；到訂單頁補記票號就會對上</p>
+          <ul class="plain-list">
+            <li v-for="entry in shown(section.sales.unrecorded, `unrecorded-${section.line}`)" :key="entry.order.id">
+              <router-link class="mono" :to="{ name: 'admin-order-detail', params: { id: entry.order.id } }" target="_blank">
+                {{ entry.order.id }}
+              </router-link>
+              <span>{{ entry.order.customerName || '—' }}</span>
+              <span class="muted">{{ unrecordedText(entry) }}</span>
+            </li>
+          </ul>
+          <button v-if="section.sales.unrecorded.length > LIST_LIMIT" type="button" class="btn-sm show-all" @click="toggle(`unrecorded-${section.line}`)">
+            {{ expanded[`unrecorded-${section.line}`] ? '收起' : `顯示全部 ${section.sales.unrecorded.length} 筆` }}
+          </button>
+        </div>
+
+        <details class="grid-details" @toggle="openGrids[section.line] = $event.target.open">
+          <summary>看每一張</summary>
+          <template v-if="openGrids[section.line]">
+            <div class="serial-grid">
+              <button
+                v-for="(state, index) in section.states"
+                :key="index"
+                type="button"
+                class="cell mono"
+                :class="[state, { picked: picked === section.from + index }]"
+                :aria-label="`No. ${section.from + index} ${SERIAL_STATES[state]}`"
+                :aria-pressed="picked === section.from + index"
+                @click="pick(section.from + index)"
+              >
+                {{ section.from + index }}
+              </button>
+            </div>
+            <div v-if="pickedIn(section)" class="lookup-box picked-box" role="status">
+              <p class="lookup-head">
+                <span class="state-chip" :class="pickedState(section).state">{{ SERIAL_STATES[pickedState(section).state] }}</span>
+                <span class="mono">No. {{ picked }}</span>
+              </p>
+              <p v-for="reason in pickedState(section).reasons" :key="reason" class="hint bad">{{ reason }}</p>
+              <SerialRecords v-if="pickedRecords.length" :records="pickedRecords" />
+              <p v-else class="empty">沒有訂單記著這個號碼</p>
+            </div>
+          </template>
+        </details>
+      </section>
+
+      <!-- ---------- 不在任何一段 ---------- -->
+      <section v-if="outsideCount" class="panel" aria-labelledby="outside-title">
+        <h2 id="outside-title">不在任何一段的票號（{{ outsideCount }}）</h2>
+        <p class="panel-copy">訂單上記了，但不在上面的範圍裡：可能打錯號碼，或是還沒加進範圍的一疊票</p>
+        <p v-if="stock.outside.length" class="numbers mono">{{ numbersText(stock.outside.map((entry) => entry.number)) }}</p>
+        <ul class="check-list">
+          <li v-for="entry in shown(outsideEntries, 'outside')" :key="entry.key">
+            <p class="check-head"><span class="mono">No. {{ entry.label }}</span></p>
+            <SerialRecords :records="entry.records" />
+          </li>
+        </ul>
+        <button v-if="outsideEntries.length > LIST_LIMIT" type="button" class="btn-sm show-all" @click="toggle('outside')">
+          {{ expanded.outside ? '收起' : `顯示全部 ${outsideEntries.length} 筆` }}
+        </button>
+      </section>
+    </template>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import SerialRecords from 'src/components/admin/SerialRecords.vue'
+import { fetchCancelledOrders, fetchEveryOrder } from 'src/services/orderService'
+import { PARTY_YEAR } from 'src/services/partySurveyService'
+import { DEFAULT_RANGES_TEXT, fetchSerialRanges, saveSerialRanges } from 'src/services/serialRangeService'
+import { fetchTicketTypes } from 'src/services/ticketTypeService'
+import { useAuthStore } from 'src/stores/auth'
+import { useToastStore } from 'src/stores/toast'
+import { shortTime } from 'src/utils/invalidOrders'
+import { cleanSerial } from 'src/utils/ticketSerials'
+import {
+  RANGE_TEXT_MAX,
+  SERIAL_STATES,
+  numberState,
+  numbersText,
+  parseSerialRanges,
+  sectionOf,
+  serialNumber,
+  serialStock,
+  targetsText
+} from 'src/utils/serialStock'
+
+// 票號清點 (/super_admin/serials): the paper tickets' number ranges against
+// the numbers recorded at the desk (src/utils/serialStock.js). Every order is
+// read once when the page opens (one read each) and again on 重新整理.
+
+const auth = useAuthStore()
+const toast = useToastStore()
+
+const NO_TARGETS = { stacks: [], schools: [] }
+const LIST_LIMIT = 20
+
+// the states with any numbers, for the bar
+const barParts = (counts) => Object.keys(SERIAL_STATES).filter((state) => counts[state])
+const barLabel = (counts) => barParts(counts).map((state) => `${SERIAL_STATES[state]} ${counts[state]} 張`).join('、')
+
+const expanded = reactive({})
+const shown = (list, name) => (expanded[name] ? list : list.slice(0, LIST_LIMIT))
+const toggle = (name) => {
+  expanded[name] = !expanded[name]
+}
+
+/* ---------- 票號範圍 ---------- */
+
+const saved = ref(null)
+const rangesText = ref(DEFAULT_RANGES_TEXT)
+const rangesError = ref('')
+const saving = ref(false)
+
+const savedText = computed(() => saved.value?.text ?? DEFAULT_RANGES_TEXT)
+const dirty = computed(() => rangesText.value !== savedText.value)
+const parsed = computed(() => parseSerialRanges(rangesText.value))
+const canSave = computed(() => !saving.value && !parsed.value.errors.length && (dirty.value || !saved.value))
+
+const savedLine = computed(() => {
+  if (parsed.value.errors.length) return `有 ${parsed.value.errors.length} 行看不懂，改好才能存檔`
+  if (!saved.value) return '還沒存檔：這是預設的範圍'
+  const at = shortTime(saved.value.updatedAt)
+  return at ? `上次存檔 ${at}` : '已存檔'
+})
+
+async function loadRanges() {
+  try {
+    const found = await fetchSerialRanges()
+    saved.value = found
+    // what was typed meanwhile stays
+    if (found && rangesText.value === DEFAULT_RANGES_TEXT) rangesText.value = found.text
+  } catch {
+    rangesError.value = '讀不到存檔的範圍，先用預設的'
+  }
+}
+
+async function saveRanges() {
+  if (!canSave.value) return
+  saving.value = true
+  rangesError.value = ''
+  const text = rangesText.value
+  try {
+    await saveSerialRanges(text, auth.user?.uid)
+    saved.value = { text, updatedAt: new Date() }
+    toast.show('已存檔票號範圍')
+  } catch (error) {
+    rangesError.value = error?.code === 'permission-denied' ? '沒有權限存檔' : '存檔失敗，請檢查網路後重試'
+  } finally {
+    saving.value = false
+  }
+}
+
+function revertRanges() {
+  rangesText.value = savedText.value
+}
+
+/* ---------- 訂單 ---------- */
+
+const orders = shallowRef([])
+const ticketTypes = shallowRef([])
+const loading = ref(false)
+const loadedCount = ref(0)
+const loadedAt = ref(null)
+const loadError = ref('')
+const ready = computed(() => !!loadedAt.value)
+
+async function loadOrders() {
+  loading.value = true
+  loadError.value = ''
+  loadedCount.value = 0
+  try {
+    const [live, cancelled, types] = await Promise.all([
+      fetchEveryOrder({ onProgress: (count) => { loadedCount.value = count } }),
+      fetchCancelledOrders(PARTY_YEAR),
+      fetchTicketTypes()
+    ])
+    orders.value = [...live, ...cancelled.map((order) => ({ ...order, cancelled: true }))]
+    ticketTypes.value = types
+    loadedAt.value = new Date()
+  } catch (error) {
+    loadError.value = error?.code === 'permission-denied' ? '沒有權限讀取訂單' : '訂單載入失敗，請檢查網路後重試'
+  } finally {
+    loading.value = false
+  }
+}
+
+const loadLine = computed(() => {
+  if (loading.value) return `讀取訂單中…（${loadedCount.value} 筆）`
+  if (!loadedAt.value) return ''
+  return `訂單資料 ${shortTime(loadedAt.value)} 讀取，共 ${orders.value.length.toLocaleString()} 筆`
+})
+
+onMounted(() => {
+  loadRanges()
+  loadOrders()
+})
+
+/* ---------- 清點 ---------- */
+
+const stock = computed(() => serialStock(parsed.value.ranges, orders.value, ticketTypes.value))
+
+const sectionName = (section) => section.label || `No. ${section.from}–${section.to}`
+
+function sizeNote(section) {
+  const diff = section.sales.sold - section.size
+  return diff > 0
+    ? `訂單共 ${section.sales.sold} 張，比這段的 ${section.size} 張多 ${diff} 張`
+    : `訂單共 ${section.sales.sold} 張，這段還有 ${-diff} 張沒賣出`
+}
+
+const unrecordedText = (entry) =>
+  entry.recorded ? `${entry.count} 張只記了 ${entry.recorded} 個號碼` : `${entry.count} 張都沒記號碼`
+
+async function copyLeft(section) {
+  try {
+    await navigator.clipboard.writeText(`${sectionName(section)} 未發出：${numbersText(section.left)}`)
+    toast.show('已複製未發出的票號')
+  } catch {
+    toast.show('複製失敗，請直接選取文字')
+  }
+}
+
+const outsideEntries = computed(() => [
+  ...stock.value.outside.map((entry) => ({ key: `n${entry.number}`, label: entry.number, records: entry.records })),
+  ...stock.value.lettered.map((record, index) => ({ key: `l${index}`, label: record.serial, records: [record] }))
+])
+const outsideCount = computed(() => outsideEntries.value.length)
+
+/* ---------- 查票號 ---------- */
+
+const lookupText = ref('')
+
+const lookup = computed(() => {
+  const typed = lookupText.value.trim()
+  if (!typed) return null
+  const serial = cleanSerial(typed)
+  if (!serial) return { invalid: true }
+  const number = serialNumber(serial)
+  const section = number === null ? null : sectionOf(stock.value, number)
+  const records = number === null
+    ? stock.value.lettered.filter((record) => record.serial === serial)
+    : stock.value.records.get(number) || []
+  return { serial, number, section, records, ...numberState(records, section?.targets || NO_TARGETS) }
+})
+
+/* ---------- 看每一張 ---------- */
+
+// the ranges whose grid is open: only those are drawn
+const openGrids = reactive({})
+const picked = ref(null)
+
+function pick(number) {
+  picked.value = picked.value === number ? null : number
+}
+
+const pickedIn = (section) => picked.value !== null && picked.value >= section.from && picked.value <= section.to
+const pickedRecords = computed(() => (picked.value === null ? [] : stock.value.records.get(picked.value) || []))
+const pickedState = (section) => numberState(pickedRecords.value, section.targets)
+</script>
+
+<style scoped>
+@import 'src/css/admin-buttons.scss';
+@import 'src/css/adminpage.scss';
+@import 'src/css/serialstockpage.scss';
+</style>
