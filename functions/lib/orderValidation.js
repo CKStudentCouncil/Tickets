@@ -26,13 +26,23 @@ export const TICKET_TYPE_ID_PATTERN = /^[\w-]{1,100}$/
 // one hot counter document. Legacy ids end in a 4-digit serial.
 const ORDER_SUFFIX_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I
 export const ORDER_ID_PATTERN = /^[A-Z]{1,4}\d{8}(\d{4}|[A-HJ-NP-Z2-9]{6})$/
+const RECENT_ORDER_IDS_LIMIT = 10_000
+const recentOrderIds = new Set()
 
 export function generateOrderId(schoolCode, dateKey) {
-  let suffix = ''
-  for (let i = 0; i < 6; i++) {
-    suffix += ORDER_SUFFIX_ALPHABET[randomInt(ORDER_SUFFIX_ALPHABET.length)]
+  for (;;) {
+    let suffix = ''
+    for (let i = 0; i < 6; i++) {
+      suffix += ORDER_SUFFIX_ALPHABET[randomInt(ORDER_SUFFIX_ALPHABET.length)]
+    }
+    const orderId = `${schoolCode}${dateKey}${suffix}`
+    if (recentOrderIds.has(orderId)) continue
+    recentOrderIds.add(orderId)
+    if (recentOrderIds.size > RECENT_ORDER_IDS_LIMIT) {
+      recentOrderIds.delete(recentOrderIds.values().next().value)
+    }
+    return orderId
   }
-  return `${schoolCode}${dateKey}${suffix}`
 }
 
 // Client-generated id that makes a retried checkout return the same order
