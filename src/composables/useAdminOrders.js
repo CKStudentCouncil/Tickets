@@ -6,6 +6,7 @@ import { getBuyerTypeLabel, STUDENT_DECLARATION_REASONS } from 'src/utils/buyerI
 import { recordedSerialsText } from 'src/utils/ticketSerials'
 import { EMAIL_STATUS } from 'src/utils/orderBackup'
 import { DEFAULT_ORDER_SCRIPT } from 'src/utils/orderScript'
+import { DEFAULT_PYTHON_ORDER_SCRIPT } from 'src/utils/orderPython'
 import { useOrderScript } from 'src/composables/useOrderScript'
 import { createOrderFilter, createOrderMatcher } from 'src/utils/orderSearch'
 import {
@@ -192,20 +193,27 @@ const sameCriteria = (a, b) => JSON.stringify(criteriaToQuery(a)) === JSON.strin
 
 // 程式搜尋's code, kept on this computer between visits (never in the URL,
 // so no link runs code by being opened)
-const SCRIPT_STORAGE_KEY = 'cksc-admin-order-script'
+const SCRIPT_STORAGE_KEYS = {
+  javascript: 'cksc-admin-order-script-javascript',
+  python: 'cksc-admin-order-script-python'
+}
+const LEGACY_SCRIPT_STORAGE_KEY = 'cksc-admin-order-script'
+const SCRIPT_LANGUAGE_STORAGE_KEY = 'cksc-admin-order-script-language'
 
-function storedScript() {
+function storedScript(language) {
   try {
-    return window.localStorage.getItem(SCRIPT_STORAGE_KEY)
+    return window.localStorage.getItem(SCRIPT_STORAGE_KEYS[language]) ||
+      (language === 'javascript' ? window.localStorage.getItem(LEGACY_SCRIPT_STORAGE_KEY) : null)
   } catch {
     return null
   }
 }
 
-function storeScript(code) {
+function storeScript(language, code) {
   try {
-    if (code === DEFAULT_ORDER_SCRIPT) window.localStorage.removeItem(SCRIPT_STORAGE_KEY)
-    else window.localStorage.setItem(SCRIPT_STORAGE_KEY, code)
+    const defaultCode = language === 'python' ? DEFAULT_PYTHON_ORDER_SCRIPT : DEFAULT_ORDER_SCRIPT
+    if (code === defaultCode) window.localStorage.removeItem(SCRIPT_STORAGE_KEYS[language])
+    else window.localStorage.setItem(SCRIPT_STORAGE_KEYS[language], code)
   } catch {
     // private mode or storage full: the code lasts until the page closes
   }
@@ -234,12 +242,26 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
   const searchInput = ref(initial.search)
   const searchText = ref(initial.search)
   const searchQuery = computed(() => normalizeSearch(searchText.value))
-  const scriptDraft = ref(storedScript() ?? DEFAULT_ORDER_SCRIPT)
+  const scriptLanguage = ref((() => {
+    try { return window.localStorage.getItem(SCRIPT_LANGUAGE_STORAGE_KEY) === 'python' ? 'python' : 'javascript' } catch { return 'javascript' }
+  })())
+  const scriptDrafts = reactive({
+    javascript: storedScript('javascript') ?? DEFAULT_ORDER_SCRIPT,
+    python: storedScript('python') ?? DEFAULT_PYTHON_ORDER_SCRIPT
+  })
+  const scriptDraft = computed({
+    get: () => scriptDrafts[scriptLanguage.value],
+    set: (value) => { scriptDrafts[scriptLanguage.value] = value }
+  })
   // the 使用程式搜尋 box, applied by 搜尋 like the rest
   const scriptEnabled = ref(false)
   const appliedScript = ref('')
+  const appliedLanguage = ref('javascript')
   const draftScript = computed(() => (scriptEnabled.value && canScript() ? scriptDraft.value : ''))
-  watch(scriptDraft, storeScript)
+  watch(scriptDraft, (code) => storeScript(scriptLanguage.value, code))
+  watch(scriptLanguage, (language) => {
+    try { window.localStorage.setItem(SCRIPT_LANGUAGE_STORAGE_KEY, language) } catch {}
+  })
 
   const liveOrders = ref([])
   const loading = ref(true)
@@ -285,7 +307,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
     localFilterCount(criteria) + (criteria.school !== 'all') + (criteria.emailStatus !== 'all') + scripting.value)
   // something typed or chosen that 搜尋 has not applied yet
   const searchPending = computed(() => searchInput.value.trim() !== searchText.value ||
-    !sameCriteria(draft, criteria) || draftScript.value !== appliedScript.value)
+    !sameCriteria(draft, criteria) || draftScript.value !== appliedScript.value || scriptLanguage.value !== appliedLanguage.value)
   const deliveredOnly = computed(() => criteria.delivered === true)
   const heading = computed(() => {
     if (scripting.value) return '程式搜尋結果'
@@ -308,6 +330,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
   })
   const script = useOrderScript({
     code: appliedScript,
+    language: appliedLanguage,
     orders: computed(() => (scripting.value && localMode.value && pool.value ? filteredMatches.value : null)),
     ticketTypes: () => Object.fromEntries(ticketTypes().map((type) => [type.id, toRaw(type)]))
   })
@@ -494,6 +517,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
     Object.assign(criteria, copyCriteria(draft))
     searchText.value = searchInput.value.trim()
     appliedScript.value = draftScript.value
+    appliedLanguage.value = scriptLanguage.value
     if (localMode.value) pageNumber.value = 1
     if (scripting.value) script.restart()
   }
@@ -524,7 +548,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
   }
 
   function resetScript() {
-    scriptDraft.value = DEFAULT_ORDER_SCRIPT
+    scriptDraft.value = scriptLanguage.value === 'python' ? DEFAULT_PYTHON_ORDER_SCRIPT : DEFAULT_ORDER_SCRIPT
   }
 
   watch([serverFilters, localMode], () => { if (started) fetchOrders({ reset: true }) })
@@ -678,7 +702,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
     criteria, draft, searchInput, searchText, searchQuery, searchPending, isSearching, localMode, activeFilterCount,
     statusTabs: STATUS_TABS, activeTab, currentTab, heading, statusCounts, deliveredOnly,
     setActiveTab, setDraft, applySearch, removeFilter, clearFilters, clearSearch,
-    scriptDraft, scriptEnabled, scripting, script, resetScript,
+    scriptDraft, scriptEnabled, scriptLanguage, scripting, script, resetScript,
     currentOrders, currentStats, loading, loadError, fromCache, poolProgress, poolUpdatedAt, matchCount,
     summary, summaryError, summaryLoading, refreshSummary,
     pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,

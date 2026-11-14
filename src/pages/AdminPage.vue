@@ -117,6 +117,7 @@
             v-if="canScript"
             v-model="scriptDraft"
             v-model:enabled="scriptEnabled"
+            v-model:language="scriptLanguage"
             :applied="scripting"
             :state="script.state"
             @run="applySearch"
@@ -748,7 +749,7 @@ const {
   criteria, draft, searchInput, searchText, searchQuery, searchPending, isSearching, localMode, activeFilterCount,
   statusTabs, activeTab, heading, statusCounts, deliveredOnly,
   setActiveTab, setDraft, applySearch, removeFilter, clearFilters, clearSearch,
-  scriptDraft, scriptEnabled, scripting, script, resetScript,
+  scriptDraft, scriptEnabled, scriptLanguage, scripting, script, resetScript,
   currentOrders, currentStats, loading, loadError, fromCache, poolProgress, matchCount,
   summary, summaryError, refreshSummary,
   pageNumber, pageCount, hasNext, nextPage, previousPage, fetchOrders,

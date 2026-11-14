@@ -3,12 +3,23 @@
     <div class="script-head">
       <h3 id="order-script-title">程式搜尋</h3>
       <label class="script-toggle">
-        <input type="checkbox" :checked="enabled" @change="emit('update:enabled', $event.target.checked)">
+        <input name="order-script-enabled" type="checkbox" :checked="enabled" @change="emit('update:enabled', $event.target.checked)">
         <span>使用程式搜尋</span>
       </label>
     </div>
+    <label v-if="enabled" class="script-language">
+      <span>程式語言</span>
+      <select
+        :value="language"
+        name="order-script-language"
+        @change="emit('update:language', $event.target.value)"
+      >
+        <option value="javascript">JavaScript</option>
+        <option value="python">Python</option>
+      </select>
+    </label>
     <p class="script-hint">
-      用 JavaScript 細篩「目前篩選＋搜尋＋狀態分頁」的訂單，說明在預設程式的註解裡。程式在隔離的環境執行，不能連網，也不能修改任何資料。
+      用 {{ language === 'python' ? 'Python' : 'JavaScript' }} 細篩「目前篩選＋搜尋＋狀態分頁」的訂單，說明在預設程式的註解裡。程式在隔離的環境執行，不能連網，也不能修改任何資料。
       按「搜尋」或 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 執行；<kbd>Tab</kbd> 縮排，先按 <kbd>Esc</kbd> 再按 <kbd>Tab</kbd> 可離開程式框。
     </p>
 
@@ -16,6 +27,7 @@
       <textarea
         ref="editor"
         class="script-editor"
+        name="order-script-code"
         :value="modelValue"
         aria-label="程式碼"
         spellcheck="false"
@@ -27,7 +39,7 @@
         @keydown="onKeydown"
       />
       <div class="script-actions">
-        <button type="button" class="btn-sm" :disabled="modelValue === DEFAULT_ORDER_SCRIPT" @click="resetCode">還原預設程式</button>
+        <button type="button" class="btn-sm" :disabled="modelValue === defaultScript" @click="resetCode">還原預設程式</button>
         <button v-if="state.running" type="button" class="btn-sm" @click="emit('stop')">停止執行</button>
       </div>
     </template>
@@ -46,17 +58,19 @@
 // a draft like the other filters: 搜尋 applies it (`run`).
 import { computed, ref } from 'vue'
 import { DEFAULT_ORDER_SCRIPT } from 'src/utils/orderScript'
+import { DEFAULT_PYTHON_ORDER_SCRIPT } from 'src/utils/orderPython'
 
 const props = defineProps({
   modelValue: { type: String, required: true },
   enabled: { type: Boolean, default: false },
+  language: { type: String, default: 'javascript' },
   // the code that is applied, not the draft
   applied: { type: Boolean, default: false },
   // useOrderScript's state
   state: { type: Object, required: true }
 })
 
-const emit = defineEmits(['update:modelValue', 'update:enabled', 'run', 'stop', 'reset'])
+const emit = defineEmits(['update:modelValue', 'update:enabled', 'update:language', 'run', 'stop', 'reset'])
 
 const editor = ref(null)
 let leaving = false
@@ -72,6 +86,8 @@ const statusText = computed(() => {
   if (state.error) return `已停止，${reads}。`
   return `完成，${reads}。`
 })
+
+const defaultScript = computed(() => props.language === 'python' ? DEFAULT_PYTHON_ORDER_SCRIPT : DEFAULT_ORDER_SCRIPT)
 
 const errorText = computed(() => {
   const error = props.state.error
@@ -181,6 +197,24 @@ function insert(textarea, text) {
   width: 16px;
   height: 16px;
   accent-color: var(--ember);
+}
+
+.script-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: rgba(242, 240, 233, 0.8);
+  font-size: 13px;
+}
+
+.script-language select {
+  min-height: 32px;
+  padding: 4px 28px 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--off-white);
 }
 
 .script-hint {

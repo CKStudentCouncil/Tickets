@@ -12,11 +12,20 @@ import { fetchOrderHistory } from 'src/services/orderService'
 import {
   HISTORY_CONFIRM_AT, OUTPUT_LINE_LIMIT, SCRIPT_IDLE_LIMIT_MS, sandboxDocument, toPlain
 } from 'src/utils/orderScript'
+import { PYTHON_RUNTIME_INDEX_URL, PYTHON_RUNTIME_URL } from 'src/utils/orderPython'
 
 let sandboxHtml = null
 
+function pythonPlain(value) {
+  if (value === null || value === undefined) return value
+  if (value instanceof Date) return value.toISOString()
+  if (Array.isArray(value)) return value.map(pythonPlain)
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, pythonPlain(item)]))
+  return value
+}
+
 // One run in a fresh sandbox; { cancel }. onDone({ error? }) unless cancelled.
-function startSandbox({ code, orders, ticketTypes, getHistory, onProgress, onDone }) {
+function startSandbox({ code, language = 'javascript', orders, ticketTypes, getHistory, onProgress, onDone }) {
   sandboxHtml ??= sandboxDocument()
   const iframe = document.createElement('iframe')
   // allow-scripts only: an opaque origin, away from the page's login
@@ -25,7 +34,7 @@ function startSandbox({ code, orders, ticketTypes, getHistory, onProgress, onDon
   iframe.tabIndex = -1
   iframe.title = '程式搜尋'
   iframe.style.display = 'none'
-  iframe.srcdoc = sandboxHtml
+  iframe.srcdoc = language === 'python' ? pythonSandboxDocument() : sandboxHtml
 
   const { port1: port, port2 } = new MessageChannel()
   let finished = false
@@ -82,11 +91,81 @@ function startSandbox({ code, orders, ticketTypes, getHistory, onProgress, onDon
     if (finished) return
     lastSign = Date.now()
     iframe.contentWindow.postMessage({ type: 'init' }, '*', [port2])
-    port.postMessage({ type: 'run', code, orders, ticketTypes })
+    port.postMessage({
+      type: 'run',
+      code,
+      orders: language === 'python' ? orders.map(pythonPlain) : orders,
+      ticketTypes: language === 'python' ? pythonPlain(ticketTypes) : ticketTypes
+    })
   }, { once: true })
   document.body.append(iframe)
 
   return { cancel: () => { if (!finished) end() } }
+}
+
+function pythonSandboxDocument() {
+  const runtimeUrl = JSON.stringify(PYTHON_RUNTIME_URL)
+  const indexUrl = JSON.stringify(PYTHON_RUNTIME_INDEX_URL)
+  const workerSource = `
+let ready
+const describe = (error) => String(error && (error.message || error) || 'Python 執行錯誤')
+const send = (message) => self.postMessage(message)
+async function start() {
+  importScripts(${runtimeUrl})
+  const pyodide = await loadPyodide({ indexURL: ${indexUrl} })
+  await pyodide.runPythonAsync("import contextlib\\nimport io\\nimport json")
+  return pyodide
+}
+async function run(data) {
+  const pyodide = await (ready || (ready = start()))
+  const indent = String(data.code || '').split('\\n').map((line) => '    ' + line).join('\\n')
+  await pyodide.runPythonAsync('def __search(order, ticket_types):\\n' + (indent || '    return False'))
+  const results = []
+  const logs = []
+  for (let index = 0; index < data.orders.length; index += 1) {
+    pyodide.globals.set('order_json', JSON.stringify(data.orders[index]))
+    pyodide.globals.set('ticket_types_json', JSON.stringify(data.ticketTypes))
+    const result = await pyodide.runPythonAsync(
+      "order = json.loads(order_json)\\nticket_types = json.loads(ticket_types_json)\\n" +
+      "output = io.StringIO()\\nwith contextlib.redirect_stdout(output):\\n    result = __search(order, ticket_types)\\n(result, output.getvalue())")
+    const values = result.toJs ? result.toJs() : result
+    result.destroy?.()
+    const match = values?.[0]
+    results.push([index, typeof match === 'string' ? true : Boolean(match), typeof match === 'string' ? match : null])
+    logs.push(...String(values?.[1] || '').split('\\n').filter(Boolean))
+    if (results.length >= 25 || logs.length >= 25) {
+      send({ type: 'progress', results: results.splice(0), logs: logs.splice(0) })
+    }
+  }
+  if (results.length || logs.length) send({ type: 'progress', results, logs })
+  send({ type: 'done' })
+}
+self.onmessage = async ({ data }) => {
+  if (data?.type !== 'run') return
+  try { await run(data) } catch (error) { send({ type: 'done', error: { message: describe(error) } }) }
+}
+`
+  const source = `
+let started = false
+addEventListener('message', (event) => {
+  const port = event.ports[0]
+  if (started || !port || event.source !== parent) return
+  started = true
+  const fail = (message) => port.postMessage({ type: 'fatal', message: String(message || 'Python 執行環境錯誤') })
+  let worker
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(workerSource)}], { type: 'text/javascript' })))
+    worker.onmessage = (message) => port.postMessage(message.data)
+    worker.onerror = (error) => { error.preventDefault(); fail(error.message) }
+  } catch (error) {
+    fail(error && error.message)
+    return
+  }
+  port.onmessage = (message) => worker.postMessage(message.data)
+})
+`
+  const literal = JSON.stringify(source).replace(/</g, '\\u003c')
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net; worker-src blob:"><script>${JSON.parse(literal)}</script>`
 }
 
 function emptyState() {
@@ -108,7 +187,7 @@ function emptyState() {
 
 // `code`: ref of the applied code ('' = none). `orders`: ref of the orders to
 // run on, null until they are read. `ticketTypes()`: { [id]: type }.
-export function useOrderScript({ code, orders, ticketTypes }) {
+export function useOrderScript({ code, language = ref('javascript'), orders, ticketTypes }) {
   // order id → { order (the raw object it ran on), match, note }
   const results = shallowRef(new Map())
   const state = reactive(emptyState())
@@ -167,6 +246,7 @@ export function useOrderScript({ code, orders, ticketTypes }) {
     state.total = list.length
     const current = startSandbox({
       code: code.value,
+      language: language.value,
       orders: list.map((order) => toPlain(order)),
       ticketTypes: toPlain(ticketTypes()),
       getHistory,
@@ -234,6 +314,10 @@ export function useOrderScript({ code, orders, ticketTypes }) {
       cancelRun()
       results.value = new Map()
     }
+  })
+  watch(language, () => {
+    cancelRun()
+    results.value = new Map()
   })
   watch(orders, schedule)
   onScopeDispose(cancelRun)
