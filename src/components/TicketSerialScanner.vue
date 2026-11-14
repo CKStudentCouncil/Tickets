@@ -110,7 +110,7 @@ const liveHint = computed(() => {
   if (seen.value) return `讀到 ${seen.value}，請拿穩`
   if (skipped.value) {
     const left = Math.max(1, Math.ceil((skipped.value.until - now.value) / 1000))
-    return `剛處理過的 No. ${skipped.value.serial} 在 ${REPEAT_MS / 1000} 秒內不會重複讀取（還剩 ${left} 秒）`
+    return `剛處理過的 No. ${skipped.value.serial} 在 ${REPEAT_MS / 1000} 秒內不會重複讀取\n還剩 ${left} 秒`
   }
   return props.hint
 })
@@ -374,6 +374,8 @@ function dropShared() {
 
 .live-hint {
   position: absolute;
+  /* the countdown under the notice */
+  white-space: pre-line;
   right: 0;
   bottom: 0;
   left: 0;
