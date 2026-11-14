@@ -27,6 +27,21 @@ export const MAX_INVITE_NOTE = 100
 export const MAX_SIGNUP_TITLE = 50
 export const MAX_SIGNUP_NOTE = 100
 
+// 匯入表單回覆: replies one import may carry. Keep in sync with
+// functions/lib/constants.js
+export const MAX_SIGNUP_IMPORT_ROWS = 400
+
+// What an import does with each reply (importGuestSignups' plan)
+export const IMPORT_ACTION = {
+  add: '新增',
+  update: '更新',
+  same: '沒有變動',
+  sent: '已寄出',
+  sentChanged: '已寄出，回覆有變動',
+  stale: '比系統裡的回覆舊',
+  duplicate: '重複回覆'
+}
+
 // A sign-up's review status (guestSignupLinks/{id}/signups/{uid})
 export const SIGNUP_STATUS = {
   pending: '待審核',
@@ -50,4 +65,42 @@ export function guestRelationText(guest) {
 export function guestSourceText(order) {
   if (order?.officerEmail) return order.officerName ? `${order.officerName} 邀請` : `${order.officerEmail} 邀請`
   return guestRelationText(order?.guest) || '班聯會'
+}
+
+// A 屆數 as a heading: "77" → "77 屆"; anything else as typed ("77上")
+export function cohortLabel(cohort) {
+  const text = String(cohort ?? '').trim()
+  if (!text) return '未填屆數'
+  return /^\d+$/.test(text) ? `${text} 屆` : text
+}
+
+// 屆數 as people write them, in order: by the number they start with, then
+// what follows it ("77" before "77上"); then those without a number; then
+// none. `LINK_GROUP` (sign-ups through a link, which ask no 屆數) last.
+const LINK_GROUP = '\u0000link'
+const cohortRank = (key) => (key === LINK_GROUP ? 3 : key === '' ? 2 : /^\d/.test(key) ? 0 : 1)
+function compareCohorts(a, b) {
+  const rank = cohortRank(a) - cohortRank(b)
+  if (rank || cohortRank(a) > 1) return rank
+  if (cohortRank(a) === 0) {
+    const number = parseInt(a, 10) - parseInt(b, 10)
+    if (number) return number
+  }
+  return a.localeCompare(b, 'zh-Hant')
+}
+
+// The review listed by 屆數: [{ key, label, items }], one group per 屆數 in
+// order, each keeping its sign-ups' order
+export function cohortGroupsOf(signups) {
+  const groups = new Map()
+  for (const item of signups) {
+    const key = item?.imported ? String(item.cohort ?? '').trim() : LINK_GROUP
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  }
+  return [...groups.keys()].sort(compareCohorts).map((key) => ({
+    key: `cohort:${key}`,
+    label: key === LINK_GROUP ? '登記連結的報名' : cohortLabel(key),
+    items: groups.get(key)
+  }))
 }

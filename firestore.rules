@@ -551,9 +551,12 @@ service cloud.firestore {
     match /guestSignupLinks/{linkId} {
       allow get: if signedIn();
       allow list: if isSuperAdmin();
+      // an imported list (匯入表單回覆, source 'import') has no link to
+      // open: its people came from a form, not by signing up
       allow update: if isSuperAdmin()
         && onlyChanges(['open'])
-        && request.resource.data.open is bool;
+        && request.resource.data.open is bool
+        && resource.data.get('source', null) != 'import';
 
       // Each account's sign-up, keyed by its uid: created and changed (while
       // pending) only by submitGuestSignup, marked sent only by
@@ -563,6 +566,8 @@ service cloud.firestore {
       // review names the updatedAt of the sign-up it was made on, which
       // only submitGuestSignup changes, so one its guest changed after the
       // super admin's page loaded is refused rather than approved unseen.
+      // An imported list's are keyed form-… (no account) and written by
+      // importGuestSignups instead, then reviewed the same way.
       match /signups/{uid} {
         allow get: if isSuperAdmin() || (signedIn() && request.auth.uid == uid);
         allow list: if isSuperAdmin();

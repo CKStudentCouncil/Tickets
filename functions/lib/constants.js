@@ -110,6 +110,9 @@ export const MAX_INVITE_NOTE = 100
 // up) and in what a guest writes about themselves for the review
 export const MAX_SIGNUP_TITLE = 50
 export const MAX_SIGNUP_NOTE = 100
+// 匯入表單回覆: replies one import may carry, kept well inside what one
+// Firestore transaction writes (each a sign-up, plus the list and its logs)
+export const MAX_SIGNUP_IMPORT_ROWS = 400
 
 // How a guest invited before the officer quotas knew the council, kept on
 // their order: "建班大學長・80 屆 主席" / "親友・副主席 鄭詠齊不存在的女朋友".

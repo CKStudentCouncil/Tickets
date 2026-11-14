@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch
@@ -36,6 +37,11 @@ import { RETRYABLE, byCreatedAtDesc } from 'src/services/orderService'
 //                              'approved' | 'rejected' | 'sent', orderId,
 //                              updatedAt (what the guest last wrote) };
 //                              deletedOrderId once its ticket was deleted
+// 匯入表單回覆: a form's replies, uploaded as a list shaped like a sign-up
+// link (source: 'import', no link to share), reviewed and sent the same way.
+// Each reply is a sign-up keyed by its email (form-…), with imported: true,
+// phone, cohort (屆數), attending and respondedAt; its ticket goes to the
+// form's email.
 
 const callables = {
   sendGuestInvitation: httpsCallable(functions, 'sendGuestInvitation'),
@@ -44,6 +50,8 @@ const callables = {
   revokeOfficerInvite: httpsCallable(functions, 'revokeOfficerInvite'),
   claimOfficerInvite: httpsCallable(functions, 'claimOfficerInvite'),
   createGuestSignupLink: httpsCallable(functions, 'createGuestSignupLink'),
+  importGuestSignups: httpsCallable(functions, 'importGuestSignups'),
+  updateImportedSignup: httpsCallable(functions, 'updateImportedSignup'),
   submitGuestSignup: httpsCallable(functions, 'submitGuestSignup'),
   sendGuestSignupTicket: httpsCallable(functions, 'sendGuestSignupTicket')
 }
@@ -203,6 +211,11 @@ export async function fetchSignupLinks() {
 
 const signupsRef = (linkId) => collection(db, 'guestSignupLinks', linkId, 'signups')
 
+// When a sign-up came in: an imported reply's form time, else when it was
+// made; the review lists the latest first
+export const signedUpAt = (signup) => signup.respondedAt || signup.createdAt
+export const bySignedUpDesc = (a, b) => byCreatedAtDesc({ createdAt: signedUpAt(a) }, { createdAt: signedUpAt(b) })
+
 // The sign-ups of these links, newest first; `key` tells apart one guest's
 // sign-ups on two links
 export async function fetchSignups(linkIds) {
@@ -211,7 +224,7 @@ export async function fetchSignups(linkIds) {
       (await getDocs(signupsRef(linkId))).docs.map((d) => ({ ...d.data(), key: d.ref.path, linkId, uid: d.id }))
     )
   )
-  return lists.flat().sort(byCreatedAtDesc)
+  return lists.flat().sort(bySignedUpDesc)
 }
 
 // Whether a link still has sign-ups to review or send; reads one at most
@@ -222,6 +235,20 @@ export async function hasWaitingSignups(linkId) {
 
 // { requestId, title, quantity }; returns { id } of the link
 export const createSignupLink = (input) => call('createGuestSignupLink', input)
+
+// 匯入表單回覆: { requestId, linkId | (title, quantity), rows, dryRun }; rows
+// as readGuestReplies (src/utils/guestImport.js) gives them. Returns {
+// linkId, title, quantity, counts, plan: [{ index, action, status }] }; a
+// dry run writes nothing.
+export const importSignups = (input) => call('importGuestSignups', input)
+
+// Corrects an imported reply as the page showed it ({ linkId, uid,
+// updatedAt }) with `fields` { name, email, phone, cohort, note }. Returns {
+// changed, updatedAt }: the sign-up's new version, to review or send it by.
+export async function updateImportedSignup({ linkId, uid, updatedAt }, fields) {
+  const result = await call('updateImportedSignup', { linkId, uid, updatedAt: updatedAt?.toMillis?.() ?? null, ...fields })
+  return { changed: result.changed, updatedAt: result.changed ? Timestamp.fromMillis(result.updatedAt) : updatedAt }
+}
 
 // closes a link to new sign-ups, or opens it again
 export const setSignupLinkOpen = (id, open) => updateDoc(signupLinkRef(id), { open })

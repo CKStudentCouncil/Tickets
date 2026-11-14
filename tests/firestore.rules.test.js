@@ -1240,6 +1240,15 @@ describe('公關票登記連結 (guestSignupLinks and their sign-ups)', () => {
     await assertFails(deleteDoc(linkDoc(as(staff.superAdmin))))
   })
 
+  test('an imported list (匯入表單回覆) is never opened to sign-ups', async () => {
+    await env.withSecurityRulesDisabled((context) => updateDoc(linkDoc(context.firestore()), { open: false, source: 'import' }))
+    await assertFails(updateDoc(linkDoc(as(staff.superAdmin)), { open: true }))
+    await assertFails(updateDoc(linkDoc(as(staff.superAdmin)), { source: 'link' }))
+    // its replies are reviewed like any sign-up's
+    await seedSignup({ imported: true, uid: null }, 'form-AbCdEfGhIjKlMnOpQrStUvWx')
+    await assertSucceeds(updateDoc(signupDoc(as(staff.superAdmin), 'form-AbCdEfGhIjKlMnOpQrStUvWx'), review('approved')))
+  })
+
   test('a guest reads their own sign-up, also before signing up; nobody else but super admins', async () => {
     // not signed up yet: the page asks, and learns there is none
     await assertSucceeds(getDoc(signupDoc(as(guest))))

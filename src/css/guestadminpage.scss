@@ -388,3 +388,126 @@ td.note-cell {
 // in a table narrower than its content, wrapping notes would be squeezed to
 // a few characters a line
 .signup-table td.note-cell { min-width: 9em; }
+
+/* ---------- 匯入表單回覆 ---------- */
+.file-input {
+  display: block;
+  max-width: 100%;
+  margin-top: 18px;
+  color: var(--lunar);
+  font-size: 13px;
+
+  &:disabled { opacity: 0.55; }
+}
+
+.import-preview {
+  display: grid;
+  // one column no wider than the panel: the preview table scrolls inside it
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+
+  > p { margin: 0; }
+
+  .ledger-summary { margin: 0; }
+}
+
+.import-source {
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.import-columns {
+  color: var(--lunar);
+  font-size: 12.5px;
+  line-height: 1.7;
+
+  span:not(:last-child)::after { content: '・'; }
+}
+
+.import-notes {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--ember);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.import-details {
+  summary {
+    cursor: pointer;
+    width: fit-content;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    color: var(--lunar);
+    font-size: 13px;
+    font-weight: 700;
+
+    &:hover { color: var(--off-white); }
+  }
+
+  .table-wrap { margin-top: 4px; }
+
+  td .status { margin-left: 6px; }
+}
+
+.import-action {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lunar);
+
+  &.import-add,
+  &.import-update,
+  &.import-sentChanged { color: var(--ember); }
+}
+
+tr.import-muted td { color: var(--lunar); }
+
+.warning-tag.no-gap { margin-left: 0; }
+
+/* ---------- the review by 屆數, and correcting a reply ---------- */
+.signup-table tr.cohort-row th {
+  padding-top: 18px;
+  color: var(--ember);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  border-bottom-color: var(--line);
+
+  .cohort-count { color: var(--lunar); font-weight: 600; }
+}
+
+.signup-table tr.signup-edit-row > td {
+  padding: 0 0 16px;
+  white-space: normal;
+}
+
+.signup-edit {
+  // in a table wider than the screen, the form stays where it can be seen
+  position: sticky;
+  left: 0;
+  display: grid;
+  gap: 14px;
+  max-width: min(760px, calc(100vw - 48px));
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: var(--field);
+
+  .form-grid { gap: 14px; }
+  .panel-copy { margin: 0; }
+
+  .field input {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 720px) {
+  .signup-edit { padding: 14px; }
+  .signup-edit .send-step-actions .btn { flex: 1; }
+}

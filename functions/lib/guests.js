@@ -1,9 +1,17 @@
 import * as functions from 'firebase-functions/v1'
-import { FieldValue } from 'firebase-admin/firestore'
-import { randomBytes } from 'node:crypto'
+import { FieldValue, Timestamp } from 'firebase-admin/firestore'
+import { createHash, randomBytes } from 'node:crypto'
 
 import { db, HttpsError, assertRole, getRoleRank } from './common.js'
-import { MAX_GUEST_TICKETS, MAX_INVITE_NOTE, MAX_SIGNUP_NOTE, MAX_SIGNUP_TITLE, REGION, ROLE_RANK } from './constants.js'
+import {
+  MAX_GUEST_TICKETS,
+  MAX_INVITE_NOTE,
+  MAX_SIGNUP_IMPORT_ROWS,
+  MAX_SIGNUP_NOTE,
+  MAX_SIGNUP_TITLE,
+  REGION,
+  ROLE_RANK
+} from './constants.js'
 import { getBuyerAccount } from './orders.js'
 import { generateOrderId, isValidRequestId } from './orderValidation.js'
 import { wasPurged } from './orderPurge.js'
@@ -67,6 +75,21 @@ import { getTaiwanDateKey } from './time.js'
 //                                   admin saw. A sign-up whose ticket was
 //                                   deleted goes back to pending with
 //                                   deletedOrderId and ticketDeletedAt
+//
+// 匯入表單回覆 (imported lists): a super admin uploads the replies of a form
+// (a Google Form's Excel, read in the browser) as a list shaped like a
+// sign-up link, so its review and sending are the same; nobody signs up on
+// it. The list has source: 'import' and open: false; each reply is a sign-up
+// keyed by its email (importSignupId), so the next export of the same form
+// adds the new replies and updates the changed ones. Its fields are the
+// form's: { linkId, name, email, phone, cohort (屆數), note, attending
+// (true, false or null when not asked), respondedAt, imported: true, status,
+// createdAt, updatedAt, importedByUid }, and no uid: its ticket goes to the
+// form's email and no account owns the order. `form` keeps what the sheet
+// said, since a super admin may correct name, email, phone, cohort and note
+// (updateImportedSignup, with editedAt / editedByUid) and a later import
+// keeps those corrections. A reply of "not coming" is rejected; one that
+// changes goes back to review if it was approved; a sent one is never changed.
 //
 // Every document here is written only by these functions, except the
 // officers' name and quota, a sign-up link's `open`, a sign-up's review
@@ -205,15 +228,168 @@ export function sanitizeSignupSend(data) {
   return { linkId, uid, updatedAt, allowDuplicate: data?.allowDuplicate === true }
 }
 
+/* ---------- 匯入表單回覆 ---------- */
+
+// An imported reply's sign-up id: its email's, so the next export of the
+// same form finds it. Never a Firebase uid (those have no "-"), and within
+// UID_PATTERN, so it is sent like any sign-up.
+export const importSignupId = (email) => `form-${createHash('sha256').update(email).digest('base64url').slice(0, 24)}`
+
+// One reply as the page read it from the sheet: { line (its row there),
+// name, email, phone, cohort, note, attending, respondedAt (ms) }
+export function sanitizeImportRow(row, index) {
+  const line = Number.isSafeInteger(row?.line) && row.line > 0 ? row.line : null
+  const where = line ? `第 ${line} 列` : `第 ${index + 1} 筆回覆`
+  const name = cleanString(row?.name, 50)
+  const email = cleanString(row?.email, 254).toLowerCase()
+  if (!name) throw new HttpsError('invalid-argument', `${where}沒有姓名`)
+  if (!EMAIL_PATTERN.test(email)) throw new HttpsError('invalid-argument', `${where}的 Email 格式不正確`)
+  const respondedAt = Number(row?.respondedAt)
+  return {
+    line,
+    name,
+    email,
+    phone: cleanString(row?.phone, 20),
+    cohort: cleanString(row?.cohort, 10),
+    note: cleanString(row?.note, MAX_SIGNUP_NOTE),
+    attending: typeof row?.attending === 'boolean' ? row.attending : null,
+    respondedAt: Number.isSafeInteger(respondedAt) && respondedAt > 0 ? respondedAt : null
+  }
+}
+
+// { requestId, dryRun, linkId, title, quantity, rows }: into the imported
+// list `linkId`, or a new one named `title` with `quantity` tickets each.
+// `dryRun` only plans (a new list's name may still be untyped); a real
+// import needs a requestId, its retry key.
+export function sanitizeSignupImport(data) {
+  const dryRun = data?.dryRun === true
+  const requestId = dryRun ? null : checkRequestId(data)
+  const linkId = data?.linkId == null || data.linkId === '' ? null : sanitizeLinkId(data)
+  let title = null
+  let quantity = null
+  if (!linkId) {
+    title = cleanString(data?.title, MAX_SIGNUP_TITLE) || null
+    if (!title && !dryRun) throw new HttpsError('invalid-argument', '請填寫名單名稱')
+    quantity = sanitizeQuantity(data)
+  }
+  if (!Array.isArray(data?.rows) || data.rows.length === 0) {
+    throw new HttpsError('invalid-argument', '檔案中沒有可匯入的回覆')
+  }
+  if (data.rows.length > MAX_SIGNUP_IMPORT_ROWS) {
+    throw new HttpsError('invalid-argument', `一次最多匯入 ${MAX_SIGNUP_IMPORT_ROWS} 筆回覆，請分批匯入`)
+  }
+  return { requestId, dryRun, linkId, title, quantity, rows: data.rows.map(sanitizeImportRow) }
+}
+
+// what a reply says; a change to any of these is a changed reply
+const ANSWER_FIELDS = ['name', 'phone', 'cohort', 'note', 'attending']
+// what a super admin may correct on an imported reply (updateImportedSignup)
+export const EDITABLE_FIELDS = ['name', 'email', 'phone', 'cohort', 'note']
+const millisOf = (value) => (typeof value?.toMillis === 'function' ? value.toMillis() : Number.isFinite(value) ? value : null)
+// What the sheet said when the reply was last imported: `form`, apart from
+// the fields a super admin may since have corrected
+const formOf = (signup) => signup.form || signup
+const answersDiffer = (signup, row) => ANSWER_FIELDS.some((field) => (formOf(signup)[field] ?? null) !== (row[field] ?? null))
+
+// The status a changed reply takes: "not coming" is rejected; coming after
+// all goes back to review, as does one already approved (it was approved as
+// it read then); otherwise the review stands
+function statusAfterChange(signup, row) {
+  if (row.attending === false) return 'rejected'
+  if (formOf(signup).attending === false || signup.status === 'approved') return 'pending'
+  return signup.status
+}
+
+// What importing `rows` (sanitized, in the sheet's order) into a list whose
+// sign-ups are `existing` (Map id → data) does, as one entry per row:
+// { index, id, action, status }. Of one email's replies the latest counts
+// (by respondedAt, then the later row); the others are 'duplicate'. Actions:
+// 'add', 'update' (with the status it takes), 'same', 'sent' (its ticket
+// went out: never changed), 'sentChanged' (sent, though the reply changed
+// since), 'stale' (older than the one already in: an earlier export).
+export function planSignupImport(existing, rows) {
+  const latest = new Map()
+  rows.forEach((row, index) => {
+    const kept = latest.get(row.email)
+    if (kept === undefined || (row.respondedAt ?? 0) >= (rows[kept].respondedAt ?? 0)) latest.set(row.email, index)
+  })
+
+  return rows.map((row, index) => {
+    const id = importSignupId(row.email)
+    if (latest.get(row.email) !== index) return { index, id, action: 'duplicate' }
+    const signup = existing.get(id)
+    if (!signup) return { index, id, action: 'add', status: row.attending === false ? 'rejected' : 'pending' }
+
+    const changed = answersDiffer(signup, row)
+    const before = millisOf(signup.respondedAt)
+    const older = before !== null && row.respondedAt !== null && row.respondedAt < before
+    if (signup.status === 'sent') return { index, id, action: changed && !older ? 'sentChanged' : 'sent', status: 'sent' }
+    if (!changed) return { index, id, action: 'same', status: signup.status }
+    if (older) return { index, id, action: 'stale', status: signup.status }
+    return { index, id, action: 'update', status: statusAfterChange(signup, row) }
+  })
+}
+
+// { add, update, same, sent, sentChanged, stale, duplicate, rejected }: how
+// many replies each action took; `rejected` counts the added or updated
+// ones the import itself rejected ("not coming")
+export function importCountsOf(plan) {
+  const counts = { add: 0, update: 0, same: 0, sent: 0, sentChanged: 0, stale: 0, duplicate: 0, rejected: 0 }
+  for (const entry of plan) {
+    counts[entry.action]++
+    if ((entry.action === 'add' || entry.action === 'update') && entry.status === 'rejected') counts.rejected++
+  }
+  return counts
+}
+
+const formAnswersOf = (row) => ({
+  name: row.name,
+  email: row.email,
+  phone: row.phone,
+  cohort: row.cohort,
+  note: row.note,
+  attending: row.attending
+})
+
+// A new reply's fields: as the sheet says, and kept as `form`
+export const importedFieldsOf = (row) => ({
+  ...formAnswersOf(row),
+  respondedAt: row.respondedAt === null ? null : Timestamp.fromMillis(row.respondedAt),
+  form: formAnswersOf(row)
+})
+
+// A changed reply's fields: the new answers, except where a super admin
+// corrected a field (it differs from what the sheet said before), which
+// keeps their correction; `form` becomes what the sheet says now
+export function updatedFieldsOf(signup, row) {
+  const before = formOf(signup)
+  const fields = importedFieldsOf(row)
+  for (const field of EDITABLE_FIELDS) {
+    if ((signup[field] ?? '') !== (before[field] ?? '')) fields[field] = signup[field]
+  }
+  return fields
+}
+
 // The order of a 公關票, shaped like a checkout's (orders.js) so every
 // order view, export and the sales report read it as one. `officer` is who
 // gave it out ({ email, name, since }), null when a super admin sent it
-// directly. `signupLinkId` is the sign-up link a guest came through.
-export function guestOrderOf({ guest, quantity, userId, invitedByUid, ticketCode, officer = null, inviteId = null, signupLinkId = null }) {
+// directly. `signupLinkId` and `signupId` are the sign-up a guest came
+// through; `guest.phone` an imported reply's.
+export function guestOrderOf({
+  guest,
+  quantity,
+  userId,
+  invitedByUid,
+  ticketCode,
+  officer = null,
+  inviteId = null,
+  signupLinkId = null,
+  signupId = null
+}) {
   return {
     customerName: guest.name,
     customerEmail: guest.email,
-    customerPhone: '',
+    customerPhone: guest.phone || '',
     school: GUEST_SCHOOL,
     class: '',
     number: '',
@@ -226,7 +402,7 @@ export function guestOrderOf({ guest, quantity, userId, invitedByUid, ticketCode
     officerName: officer?.name || null,
     officerSince: officer?.since || null,
     inviteId,
-    ...(signupLinkId ? { signupLinkId } : {}),
+    ...(signupLinkId ? { signupLinkId, signupId } : {}),
     // whoever claimed an invite reads it under 已購門票, as a buyer would
     userId,
     invitedByUid,
@@ -545,7 +721,10 @@ export const submitGuestSignup = functions
         if (signup.exists && signup.data().status !== 'pending') {
           throw new HttpsError('failed-precondition', '你的登記已經審核過，無法再修改')
         }
-        if (link.data().open !== true) throw new HttpsError('failed-precondition', '這個連結已經停止登記')
+        // an imported list (匯入表單回覆) takes no sign-ups, open or not
+        if (link.data().open !== true || link.data().source === 'import') {
+          throw new HttpsError('failed-precondition', '這個連結已經停止登記')
+        }
 
         const fields = { name, email: account.email, note, updatedAt: FieldValue.serverTimestamp() }
         if (signup.exists) tx.update(ref, fields)
@@ -559,12 +738,180 @@ export const submitGuestSignup = functions
     }
   })
 
+// A super admin uploads a form's replies (匯入表單回覆) into an imported
+// list: `linkId`, or a new one made with `title` and `quantity`. Each reply
+// is added, updated or left as planSignupImport says, in one transaction
+// with the list and a systemLogs entry. With `dryRun` nothing is written and
+// the plan comes back for the page to show first. Returns { linkId, title,
+// quantity, counts, plan }; a retried call with the same requestId returns
+// the first one's answer.
+export const importGuestSignups = functions
+  .region(REGION)
+  .https.onCall(async (data, context) => {
+    await assertRole(context, 'super_admin')
+    const input = sanitizeSignupImport(data)
+    const uid = context.auth.uid
+    const linkRef = input.linkId ? signupLinkRef(input.linkId) : signupLinkRef(newInviteId())
+
+    try {
+      return await db.runTransaction(async (tx) => {
+        if (input.requestId) {
+          const earlier = replayed(await tx.get(requestRef(input.requestId)), 'signup-import', uid)
+          if (earlier) return earlier.result
+        }
+
+        let title = input.title
+        let quantity = input.quantity
+        const existing = new Map()
+        if (input.linkId) {
+          const link = await tx.get(linkRef)
+          if (!link.exists) throw new HttpsError('not-found', '找不到這份名單，請重新整理')
+          if (link.data().source !== 'import') {
+            throw new HttpsError('failed-precondition', '只能匯入到表單匯入的名單，不能匯入到登記連結')
+          }
+          ;({ title, quantity } = link.data())
+          const signups = await tx.get(linkRef.collection('signups'))
+          signups.docs.forEach((doc) => existing.set(doc.id, doc.data()))
+        }
+
+        const plan = planSignupImport(existing, input.rows)
+        const counts = importCountsOf(plan)
+        const result = {
+          // a dry run for a new list makes none
+          linkId: input.dryRun && !input.linkId ? null : linkRef.id,
+          title,
+          quantity,
+          counts,
+          plan: plan.map(({ index, action, status }) => ({ index, action, status: status || null }))
+        }
+        if (input.dryRun) return result
+
+        if (!input.linkId) {
+          tx.create(linkRef, {
+            title,
+            quantity,
+            open: false,
+            source: 'import',
+            createdByUid: uid,
+            createdAt: FieldValue.serverTimestamp()
+          })
+        }
+        for (const { index, id, action, status } of plan) {
+          const row = input.rows[index]
+          const ref = linkRef.collection('signups').doc(id)
+          if (action === 'add') {
+            tx.create(ref, {
+              linkId: linkRef.id,
+              ...importedFieldsOf(row),
+              imported: true,
+              status,
+              importedByUid: uid,
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp()
+            })
+          } else if (action === 'update') {
+            tx.update(ref, { ...updatedFieldsOf(existing.get(id), row), status, importedByUid: uid, updatedAt: FieldValue.serverTimestamp() })
+          }
+        }
+        tx.create(requestRef(input.requestId), {
+          kind: 'signup-import',
+          linkId: linkRef.id,
+          result,
+          createdByUid: uid,
+          createdAt: FieldValue.serverTimestamp()
+        })
+        tx.create(db.collection('systemLogs').doc(), {
+          type: 'guests.import',
+          linkId: linkRef.id,
+          title,
+          created: !input.linkId,
+          counts,
+          actorUid: uid,
+          occurredAt: FieldValue.serverTimestamp()
+        })
+        return result
+      })
+    } catch (error) {
+      if (error instanceof HttpsError) throw error
+      console.error('[importGuestSignups] unexpected error:', error)
+      throw new HttpsError('internal', '匯入失敗，請稍後再試')
+    }
+  })
+
+// A super admin's correction of an imported reply: { linkId, uid (the
+// sign-up's id), updatedAt (ms, as the page showed it), name, email, phone,
+// cohort, note }
+export function sanitizeSignupEdit(data) {
+  const { linkId, uid, updatedAt } = sanitizeSignupSend(data)
+  const name = sanitizeName(data)
+  const email = cleanString(data?.email, 254).toLowerCase()
+  if (!EMAIL_PATTERN.test(email)) throw new HttpsError('invalid-argument', 'Email 格式不正確')
+  return {
+    linkId,
+    uid,
+    updatedAt,
+    fields: {
+      name,
+      email,
+      phone: cleanString(data?.phone, 20),
+      cohort: cleanString(data?.cohort, 10),
+      note: cleanString(data?.note, MAX_SIGNUP_NOTE)
+    }
+  }
+}
+
+// A super admin corrects an imported reply before its ticket goes out (a
+// typo in the email, a name): the fields change and so does updatedAt, as a
+// guest's own change would, so a page still showing the old one neither
+// reviews nor sends it unseen. The review stands. Later imports of the same
+// form keep each corrected field (updatedFieldsOf). Another reply in the list
+// with that email is refused; a sent one is changed on its order instead.
+// Returns { changed, updatedAt (ms, when changed) }.
+export const updateImportedSignup = functions
+  .region(REGION)
+  .https.onCall(async (data, context) => {
+    await assertRole(context, 'super_admin')
+    const { linkId, uid, updatedAt, fields } = sanitizeSignupEdit(data)
+    const ref = signupRef(linkId, uid)
+
+    try {
+      return await db.runTransaction(async (tx) => {
+        const signup = await tx.get(ref)
+        if (!signup.exists) throw new HttpsError('not-found', '找不到這筆登記')
+        const current = signup.data()
+        if (current.imported !== true) throw new HttpsError('failed-precondition', '只能修改匯入的表單回覆')
+        if (current.status === 'sent') throw new HttpsError('failed-precondition', '公關票已經寄出，請到訂單頁修改')
+        // already so: nothing to write (also a retry of a save that went through)
+        if (EDITABLE_FIELDS.every((field) => (current[field] ?? '') === fields[field])) return { changed: false }
+        if (current.updatedAt?.toMillis?.() !== updatedAt) {
+          throw new HttpsError('failed-precondition', '登記資料已經變更，請重新整理後再修改')
+        }
+
+        if (fields.email !== current.email) {
+          const taken = await tx.get(ref.parent.where('email', '==', fields.email).limit(2))
+          const other = taken.docs.find((doc) => doc.id !== ref.id)
+          if (other) throw new HttpsError('already-exists', `名單裡已經有這個 Email（${other.data().name || '未填姓名'}）`)
+        }
+
+        // set here rather than by the server, so the page learns it
+        const now = Timestamp.now()
+        tx.update(ref, { ...fields, updatedAt: now, editedAt: now, editedByUid: context.auth.uid })
+        return { changed: true, updatedAt: now.toMillis() }
+      })
+    } catch (error) {
+      if (error instanceof HttpsError) throw error
+      console.error('[updateImportedSignup] unexpected error:', error)
+      throw new HttpsError('internal', '儲存失敗，請稍後再試')
+    }
+  })
+
 // A super admin sends an approved sign-up its ticket, in the council's name
 // and outside any quota: the order goes to the guest's name and account
-// email, they own it (已購門票), and the sign-up is marked sent. Sending one
-// already sent returns the same ticket, so a lost response is safe to retry.
-// It must be the sign-up the super admin confirmed (`updatedAt`), and an
-// email that already has a 公關票 waits for `allowDuplicate`.
+// email, they own it (已購門票), and the sign-up is marked sent. An imported
+// reply's goes to the form's email and phone, owned by no account. Sending
+// one already sent returns the same ticket, so a lost response is safe to
+// retry. It must be the sign-up the super admin confirmed (`updatedAt`), and
+// an email that already has a 公關票 waits for `allowDuplicate`.
 export const sendGuestSignupTicket = functions
   .region(REGION)
   .https.onCall(async (data, context) => {
@@ -575,7 +922,7 @@ export const sendGuestSignupTicket = functions
     return withNewOrder('sendGuestSignupTicket', async (orderRef, tx) => {
       const [link, signup] = await tx.getAll(signupLinkRef(linkId), ref)
       if (!signup.exists) throw new HttpsError('not-found', '找不到這筆登記')
-      const { status, orderId, name, email } = signup.data()
+      const { status, orderId, name, email, imported, phone } = signup.data()
       if (status === 'sent') return { id: orderId }
       if (status !== 'approved') throw new HttpsError('failed-precondition', '只能寄給已核准的登記')
       if (!link.exists) throw new HttpsError('not-found', '這個登記連結無效或已失效')
@@ -586,12 +933,14 @@ export const sendGuestSignupTicket = functions
       if (!allowDuplicate) await refuseDuplicate(tx, email)
 
       tx.create(orderRef, guestOrderOf({
-        guest: { name, email },
+        guest: { name, email, phone: imported === true ? phone : '' },
         quantity: link.data().quantity,
-        userId: uid,
+        // an imported reply has no account: the invitation is its ticket
+        userId: imported === true ? null : uid,
         invitedByUid: context.auth.uid,
         ticketCode: newTicketCode(),
-        signupLinkId: linkId
+        signupLinkId: linkId,
+        signupId: uid
       }))
       tx.update(ref, {
         status: 'sent',
@@ -615,11 +964,13 @@ export const reopenGuestSignup = functions
   .onDelete(async (snap, context) => {
     const order = snap.data()
     const { orderId } = context.params
-    if (order.complimentary !== true || typeof order.signupLinkId !== 'string' || typeof order.userId !== 'string') return
-    if (!LINK_ID_PATTERN.test(order.signupLinkId) || !UID_PATTERN.test(order.userId)) return
+    // the sign-up's id; tickets sent before signupId was kept name it by userId
+    const signupId = typeof order.signupId === 'string' ? order.signupId : order.userId
+    if (order.complimentary !== true || typeof order.signupLinkId !== 'string' || typeof signupId !== 'string') return
+    if (!LINK_ID_PATTERN.test(order.signupLinkId) || !UID_PATTERN.test(signupId)) return
     if (await wasPurged(orderId, order)) return
 
-    const ref = signupRef(order.signupLinkId, order.userId)
+    const ref = signupRef(order.signupLinkId, signupId)
     await db.runTransaction(async (tx) => {
       const signup = await tx.get(ref)
       // deleted meanwhile, already reopened, or sent again with another order

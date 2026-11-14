@@ -19,6 +19,8 @@ const callCreateSignupLink = fft.wrap(functions.createGuestSignupLink)
 const callSignUp = fft.wrap(functions.submitGuestSignup)
 const callSendSignup = fft.wrap(functions.sendGuestSignupTicket)
 const callReopen = fft.wrap(functions.reopenGuestSignup)
+const callImport = fft.wrap(functions.importGuestSignups)
+const callEditSignup = fft.wrap(functions.updateImportedSignup)
 
 const SUPER = { uid: 'super-uid', email: 'super@example.com' }
 const ADMIN = { uid: 'admin-uid', email: 'admin@example.com' }
@@ -610,6 +612,272 @@ describe('sign-up links (登記連結)', () => {
     await db.doc(`guestSignupLinks/${linkId}/signups/${STRANGER.uid}`).delete()
     await (await deleteOrder(orphan, callReopen))()
     assert.equal(await signupOf(linkId, STRANGER.uid), undefined)
+  })
+})
+
+describe('匯入表單回覆 (imported lists)', () => {
+  const linkOf = async (id) => (await db.doc(`guestSignupLinks/${id}`).get()).data()
+  const signupsOf = async (linkId) => {
+    const snapshot = await db.collection(`guestSignupLinks/${linkId}/signups`).get()
+    return Object.fromEntries(snapshot.docs.map((d) => [d.data().email, { id: d.id, ...d.data() }]))
+  }
+  // as GuestAdminPage.vue reads them from a Google Form's Excel
+  const reply = (email, extra = {}) => ({
+    line: 2, name: '王大明', email, phone: '0912345678', cohort: '77', note: '', attending: true, respondedAt: 1_793_000_000_000, ...extra
+  })
+  const REPLIES = [
+    reply('Alumni@Example.com'),
+    reply('b@example.com', { line: 3, name: '陳小華', cohort: '77上', attending: false }),
+    reply('c@example.com', { line: 4, name: '林小美', cohort: '79', phone: '' })
+  ]
+  const importNew = (rows = REPLIES, extra = {}) =>
+    callImport({ requestId: nextRequestId(), title: '歷屆大學長回覆', quantity: 2, rows, ...extra }, as(SUPER))
+
+  test('a super admin imports replies as a new list: each reply a sign-up, "not coming" rejected', async () => {
+    const request = { requestId: nextRequestId(), title: '歷屆大學長回覆', quantity: 2, rows: REPLIES }
+    const result = await callImport(request, as(SUPER))
+
+    assert.match(result.linkId, /^[A-Za-z0-9_-]{24}$/)
+    assert.equal(result.title, '歷屆大學長回覆')
+    assert.equal(result.quantity, 2)
+    assert.deepEqual(result.counts, { add: 3, update: 0, same: 0, sent: 0, sentChanged: 0, stale: 0, duplicate: 0, rejected: 1 })
+    assert.deepEqual(result.plan.map((entry) => entry.status), ['pending', 'rejected', 'pending'])
+
+    const link = await linkOf(result.linkId)
+    assert.equal(link.source, 'import')
+    assert.equal(link.open, false)
+    assert.equal(link.quantity, 2)
+    assert.equal(link.createdByUid, SUPER.uid)
+
+    const signups = await signupsOf(result.linkId)
+    assert.deepEqual(Object.keys(signups).sort(), ['alumni@example.com', 'b@example.com', 'c@example.com'])
+    const first = signups['alumni@example.com']
+    assert.match(first.id, /^form-[A-Za-z0-9_-]{24}$/)
+    assert.equal(first.imported, true)
+    assert.equal(first.status, 'pending')
+    assert.equal(first.name, '王大明')
+    assert.equal(first.phone, '0912345678')
+    assert.equal(first.cohort, '77')
+    assert.equal(first.attending, true)
+    assert.equal(first.respondedAt.toMillis(), 1_793_000_000_000)
+    assert.equal(first.linkId, result.linkId)
+    assert.equal(first.uid, undefined)
+    assert.ok(first.updatedAt)
+    assert.equal(signups['b@example.com'].status, 'rejected')
+    assert.equal(signups['b@example.com'].cohort, '77上')
+
+    const logs = (await db.collection('systemLogs').where('type', '==', 'guests.import').get()).docs.map((d) => d.data())
+    assert.equal(logs.length, 1)
+    assert.equal(logs[0].linkId, result.linkId)
+    assert.equal(logs[0].created, true)
+    assert.equal(logs[0].counts.add, 3)
+    assert.equal(logs[0].actorUid, SUPER.uid)
+
+    // a retry (a lost response) returns the first answer and makes no second list
+    assert.deepEqual(await callImport(request, as(SUPER)), result)
+    assert.equal((await db.collection('guestSignupLinks').get()).size, 1)
+    // nothing is sent yet
+    assert.equal((await db.collection('orders').get()).size, 0)
+  })
+
+  test('nobody signs up on an imported list, and replies go into imported lists only', async () => {
+    const { linkId } = await importNew()
+    await db.doc(`guestSignupLinks/${linkId}`).update({ open: true })
+    await assert.rejects(callSignUp({ linkId, name: '路人' }, as(STRANGER)), { code: 'failed-precondition' })
+
+    const { id: signupLinkId } = await callCreateSignupLink({ requestId: nextRequestId(), title: '熱舞社校友', quantity: 1 }, as(SUPER))
+    await assert.rejects(callImport({ requestId: nextRequestId(), linkId: signupLinkId, rows: REPLIES }, as(SUPER)), { code: 'failed-precondition' })
+    await assert.rejects(callImport({ requestId: nextRequestId(), linkId: 'ZyXwVuTsRqPoNmLkJiHgFeDc', rows: REPLIES }, as(SUPER)), { code: 'not-found' })
+    assert.equal((await db.collection(`guestSignupLinks/${signupLinkId}/signups`).get()).size, 0)
+  })
+
+  test('only super admins import', async () => {
+    for (const who of [ADMIN, OFFICER, STRANGER]) {
+      await assert.rejects(callImport({ requestId: nextRequestId(), title: 'x', rows: REPLIES }, as(who)), { code: 'permission-denied' })
+      await assert.rejects(callImport({ dryRun: true, rows: REPLIES }, as(who)), { code: 'permission-denied' })
+    }
+    await assert.rejects(callImport({ requestId: nextRequestId(), title: 'x', rows: REPLIES }, {}), { code: 'unauthenticated' })
+    assert.equal((await db.collection('guestSignupLinks').get()).size, 0)
+  })
+
+  test('a dry run plans the import and writes nothing', async () => {
+    const fresh = await callImport({ dryRun: true, quantity: 1, rows: REPLIES }, as(SUPER))
+    assert.equal(fresh.linkId, null)
+    assert.equal(fresh.counts.add, 3)
+    assert.equal((await db.collection('guestSignupLinks').get()).size, 0)
+
+    const { linkId } = await importNew()
+    const again = await callImport({ dryRun: true, linkId, rows: [...REPLIES, reply('d@example.com', { line: 5 })] }, as(SUPER))
+    assert.equal(again.linkId, linkId)
+    assert.deepEqual(again.counts, { add: 1, update: 0, same: 3, sent: 0, sentChanged: 0, stale: 0, duplicate: 0, rejected: 0 })
+    assert.equal(Object.keys(await signupsOf(linkId)).length, 3)
+    assert.equal((await db.collection('invitationRequests').get()).size, 1)
+    assert.equal((await db.collection('systemLogs').get()).size, 1)
+  })
+
+  test("the next export adds new replies and updates changed ones, never one already sent", async () => {
+    const { linkId } = await importNew()
+    let signups = await signupsOf(linkId)
+    // what GuestAdminPage.vue does: approve two, send one
+    for (const email of ['alumni@example.com', 'c@example.com']) {
+      await db.doc(`guestSignupLinks/${linkId}/signups/${signups[email].id}`).update({ status: 'approved' })
+    }
+    const sent = signups['alumni@example.com']
+    const { id: orderId } = await callSendSignup({ linkId, uid: sent.id, updatedAt: sent.updatedAt.toMillis() }, as(SUPER))
+    const before = await signupsOf(linkId)
+
+    const later = 1_793_000_100_000
+    const result = await callImport({
+      requestId: nextRequestId(),
+      linkId,
+      title: 'ignored',
+      rows: [
+        // sent, and since answered not coming: left as it is
+        reply('alumni@example.com', { attending: false, respondedAt: later }),
+        // coming after all
+        reply('b@example.com', { name: '陳小華', cohort: '77上', respondedAt: later }),
+        // approved, then a new phone: back to review
+        reply('c@example.com', { name: '林小美', cohort: '79', phone: '0987654321', respondedAt: later }),
+        reply('d@example.com', { name: '張三', respondedAt: later })
+      ]
+    }, as(SUPER))
+    assert.deepEqual(result.counts, { add: 1, update: 2, same: 0, sent: 0, sentChanged: 1, stale: 0, duplicate: 0, rejected: 0 })
+    assert.equal(result.title, '歷屆大學長回覆')
+
+    signups = await signupsOf(linkId)
+    assert.equal(signups['alumni@example.com'].status, 'sent')
+    assert.equal(signups['alumni@example.com'].attending, true)
+    assert.equal(signups['alumni@example.com'].orderId, orderId)
+    assert.ok(signups['alumni@example.com'].updatedAt.isEqual(before['alumni@example.com'].updatedAt))
+    assert.equal(signups['b@example.com'].status, 'pending')
+    assert.equal(signups['b@example.com'].attending, true)
+    assert.equal(signups['c@example.com'].status, 'pending')
+    assert.equal(signups['c@example.com'].phone, '0987654321')
+    assert.ok(!signups['c@example.com'].updatedAt.isEqual(before['c@example.com'].updatedAt))
+    assert.equal(signups['d@example.com'].status, 'pending')
+    assert.equal((await linkOf(linkId)).title, '歷屆大學長回覆')
+
+    // the earlier export, uploaded again by mistake, changes nothing back
+    const stale = await callImport({ requestId: nextRequestId(), linkId, rows: REPLIES }, as(SUPER))
+    assert.equal(stale.counts.stale, 2)
+    assert.equal((await signupsOf(linkId))['c@example.com'].phone, '0987654321')
+  })
+
+  test("an imported reply's ticket goes to the form's email and phone, owned by no account, and back to review if deleted", async () => {
+    const { linkId } = await importNew()
+    const signup = (await signupsOf(linkId))['c@example.com']
+    await db.doc(`guestSignupLinks/${linkId}/signups/${signup.id}`).update({ status: 'approved' })
+
+    const { id } = await callSendSignup({ linkId, uid: signup.id, updatedAt: signup.updatedAt.toMillis() }, as(SUPER))
+    const order = await orderOf(id)
+    assert.equal(order.complimentary, true)
+    assert.equal(order.customerName, '林小美')
+    assert.equal(order.customerEmail, 'c@example.com')
+    assert.equal(order.customerPhone, '')
+    assert.equal(order.userId, null)
+    assert.equal(order.signupLinkId, linkId)
+    assert.equal(order.signupId, signup.id)
+    assert.equal(order.items[0].quantity, 2)
+    assert.equal((await signupsOf(linkId))['c@example.com'].status, 'sent')
+
+    const reopen = await deleteOrder(id, callReopen)
+    await reopen()
+    const reopened = (await signupsOf(linkId))['c@example.com']
+    assert.equal(reopened.status, 'pending')
+    assert.equal(reopened.deletedOrderId, id)
+
+    // and its phone, when the form asked
+    const first = (await signupsOf(linkId))['alumni@example.com']
+    await db.doc(`guestSignupLinks/${linkId}/signups/${first.id}`).update({ status: 'approved' })
+    const { id: phoned } = await callSendSignup({ linkId, uid: first.id, updatedAt: first.updatedAt.toMillis() }, as(SUPER))
+    assert.equal((await orderOf(phoned)).customerPhone, '0912345678')
+  })
+})
+
+describe('correcting an imported reply', () => {
+  const signupsOf = async (linkId) => {
+    const snapshot = await db.collection(`guestSignupLinks/${linkId}/signups`).get()
+    return Object.fromEntries(snapshot.docs.map((d) => [d.data().form.email, { id: d.id, ...d.data() }]))
+  }
+  const reply = (email, extra = {}) => ({ line: 2, name: '王大明', email, phone: '0912345678', cohort: '77', note: '', attending: true, respondedAt: 1_793_000_000_000, ...extra })
+  const importRows = (rows, extra = {}) =>
+    callImport({ requestId: nextRequestId(), title: '歷屆大學長回覆', quantity: 1, rows, ...extra }, as(SUPER))
+  const edit = (linkId, signup, fields, who = SUPER) => callEditSignup({
+    linkId, uid: signup.id, updatedAt: signup.updatedAt.toMillis(),
+    name: signup.name, email: signup.email, phone: signup.phone, cohort: signup.cohort, note: signup.note, ...fields
+  }, as(who))
+
+  test('a super admin corrects a reply; its review stands and its ticket goes to the corrected email', async () => {
+    const { linkId } = await importRows([reply('typo@exmaple.com')])
+    let signup = (await signupsOf(linkId))['typo@exmaple.com']
+    await db.doc(`guestSignupLinks/${linkId}/signups/${signup.id}`).update({ status: 'approved' })
+    signup = (await signupsOf(linkId))['typo@exmaple.com']
+
+    const result = await edit(linkId, signup, { email: ' Fixed@Example.com ', cohort: '77上', note: '主席' })
+    assert.equal(result.changed, true)
+    const corrected = (await signupsOf(linkId))['typo@exmaple.com']
+    assert.equal(corrected.email, 'fixed@example.com')
+    assert.equal(corrected.cohort, '77上')
+    assert.equal(corrected.note, '主席')
+    assert.equal(corrected.status, 'approved')
+    assert.equal(corrected.editedByUid, SUPER.uid)
+    assert.equal(corrected.updatedAt.toMillis(), result.updatedAt)
+    assert.equal(corrected.form.email, 'typo@exmaple.com')
+
+    // the page showing the old version can no longer send it unseen
+    await assert.rejects(callSendSignup({ linkId, uid: signup.id, updatedAt: signup.updatedAt.toMillis() }, as(SUPER)), { code: 'failed-precondition' })
+    const { id } = await callSendSignup({ linkId, uid: signup.id, updatedAt: result.updatedAt }, as(SUPER))
+    assert.equal((await orderOf(id)).customerEmail, 'fixed@example.com')
+
+    // once sent, it is changed on its order instead
+    await assert.rejects(edit(linkId, (await signupsOf(linkId))['typo@exmaple.com'], { name: '王小明' }), { code: 'failed-precondition' })
+  })
+
+  test('a correction must be of the version shown; saving it again is no change', async () => {
+    const { linkId } = await importRows([reply('a@example.com')])
+    const shown = (await signupsOf(linkId))['a@example.com']
+    const first = await edit(linkId, shown, { name: '王小明' })
+    assert.equal(first.changed, true)
+    // a retry of the same save (a lost response) goes through as no change
+    assert.deepEqual(await edit(linkId, shown, { name: '王小明' }), { changed: false })
+    // another change from the page still showing the first version is refused
+    await assert.rejects(edit(linkId, shown, { name: '王中明' }), { code: 'failed-precondition' })
+    assert.equal((await signupsOf(linkId))['a@example.com'].name, '王小明')
+  })
+
+  test('the next export keeps the corrections and takes the rest', async () => {
+    const { linkId } = await importRows([reply('typo@exmaple.com')])
+    const signup = (await signupsOf(linkId))['typo@exmaple.com']
+    await edit(linkId, signup, { email: 'fixed@example.com' })
+
+    // the same reply again: nothing to do
+    assert.equal((await importRows([reply('typo@exmaple.com')], { title: undefined, linkId })).counts.same, 1)
+    // the person changed their phone: taken, the corrected email kept
+    const result = await importRows([reply('typo@exmaple.com', { phone: '0987654321', respondedAt: 1_793_000_100_000 })], { title: undefined, linkId })
+    assert.equal(result.counts.update, 1)
+    const after = (await signupsOf(linkId))['typo@exmaple.com']
+    assert.equal(after.email, 'fixed@example.com')
+    assert.equal(after.phone, '0987654321')
+    assert.equal(Object.keys(await signupsOf(linkId)).length, 1)
+  })
+
+  test('one email per list, only imported replies, only super admins', async () => {
+    const { linkId } = await importRows([reply('a@example.com'), reply('b@example.com', { name: '陳小華' })])
+    const first = (await signupsOf(linkId))['a@example.com']
+    await assert.rejects(edit(linkId, first, { email: 'B@example.com' }), { code: 'already-exists', message: '名單裡已經有這個 Email（陳小華）' })
+    for (const who of [ADMIN, OFFICER, STRANGER]) {
+      await assert.rejects(edit(linkId, first, { name: '改' }, who), { code: 'permission-denied' })
+    }
+    await assert.rejects(callEditSignup({ linkId, uid: 'form-nobody', updatedAt: 1, name: '王', email: 'a@b.co' }, as(SUPER)), { code: 'not-found' })
+
+    // an account's own sign-up on a link is theirs to change
+    const { id: signupLinkId } = await callCreateSignupLink({ requestId: nextRequestId(), title: '熱舞社校友', quantity: 1 }, as(SUPER))
+    await callSignUp({ linkId: signupLinkId, name: '陳小華' }, as(GUEST))
+    const own = (await db.doc(`guestSignupLinks/${signupLinkId}/signups/${GUEST.uid}`).get()).data()
+    await assert.rejects(callEditSignup({ linkId: signupLinkId, uid: GUEST.uid, updatedAt: own.updatedAt.toMillis(), name: '改', email: 'guest@example.com' }, as(SUPER)), {
+      code: 'failed-precondition'
+    })
+    assert.equal((await signupsOf(linkId))['a@example.com'].name, '王大明')
   })
 })
 

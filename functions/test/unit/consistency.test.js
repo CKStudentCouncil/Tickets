@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, STUDENT_ACCOUNT_PREFIX, STUDENT_ACCOUNT_PREFIXES, STUDENT_ID_PATTERN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, MAX_SIGNUP_TITLE, MAX_SIGNUP_NOTE, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
+import { SITE_URL, SHOP_OPEN_AT, SCHOOL_CODES, CAMPUS_SCHOOLS, HOME_SCHOOL, SCHOOL_ACCOUNT_DOMAIN, STUDENT_ACCOUNT_PREFIX, STUDENT_ACCOUNT_PREFIXES, STUDENT_ID_PATTERN, ELIGIBLE_IDENTITIES, BUYER_TYPES, MAX_SELLER_TICKETS, MAX_GUEST_TICKETS, MAX_OFFICER_QUOTA, MAX_INVITE_NOTE, MAX_SIGNUP_TITLE, MAX_SIGNUP_NOTE, MAX_SIGNUP_IMPORT_ROWS, STREET_SCHOOL, guestRelationText } from '../../lib/constants.js'
 import { MAX_TICKETS_PER_ORDER } from '../../lib/orderValidation.js'
 import { LINK_ID_PATTERN, newInviteId, sanitizeQuantity } from '../../lib/guests.js'
 import { parseTaipeiDateTime } from '../../lib/time.js'
@@ -154,6 +154,7 @@ test('公關票 limits and relation text match src/data/guests.js', async () => 
   assert.equal(guests.MAX_INVITE_NOTE, MAX_INVITE_NOTE)
   assert.equal(guests.MAX_SIGNUP_TITLE, MAX_SIGNUP_TITLE)
   assert.equal(guests.MAX_SIGNUP_NOTE, MAX_SIGNUP_NOTE)
+  assert.equal(guests.MAX_SIGNUP_IMPORT_ROWS, MAX_SIGNUP_IMPORT_ROWS)
   // the pages check a link's id, and a form's ticket count, as the functions do
   assert.equal(guests.LINK_ID_PATTERN.source, LINK_ID_PATTERN.source)
   assert.match(newInviteId(), guests.LINK_ID_PATTERN)
