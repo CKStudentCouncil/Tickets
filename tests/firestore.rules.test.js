@@ -14,6 +14,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -1799,6 +1800,58 @@ describe('黃牛紀錄 (scalperReports)', () => {
         updatedByName: '總召'
       })
     )
+  })
+})
+
+describe('領票確認 (receiptChecks)', () => {
+  const seed = (fn) => env.withSecurityRulesDisabled((context) => fn(context.firestore()))
+  // what the functions keep (functions/lib/receiptChecks.js)
+  const check = {
+    orderId: ORDER_ID, customerName: '王小明', customerEmail: 'buyer@example.com', reason: 'undelivered',
+    answer: 'received', answerSerials: [{ stack: 'early', name: '早鳥票', serials: ['0124'] }], answerCount: 1
+  }
+  const reviewed = (who) => ({ reviewedAt: serverTimestamp(), reviewedByUid: who.uid, reviewedByName: '總召' })
+
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'receiptChecks', ORDER_ID), check)
+      await setDoc(doc(db, 'receiptChecks', ORDER_ID, 'answers', 'a1'), { answer: 'received' })
+      await setDoc(doc(db, 'receiptCheckTokens', ORDER_ID), { secret: 'x'.repeat(32) })
+      await setDoc(doc(db, 'receiptCheckJobs', 'job1'), { orderIds: [ORDER_ID] })
+    })
+  })
+
+  test('super admins and developers read the answers; nobody else does', async () => {
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertSucceeds(getDocs(collection(as(who), 'receiptChecks')))
+      await assertSucceeds(getDocs(collection(as(who), 'receiptChecks', ORDER_ID, 'answers')))
+    }
+    for (const db of [as(buyer), as(staff.manager), as(staff.admin), anon()]) {
+      await assertFails(getDoc(doc(db, 'receiptChecks', ORDER_ID)))
+      await assertFails(getDocs(collection(db, 'receiptChecks', ORDER_ID, 'answers')))
+    }
+  })
+
+  test('the links\' secrets and the sends are for the functions alone', async () => {
+    for (const who of [staff.superAdmin, staff.developer]) {
+      await assertFails(getDoc(doc(as(who), 'receiptCheckTokens', ORDER_ID)))
+      await assertFails(getDoc(doc(as(who), 'receiptCheckJobs', 'job1')))
+      await assertFails(setDoc(doc(as(who), 'receiptCheckTokens', ORDER_ID), { secret: 'y'.repeat(32) }))
+    }
+  })
+
+  test('a super admin only marks one dealt with, signed, and takes the mark off', async () => {
+    const db = as(staff.superAdmin)
+    const ref = doc(db, 'receiptChecks', ORDER_ID)
+    await assertFails(updateDoc(ref, { answer: 'not_received' }))
+    await assertFails(updateDoc(ref, { ...reviewed(staff.superAdmin), answerSerials: [] }))
+    await assertFails(updateDoc(ref, reviewed(staff.developer)))
+    await assertFails(updateDoc(doc(as(staff.admin), 'receiptChecks', ORDER_ID), reviewed(staff.admin)))
+    await assertSucceeds(updateDoc(ref, reviewed(staff.superAdmin)))
+    await assertSucceeds(updateDoc(ref, { reviewedAt: deleteField(), reviewedByUid: deleteField(), reviewedByName: deleteField() }))
+    await assertFails(setDoc(doc(db, 'receiptChecks', 'CKS202611050009'), check))
+    await assertFails(deleteDoc(ref))
+    await assertFails(setDoc(doc(db, 'receiptChecks', ORDER_ID, 'answers', 'a2'), { answer: 'received' }))
   })
 })
 

@@ -668,6 +668,37 @@ service cloud.firestore {
     }
 
     // =========================
+    // 領票確認
+    // =========================
+
+    // Emails asking buyers whether they have their tickets, and what they
+    // answered on /receipt/:key without signing in (functions/lib/
+    // receiptChecks.js). Only the functions write a check; super admins read
+    // them and mark one as dealt with. The links' secrets
+    // (receiptCheckTokens), the sends (receiptCheckJobs) and the photo
+    // folders (receiptCheckFolders) fall through to the deny-all rule below.
+    match /receiptChecks/{orderId} {
+      allow get, list: if isSuperAdmin();
+      allow create, delete: if false;
+      // reviewedAt null takes the mark off again
+      allow update: if isSuperAdmin()
+        && onlyChanges(['reviewedAt', 'reviewedByUid', 'reviewedByName'])
+        && (
+          (request.resource.data.reviewedAt == request.time
+            && request.resource.data.reviewedByUid == request.auth.uid
+            && isShortString(request.resource.data.reviewedByName, 100))
+          || (request.resource.data.get('reviewedAt', null) == null
+            && request.resource.data.get('reviewedByUid', null) == null
+            && request.resource.data.get('reviewedByName', null) == null)
+        );
+
+      match /answers/{answerId} {
+        allow get, list: if isSuperAdmin();
+        allow write: if false;
+      }
+    }
+
+    // =========================
     // 檢舉黃牛
     // =========================
 

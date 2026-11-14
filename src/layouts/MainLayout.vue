@@ -313,6 +313,7 @@ const navGroups = computed(() => {
     auth.isAdmin && { to: '/admin', label: '後台管理' },
     auth.isSuperAdmin && { to: '/admin/management', label: '票務管理' },
     auth.isSuperAdmin && { to: '/super_admin/serialstock', label: '票號清點' },
+    auth.isSuperAdmin && { to: '/super_admin/receipt-check', label: '領票確認' },
     auth.isSuperAdmin && { to: '/admin/account', label: '帳號管理' },
     //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
     auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
