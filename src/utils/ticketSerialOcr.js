@@ -352,7 +352,8 @@ export function createTicketSerialReader({ digits = SERIAL_DIGITS, loadTesseract
       async recognize(strip) {
         const canvas = canvasOf(strip.width, strip.height)
         canvas.getContext('2d').putImageData(new ImageData(strip.data, strip.width, strip.height), 0, 0)
-        const { data } = await (await getWorker()).recognize(canvas)
+        // the text alone: the page layout, hOCR and TSV take time to make
+        const { data } = await (await getWorker()).recognize(canvas, {}, { text: true, blocks: false, hocr: false, tsv: false })
         return { text: data.text, confidence: data.confidence }
       }
     })

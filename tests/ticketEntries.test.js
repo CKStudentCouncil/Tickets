@@ -75,16 +75,22 @@ test('a read is looked up once the frames agree on it, either way up', () => {
   const tracker = createReadTracker()
   const read = (serial, confidence, fields = {}) => ({ serial, confidence, alternatives: [], ...fields })
   assert.equal(readWeight(95), 1)
-  assert.equal(readWeight(70), 0.7)
-  assert.equal(readWeight(10), 0.4)
+  assert.equal(readWeight(86), 0.3)
+  assert.equal(readWeight(10), 0.15)
   // no frame is taken alone, however sure
   assert.equal(tracker.add(read('0700', 99), 0), null)
   assert.deepEqual(tracker.add(read('0700', 90), 100), read('0700', 99))
-  // weaker frames: more of them
-  assert.equal(tracker.add(read('0620', 70), 1000), null)
-  assert.equal(tracker.add(read('0620', 70), 1100), null)
+  // frames Tesseract is less sure of (a blurred 0369 reads 0300 at 86): many of them
+  // never by themselves, only behind a frame it is sure of
+  for (let frame = 0; frame < 20; frame++) assert.equal(tracker.add(read('0300', 86), 200 + frame * 30), null)
+  tracker.reset()
+  assert.equal(tracker.add(read('0369', 96), 800), null)
+  for (let frame = 0; frame < 3; frame++) assert.equal(tracker.add(read('0369', 80), 810 + frame * 10), null)
+  assert.deepEqual(tracker.add(read('0369', 80), 850), read('0369', 96))
   // the same ticket read upside down agrees; the frame that knows which way up is taken
-  assert.deepEqual(tracker.add(read('0620', 65, { wayKnown: true }), 1200), read('0620', 65, { wayKnown: true }))
+  assert.equal(tracker.add(read('0620', 95), 1000), null)
+  assert.equal(tracker.add(read('0290', 80), 1100), null)
+  assert.deepEqual(tracker.add(read('0620', 91, { wayKnown: true }), 1200), read('0620', 91, { wayKnown: true }))
   assert.equal(tracker.add(read('0620', 90), 2000), null)
   assert.deepEqual(tracker.add(read('0290', 95), 2100), read('0290', 95))
   // frames too far apart do not add up

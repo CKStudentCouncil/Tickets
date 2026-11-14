@@ -213,8 +213,8 @@ export function sameLookup(a, b) {
 
 // A number is looked up once the frames that read it weigh this much
 // together, within AGREE_MS: two sure frames. No frame is taken alone, as a
-// blurred one reads a wrong number as surely as a sharp one reads the right
-// one, and the next frame is there a moment later.
+// blurred one may read a wrong number, and the next frame is there a moment
+// later.
 export const AGREE_WEIGHT = 2
 // a number neither on an order nor in the print run is likely a misread:
 // one frame more
@@ -224,8 +224,13 @@ export const AGREE_MS = 2500
 // hand it back
 export const REPEAT_MS = 5000
 
-// how much a frame's read weighs, by Tesseract's confidence in it
-export const readWeight = (confidence) => (confidence >= 85 ? 1 : confidence >= 60 ? 0.7 : 0.4)
+// How much a frame's read weighs, by Tesseract's confidence in it. On
+// photos of real tickets (scripts/measure-ticket-ocr.mjs) all but a few
+// right reads had 93 or more, and every wrong one 86 or less: a read below
+// 90 counts for little, and none of them is believed without a frame of 90
+// or more that reads the same.
+export const SURE_CONFIDENCE = 90
+export const readWeight = (confidence) => (confidence >= SURE_CONFIDENCE ? 1 : confidence >= 75 ? 0.3 : 0.15)
 
 // Reads ({ serial, confidence, alternatives, wayKnown }) one by one, as
 // add(read, now); returns the read to look up once it is sure, else null.
@@ -251,6 +256,8 @@ export function createReadTracker({ known = null, agreeMs = AGREE_MS, repeatMs =
       const weight = weights.get(key)
       const need = known && !known(read.serial) ? UNKNOWN_WEIGHT : AGREE_WEIGHT
       if (weight < need) return null
+      // frames Tesseract is unsure of only back up one it is sure of
+      if (!recent.some((item) => item.key === key && item.read.confidence >= SURE_CONFIDENCE)) return null
       // the frames disagree: another number has half as much behind it
       for (const [other, otherWeight] of weights) if (other !== key && otherWeight >= weight / 2) return null
 

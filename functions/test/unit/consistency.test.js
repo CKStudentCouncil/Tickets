@@ -425,3 +425,71 @@ test('入場驗票: the door page and the lookup read ticket numbers alike', asy
     assert.ok(page.ENTRY_STATUS[status], status)
   }
 })
+
+test('入場驗票: the page\'s own copy of the tickets says what the lookup would', async () => {
+  const page = await import(srcFile('utils/ticketEntries.js'))
+  const server = await import('../../lib/ticketEntries.js')
+  for (const serial of ['0620', '620', '0000', '00620', 'A-0124', '1101']) {
+    assert.equal(page.numberOf(serial), server.numberOf(serial), serial)
+    assert.equal(page.entryId('type/1', serial), server.entryId('type/1', serial), serial)
+  }
+
+  const reports = [
+    { orderId: ' cks20261104aaaaaa', serials: [], status: 'suspected' },
+    { orderId: 'CKS20261112BBBBBB', serials: ['0620', ' no. 700 '], status: 'confirmed' },
+    { orderId: '', serials: ['0800', 800, null], status: 'suspected' },
+    { orderId: 'CKS20261104AAAAAA', serials: ['0900'], status: 'cleared' }
+  ]
+  const tickets = [
+    { orderId: 'CKS20261104AAAAAA', serial: '0620' },
+    { orderId: 'CKS20261112BBBBBB', serial: '620' },
+    { orderId: 'CKS20261113CCCCCC', serial: '0700' },
+    { orderId: 'CKS20261113CCCCCC', serial: '0800' },
+    { orderId: null, serial: '0620' },
+    { orderId: null, serial: '0900' }
+  ]
+  for (const missing of [new Set(), new Set(['CKS20261112BBBBBB'])]) {
+    for (const ticket of tickets) {
+      for (const list of [reports, reports.slice(1), reports.slice(2), []]) {
+        assert.equal(page.scalperStatusOf(ticket, list, missing), server.scalperStatusOf(ticket, list, missing), JSON.stringify([ticket, list.length, [...missing]]))
+      }
+    }
+  }
+
+  const flags = [false, true]
+  for (const scalper of [null, 'suspected']) {
+    for (const cancelled of flags) {
+      for (const invalid of flags) {
+        for (const entry of [null, { active: true }, { active: false }]) {
+          for (const order of [null, { paid: true }, { paid: false }, {}]) {
+            const ticket = { scalper, cancelled, invalid, entry, order }
+            assert.equal(page.ticketStatus(ticket), server.ticketStatus(ticket), JSON.stringify(ticket))
+          }
+        }
+      }
+    }
+  }
+
+  // ticketsOn: a cancelled order's ticket is left out where a live order has it
+  const orderWith = (stack, serials) => ({ ticketSerials: [{ stack, name: stack, serials }], paid: true })
+  const found = [
+    { id: 'A', data: orderWith('t1', ['0620', '0621']), cancelled: false },
+    { id: 'B', data: orderWith('二售票', ['620']), cancelled: false },
+    { id: 'C', data: orderWith('t1', ['0620']), cancelled: true },
+    { id: 'D', data: orderWith('t2', ['0620']), cancelled: true }
+  ]
+  const index = page.createEntryIndex({
+    orders: found.map(({ id, data, cancelled }) => ({ id, cancelled, invalid: false, order: server.orderSummary(id, data), tickets: data.ticketSerials })),
+    reports: [],
+    missing: []
+  })
+  for (const serial of ['620', '0620', '0621', '0999']) {
+    const onOrders = server.ticketsOn(found, serial)
+    const tickets = index.lookup([serial])[0].tickets.filter((ticket) => ticket.order)
+    assert.deepEqual(
+      tickets.map((ticket) => [ticket.id, ticket.order.id, ticket.serial, ticket.cancelled, ticket.status]),
+      onOrders.map((ticket) => [server.entryId(ticket.stack, ticket.serial), ticket.orderId, ticket.serial, ticket.cancelled, server.ticketStatus({ cancelled: ticket.cancelled, order: ticket.order })]),
+      serial
+    )
+  }
+})

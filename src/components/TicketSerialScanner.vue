@@ -43,15 +43,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Camera, Flashlight } from 'lucide-vue-next'
 import { acquireCamera, closeCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, listCameras } from 'src/utils/qrScanner'
-import { createReadTracker } from 'src/utils/ticketEntries'
+import { SURE_CONFIDENCE, createReadTracker } from 'src/utils/ticketEntries'
 
 // Reads the red number off a paper ticket with the camera
 // (src/utils/ticketSerialOcr.js), for 入場驗票 and for recording the tickets
 // handed over at pickup. Emits `read` once a number is sure (frames that
 // agree on it; createReadTracker in src/utils/ticketEntries.js):
 // { serial, confidence, alternatives, wayKnown }. A photo is one frame,
-// taken as it reads. The camera is the one the check-in pages share
-// (src/utils/camera.js), so it opens at once next to the station's.
+// taken when Tesseract is sure of it. The camera is the one the check-in
+// pages share (src/utils/camera.js), so it opens at once next to the
+// station's.
 const props = defineProps({
   // reading frames; off, the camera stays open (a result being looked at)
   active: { type: Boolean, default: true },
@@ -228,7 +229,8 @@ async function readPhoto(event) {
     await getReader().ready()
     const read = await getReader().read(bitmap)
     bitmap.close?.()
-    if (read) emit('read', read)
+    // one frame, with no other to agree: only a read Tesseract is sure of
+    if (read && read.confidence >= SURE_CONFIDENCE) emit('read', read)
     else emit('photo-failed')
   } catch (error) {
     console.error('Reading the photo failed', error)
