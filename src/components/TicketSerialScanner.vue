@@ -47,9 +47,10 @@ import { createReadTracker } from 'src/utils/ticketEntries'
 
 // Reads the red number off a paper ticket with the camera
 // (src/utils/ticketSerialOcr.js), for 入場驗票 and for recording the tickets
-// handed over at pickup. Emits `read` once a number is sure (one sure frame,
-// or two frames that agree, either way up): { serial, confidence,
-// alternatives }. The camera is the one the check-in pages share
+// handed over at pickup. Emits `read` once a number is sure (frames that
+// agree on it; createReadTracker in src/utils/ticketEntries.js):
+// { serial, confidence, alternatives, wayKnown }. A photo is one frame,
+// taken as it reads. The camera is the one the check-in pages share
 // (src/utils/camera.js), so it opens at once next to the station's.
 const props = defineProps({
   // reading frames; off, the camera stays open (a result being looked at)
@@ -57,14 +58,21 @@ const props = defineProps({
   deviceId: { type: String, default: '' },
   // a shorter viewfinder, inside another panel
   compact: { type: Boolean, default: false },
-  hint: { type: String, default: '把票上的紅色號碼放進框內' }
+  hint: { type: String, default: '把票上的紅色號碼放進框內' },
+  // (serial) => what is known of a number, '' when nothing: such a number
+  // takes one frame more (createEntryIndex's known). None: every number is
+  // taken alike
+  known: { type: Function, default: null }
 })
 // read(read) | camera(deviceId): the one picked | photo-failed: a photo
 // with no number read off it
 const emit = defineEmits(['read', 'camera', 'photo-failed'])
 
-// a pause between frames, so a phone stays responsive
-const FRAME_GAP_MS = 250
+// the pause between frames, so a phone stays responsive: next to none while
+// a label is in view (the next frame is what makes its number sure), longer
+// while there is nothing to read
+const SEEN_GAP_MS = 12
+const IDLE_GAP_MS = 80
 
 const video = ref(null)
 const frame = ref(null)
@@ -84,7 +92,7 @@ const box = ref(null)
 
 const liveHint = computed(() => (seen.value ? `讀到 ${seen.value}，請拿穩` : props.hint))
 
-const tracker = createReadTracker()
+const tracker = createReadTracker({ known: (serial) => (props.known ? props.known(serial) : true) })
 let stream = null
 let sequence = 0
 let unmounted = false
@@ -197,7 +205,7 @@ async function loop(run) {
       if (run !== sequence || unmounted) return
       if (props.active) take(read)
     }
-    await wait(Math.max(60, FRAME_GAP_MS - (performance.now() - started)))
+    await wait(Math.max(SEEN_GAP_MS, (box.value ? SEEN_GAP_MS : IDLE_GAP_MS) - (performance.now() - started)))
   }
 }
 

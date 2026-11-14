@@ -10,14 +10,7 @@ import { RANGE_TEXT_MAX } from 'src/utils/serialStock'
 
 const rangesRef = () => doc(db, 'settings', 'serialRanges')
 
-// What the page starts from until a list is saved: this year's print run
-export const DEFAULT_RANGES_TEXT = `301-500 早鳥
-501-1100 一售
-師大附中 1101～1152
-北一 1153～1256
-中山 1257～1366
-景美 1367～1469
-成功 1470～1526`
+export { DEFAULT_RANGES_TEXT } from 'src/utils/serialStock'
 
 // { text, updatedAt } as saved, or null when nothing is
 export async function fetchSerialRanges() {

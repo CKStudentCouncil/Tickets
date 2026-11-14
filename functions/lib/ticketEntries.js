@@ -22,6 +22,12 @@
 //
 // Written only here (firestore.rules); staff read them for the page's count
 // and list.
+//
+// The page shows a ticket the moment its number is read, from its own copy
+// of every ticket recorded on an order (ticketEntryIndex) and the entries it
+// listens to, and asks lookupTicketEntry after: what staff see first may be
+// minutes old, what they see a moment later is not. markTicketEntry trusts
+// neither.
 import * as functions from 'firebase-functions/v1'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
@@ -187,8 +193,17 @@ async function caughtReports() {
   })
 }
 
-// Of the orders the records name by these numbers, those gone (not in orders
-// or cancelledOrders): their numbers count on any order
+// Of these order ids, those gone (not in orders or cancelledOrders)
+async function goneOrders(ids) {
+  const valid = [...new Set(ids)].filter((id) => id && id.length <= 100 && !id.includes('/') && !/^__.*__$/.test(id) && id !== '.' && id !== '..')
+  if (!valid.length) return new Set()
+  const snaps = await db.getAll(...valid.flatMap((id) => [db.doc(`orders/${id}`), db.doc(`cancelledOrders/${id}`)]))
+  const present = new Set(snaps.filter((snap) => snap.exists).map((snap) => snap.id))
+  return new Set(valid.filter((id) => !present.has(id)))
+}
+
+// Of the orders the records name by these numbers, those gone: their numbers
+// count on any order
 async function missingOrders(reports, tickets) {
   const ids = new Set()
   for (const ticket of tickets) {
@@ -199,11 +214,7 @@ async function missingOrders(reports, tickets) {
       if (reportOrder && reportOrder !== ticket.orderId && report.serials.some((serial) => numberOf(String(serial)) === number)) ids.add(reportOrder)
     }
   }
-  const valid = [...ids].filter((id) => id.length <= 100 && !id.includes('/') && !/^__.*__$/.test(id) && id !== '.' && id !== '..')
-  if (!valid.length) return new Set()
-  const snaps = await db.getAll(...valid.flatMap((id) => [db.doc(`orders/${id}`), db.doc(`cancelledOrders/${id}`)]))
-  const present = new Set(snaps.filter((snap) => snap.exists).map((snap) => snap.id))
-  return new Set(valid.filter((id) => !present.has(id)))
+  return goneOrders([...ids])
 }
 
 const entryRef = (id) => db.collection('ticketEntries').doc(id)
@@ -256,6 +267,49 @@ async function lookupEntry(data, context) {
   const [stacks, reports] = await Promise.all([stacksToSearch(), caughtReports()])
   const results = await Promise.all(serials.map(async (serial) => ({ serial, tickets: await describe(serial, { stacks, reports }) })))
   return { results }
+}
+
+// ---------- the door's own copy ----------
+
+// the order fields the copy is made of
+const INDEX_FIELDS = ['ticketSerials', 'customerName', 'school', 'items', 'paid', 'delivered', 'complimentary', 'streetSale', 'invalid']
+
+// What the door page needs to say where a ticket stands without asking
+// (createEntryIndex in src/utils/ticketEntries.js):
+//   { at, orders: [{ id, cancelled, invalid, order, tickets: [{ stack, name,
+//     serials }] }], reports: [{ orderId, serials, status }], missing: [order
+//     ids the records name that are gone], rangesText }
+// `orders` are those with paper tickets recorded on them, cancelled ones
+// too; `rangesText` is the print run as typed for 票號清點 ('' when none is
+// saved), so the reader can tell a number that was printed from a misread.
+// For managers and above: it has every such buyer's name and school, which
+// they could already look up one ticket at a time.
+async function entryIndex(data, context) {
+  await assertRole(context, 'manager')
+  const [live, cancelled, reports, ranges] = await Promise.all([
+    db.collection('orders').where('serialKeys', '!=', null).select(...INDEX_FIELDS).get(),
+    db.collection('cancelledOrders').where('serialKeys', '!=', null).select(...INDEX_FIELDS).get(),
+    caughtReports(),
+    db.doc('settings/serialRanges').get()
+  ])
+  const orders = []
+  for (const [snap, isCancelled] of [[live, false], [cancelled, true]]) {
+    for (const doc of snap.docs) {
+      const order = doc.data()
+      const tickets = serialsOf(order)
+      if (!tickets.length) continue
+      orders.push({ id: doc.id, cancelled: isCancelled, invalid: isInvalidOrder(order), order: orderSummary(doc.id, order), tickets })
+    }
+  }
+  const missing = await goneOrders(reports.map((report) => cleanOrderId(report.orderId)))
+  const rangesText = ranges.data()?.text
+  return {
+    at: new Date().toISOString(),
+    orders,
+    reports: reports.map(({ orderId, serials, status }) => ({ orderId: cleanOrderId(orderId), serials: serials.filter((serial) => typeof serial === 'string'), status })),
+    missing: [...missing],
+    rangesText: typeof rangesText === 'string' ? rangesText : ''
+  }
 }
 
 // ---------- entering ----------
@@ -388,5 +442,6 @@ async function undoEntry(data, context) {
 }
 
 export const lookupTicketEntry = functions.region(REGION).https.onCall(lookupEntry)
+export const ticketEntryIndex = functions.region(REGION).https.onCall(entryIndex)
 export const markTicketEntry = functions.region(REGION).https.onCall(markEntry)
 export const undoTicketEntry = functions.region(REGION).https.onCall(undoEntry)
