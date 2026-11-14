@@ -20,6 +20,8 @@
     "public": "dist/spa",
     "ignore": [
       "firebase.json",
+      "_worker.js/**",
+      "_routes.json",
       "**/.*",
       "**/node_modules/**"
     ],

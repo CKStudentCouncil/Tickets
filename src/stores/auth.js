@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { onAuthStateChanged, signOut as firebaseSignOut } from 'firebase/auth'
+import { onAuthStateChanged, onIdTokenChanged, signOut as firebaseSignOut } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
 import { auth, db } from 'src/boot/firebase'
 import { accountSchoolOf, isEduAccount as isEduEmail, isSchoolAccount as isSchoolEmail } from 'src/data/schools'
@@ -8,6 +8,7 @@ import { isOnSellerList } from 'src/services/sellerService'
 import { isOnOfficerList } from 'src/services/guestService'
 import { activateStaffInvite, fetchStaffInvite, startedActivation } from 'src/services/staffAccountService'
 import { ROLE_RANK } from 'src/data/roles'
+import { endStaffSession, ensureStaffSession } from 'src/services/staffSession'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref(null)
@@ -122,6 +123,15 @@ export const useAuthStore = defineStore('auth', () => {
       })
     })
 
+    // the staff pages' code cookie carries the ID token: renew it with each
+    // new token (src/services/staffSession.js). A fresh sign-in has no role
+    // yet here; the router sets the cookie before a staff page opens.
+    onIdTokenChanged(auth, (firebaseUser) => {
+      if (firebaseUser && firebaseUser.uid === user.value?.uid && isManager.value) {
+        ensureStaffSession({ force: true })
+      }
+    })
+
     return initPromise
   }
 
@@ -132,7 +142,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function signOut() {
-    await firebaseSignOut(auth)
+    await Promise.all([firebaseSignOut(auth), endStaffSession()])
     user.value = null
   }
 
