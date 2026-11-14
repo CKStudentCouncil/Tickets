@@ -170,9 +170,10 @@ export function numberState(records, targets) {
 // A range's own orders, those its targets name: how many tickets they took,
 // how many were collected or are still to be, and the collected ones whose
 // numbers were not all recorded, which is where the numbers still in the
-// box but not in hand went
+// box but not in hand went. missing holds those per order and stack, so the
+// total over ranges that share orders counts each ticket once
 function salesOf(orders, targets) {
-  const sales = { sold: 0, delivered: 0, waiting: 0, blocked: 0, unrecordedTickets: 0, unrecorded: [] }
+  const sales = { sold: 0, delivered: 0, waiting: 0, blocked: 0, unrecordedTickets: 0, unrecorded: [], missing: [] }
   for (const order of orders) {
     if (order.cancelled) continue
     if (targets.schools.length && !targets.schools.includes(order.school)) continue
@@ -183,9 +184,16 @@ function salesOf(orders, targets) {
     sales.sold += count
     if (order.delivered === true) {
       sales.delivered += count
-      const recorded = recordedSerials(order)
+      const groups = recordedSerials(order)
+      const recorded = groups
         .filter((group) => stacks.some((entry) => entry.stack === group.stack))
         .reduce((total, group) => total + group.serials.length, 0)
+      for (const entry of stacks) {
+        const typed = groups
+          .filter((group) => group.stack === entry.stack)
+          .reduce((total, group) => total + group.serials.length, 0)
+        if (typed < entry.count) sales.missing.push({ key: `${order.id}|${entry.stack}`, count: entry.count - typed })
+      }
       if (recorded < count) {
         sales.unrecorded.push({ order, count, recorded })
         sales.unrecordedTickets += count - recorded
@@ -211,7 +219,8 @@ const emptyCounts = () => Object.fromEntries(Object.keys(SERIAL_STATES).map((sta
 //             (null when the label names nothing) }
 //   outside   [{ number, records }] recorded numbers in no range
 //   lettered  records whose number has letters
-//   totals    counts over every range, and size
+//   totals    counts over every range, size, and unrecorded: the tickets
+//             collected without their number, each once
 export function serialStock(ranges, orders, ticketTypes = []) {
   const records = new Map()
   const lettered = []
@@ -230,7 +239,7 @@ export function serialStock(ranges, orders, ticketTypes = []) {
     }
   }
 
-  const totals = { size: 0, ...emptyCounts() }
+  const totals = { size: 0, unrecorded: 0, ...emptyCounts() }
   const sections = ranges.map((range) => {
     const targets = rangeTargets(range.label, ticketTypes)
     const counts = emptyCounts()
@@ -269,6 +278,12 @@ export function serialStock(ranges, orders, ticketTypes = []) {
     }
   })
 
+  const missing = new Map()
+  for (const section of sections) {
+    for (const entry of section.sales?.missing || []) missing.set(entry.key, entry.count)
+  }
+  totals.unrecorded = [...missing.values()].reduce((total, count) => total + count, 0)
+
   const inRange = (number) => ranges.some((range) => number >= range.from && number <= range.to)
   const outside = [...records.entries()]
     .filter(([number]) => !inRange(number))
@@ -299,7 +314,7 @@ export function leftBreakdown(section) {
   const terms = [
     { key: 'waiting', label: '未領', count: sales.waiting },
     { key: 'blocked', label: '無效訂單未領', count: sales.blocked },
-    { key: 'unrecorded', label: '已領沒記號碼', count: sales.unrecordedTickets },
+    { key: 'unrecorded', label: '已領沒記票號', count: sales.unrecordedTickets },
     { key: 'unsold', label: '沒賣出', count: Math.max(0, section.size - sales.sold) }
   ]
   const foreign = section.foreign || 0

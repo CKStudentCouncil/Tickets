@@ -181,8 +181,10 @@ test('the stock: each range’s numbers, those still in the box, and those to ch
   assert.deepEqual(early.states.slice(0, 4), ['out', 'out', 'check', 'left'])
   assert.deepEqual(early.checks.map(({ number, reasons }) => [number, reasons]), [[303, ['記在 2 筆訂單']]])
   // 早鳥: 7 sold (the order with letters too), 7 collected, 1 without a number
+  const { missing: earlyMissing, ...earlySales } = early.sales
+  assert.deepEqual(earlyMissing.map((entry) => entry.count), [1])
   assert.deepEqual(
-    { ...early.sales, unrecorded: early.sales.unrecorded.map((entry) => [entry.count, entry.recorded]) },
+    { ...earlySales, unrecorded: earlySales.unrecorded.map((entry) => [entry.count, entry.recorded]) },
     { sold: 7, delivered: 7, waiting: 0, blocked: 0, unrecordedTickets: 1, unrecorded: [[1, 0]] }
   )
 
@@ -213,11 +215,34 @@ test('the stock: each range’s numbers, those still in the box, and those to ch
   assert.deepEqual(stock.outside.map((entry) => entry.number), [1600])
   assert.deepEqual(stock.lettered.map((record) => record.serial), ['A-0124'])
   assert.equal(stock.totals.size, 1226)
+  // 早鳥's and 一售's one each
+  assert.equal(stock.totals.unrecorded, 2)
   assert.equal(stock.totals.out + stock.totals.void + stock.totals.check + stock.totals.left, 1226)
   assert.equal(stock.records.get(303).length, 2)
 
   assert.equal(sectionOf(stock, 1153), north)
   assert.equal(sectionOf(stock, 9999), null)
+})
+
+test('tickets collected without a number count once over ranges that share orders', () => {
+  // two 早鳥 stacks, and 北一 covering the same buyer's 早鳥 tickets
+  const { ranges } = parseSerialRanges('301-400 早鳥\n401-500 早鳥\n北一 1153～1256')
+  const orders = [
+    // two 早鳥 collected, one number recorded
+    order({ quantity: 2, school: '北一女中', serials: ['301'] }),
+    // an 早鳥 and an 一售 collected, no number for either
+    {
+      ...order({ school: '北一女中' }),
+      delivered: true,
+      items: [
+        { id: 'early', ticketTypeId: 'early', name: '早鳥票', quantity: 1 },
+        { id: 'first', ticketTypeId: 'first', name: '一售票', quantity: 1 }
+      ]
+    }
+  ]
+  const stock = serialStock(ranges, orders, TYPES)
+  assert.deepEqual(stock.sections.map((section) => section.sales.unrecordedTickets), [2, 2, 3])
+  assert.equal(stock.totals.unrecorded, 3)
 })
 
 test('a range whose label names nothing has no sales to compare', () => {

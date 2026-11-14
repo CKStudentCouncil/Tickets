@@ -15,13 +15,26 @@
     <!-- ---------- 總覽 ---------- -->
     <section class="summary-card" aria-labelledby="summary-title">
       <div class="summary-head">
-        <h2 id="summary-title">
-          全部 <span class="num">{{ stock.totals.size.toLocaleString() }}</span> 張
+        <h2 id="summary-title" class="summary-title">
+          <template v-if="!ready">總覽</template>
+          <template v-else-if="problems.length">
+            <template v-for="problem in problems" :key="problem.key">
+              <a v-if="problem.target" :href="`#${problem.target}`" class="problem" @click.prevent="jumpTo(problem.target)">
+                <span class="problem-label">{{ problem.label }}</span> <span class="num">{{ problem.count.toLocaleString() }}</span> 張
+              </a>
+              <span v-else class="problem">
+                {{ problem.label }} <span class="num">{{ problem.count.toLocaleString() }}</span> 張
+              </span>
+            </template>
+          </template>
+          <template v-else>沒有要處理的票號</template>
         </h2>
-        <p class="summary-meta" aria-live="polite">
-          {{ loadLine }}
+        <p class="summary-meta">
+          <span>{{ stock.sections.length }} 段共 {{ stock.totals.size.toLocaleString() }} 張</span>
+          <span v-if="loadLine">{{ loadLine }}</span>
           <button type="button" class="btn-sm" :disabled="loading" @click="loadOrders">重新整理</button>
         </p>
+        <span class="sr-only" role="status">{{ loadAnnouncement }}</span>
       </div>
       <p v-if="loadError" class="error-line" role="alert">{{ loadError }}</p>
       <template v-else-if="ready">
@@ -38,7 +51,10 @@
           <li v-for="(label, state) in SERIAL_STATES" :key="state">
             <span class="state-dot" :class="state" aria-hidden="true" />
             {{ label }}
-            <strong class="num">{{ stock.totals[state] }}</strong>
+            <strong class="num" :class="{ zero: !stock.totals[state] }">{{ stock.totals[state] }}</strong>
+            <span v-if="state === 'left' && stock.totals.unrecorded" class="legend-note">
+              （含已領沒記票號 {{ stock.totals.unrecorded }} 張）
+            </span>
           </li>
         </ul>
         <p class="panel-copy legend-copy">
@@ -46,7 +62,7 @@
         </p>
         <ul v-if="stock.sections.length" class="overview" aria-label="每一段">
           <li v-for="section in stock.sections" :key="section.line">
-            <a :href="`#range-${section.line}`" class="overview-name" @click.prevent="jumpTo(section.line)">
+            <a :href="`#range-${section.line}`" class="overview-name" @click.prevent="jumpTo(`range-${section.line}`)">
               {{ sectionName(section) }}
             </a>
             <div class="state-bar overview-bar" aria-hidden="true">
@@ -58,9 +74,9 @@
                 :style="{ flexGrow: section.counts[state] }"
               />
             </div>
-            <span class="overview-count">未發出 <strong class="num">{{ section.counts.left }}</strong></span>
+            <span class="overview-count">未發出 <strong class="num" :class="{ zero: !section.counts.left }">{{ section.counts.left }}</strong></span>
             <span class="overview-count" :class="{ bad: section.counts.check }">
-              待確認 <strong class="num">{{ section.counts.check }}</strong>
+              待確認 <strong class="num" :class="{ zero: !section.counts.check }">{{ section.counts.check }}</strong>
             </span>
           </li>
         </ul>
@@ -83,7 +99,7 @@
         >
       </label>
       <div v-if="lookup" class="lookup-box" role="status">
-        <p v-if="lookup.invalid" class="hint bad">這不是票號</p>
+        <p v-if="lookup.invalid" class="hint bad">票號是票上印的號碼，例如 0302</p>
         <p v-else-if="!ready" class="empty">訂單還在讀取</p>
         <template v-else>
           <p class="lookup-head">
@@ -157,7 +173,7 @@
         :aria-labelledby="`range-${section.line}`"
       >
         <div class="panel-head">
-          <h2 :id="`range-${section.line}`">
+          <h2 :id="`range-${section.line}`" tabindex="-1">
             {{ section.label || `No. ${section.from}–${section.to}` }}
             <span v-if="section.label" class="range-span mono">No. {{ section.from }}–{{ section.to }}</span>
           </h2>
@@ -180,32 +196,30 @@
           <li v-for="(label, state) in SERIAL_STATES" :key="state">
             <span class="state-dot" :class="state" aria-hidden="true" />
             {{ label }}
-            <strong class="num">{{ section.counts[state] }}</strong>
+            <strong class="num" :class="{ zero: !section.counts[state] }">{{ section.counts[state] }}</strong>
           </li>
         </ul>
 
         <div v-if="section.sales" class="sales-box">
           <p class="block-title">這段的訂單</p>
           <ul class="sales-stats">
-            <li>售出 <strong class="num">{{ section.sales.sold }}</strong></li>
-            <li>已領 <strong class="num">{{ section.sales.delivered }}</strong></li>
-            <li>未領 <strong class="num">{{ section.sales.waiting }}</strong></li>
+            <li>售出 <strong class="num" :class="{ zero: !section.sales.sold }">{{ section.sales.sold }}</strong></li>
+            <li>已領 <strong class="num" :class="{ zero: !section.sales.delivered }">{{ section.sales.delivered }}</strong></li>
+            <li>未領 <strong class="num" :class="{ zero: !section.sales.waiting }">{{ section.sales.waiting }}</strong></li>
             <li v-if="section.sales.blocked">無效訂單未領 <strong class="num">{{ section.sales.blocked }}</strong></li>
             <li :class="{ warn: section.sales.unrecordedTickets }">
               <TriangleAlert v-if="section.sales.unrecordedTickets" class="warn-icon" aria-hidden="true" />
-              已領沒記票號 <strong class="num">{{ section.sales.unrecordedTickets }}</strong>
+              已領沒記票號 <strong class="num" :class="{ zero: !section.sales.unrecordedTickets }">{{ section.sales.unrecordedTickets }}</strong>
             </li>
           </ul>
           <p v-if="section.sales.sold > section.size" class="hint warn">
             <TriangleAlert class="warn-icon" aria-hidden="true" />{{ sizeNote(section) }}
           </p>
           <p v-if="leftBreakdown(section)?.length" class="breakdown">
-            未發出 <strong class="num">{{ section.left.length }}</strong> ＝
-            <template v-for="(term, index) in leftBreakdown(section)" :key="term.key">
-              <template v-if="index">{{ term.sign < 0 ? ' − ' : ' ＋ ' }}</template>
-              <template v-else-if="term.sign < 0">−</template>
-              {{ term.label }} <strong class="num">{{ term.count }}</strong>
-            </template>
+            <span class="term">未發出 <strong class="num">{{ section.left.length }}</strong> ＝</span>
+            <span v-for="(term, index) in leftBreakdown(section)" :key="term.key" class="term">
+              {{ termSign(term, index) }}{{ term.label }} <strong class="num">{{ term.count }}</strong>
+            </span>
           </p>
         </div>
 
@@ -225,7 +239,7 @@
         </div>
 
         <div v-if="section.checks.length" class="block">
-          <p class="block-title bad">待確認（{{ section.checks.length }}）</p>
+          <p :id="`checks-${section.line}`" class="block-title bad jump-target" tabindex="-1">待確認（{{ section.checks.length }}）</p>
           <ul class="check-list">
             <li v-for="check in shown(section.checks, `check-${section.line}`)" :key="check.number">
               <p class="check-head">
@@ -241,8 +255,8 @@
         </div>
 
         <div v-if="section.sales?.unrecorded.length" class="block">
-          <p class="block-title warn">
-            <TriangleAlert class="warn-icon" aria-hidden="true" />已領票但沒記票號（{{ section.sales.unrecordedTickets }} 張，{{ section.sales.unrecorded.length }} 筆訂單）
+          <p :id="`unrecorded-${section.line}`" class="block-title warn jump-target" tabindex="-1">
+            <TriangleAlert class="warn-icon" aria-hidden="true" />已領沒記票號（{{ section.sales.unrecordedTickets }} 張，{{ section.sales.unrecorded.length }} 筆訂單）
           </p>
           <p class="panel-copy">這些票的號碼不知道是哪幾張，所以會算在未發出裡；到訂單頁補記票號就會對上</p>
           <ul class="plain-list">
@@ -262,15 +276,24 @@
         <details class="grid-details" @toggle="openGrids[section.line] = $event.target.open">
           <summary><ChevronRight class="chevron" aria-hidden="true" />看每一張（{{ section.size }}）</summary>
           <template v-if="openGrids[section.line]">
-            <div class="serial-grid">
+            <div
+              :id="`grid-${section.line}`"
+              class="serial-grid"
+              role="group"
+              :aria-label="`${sectionName(section)} 每一張，用方向鍵移動`"
+              @keydown="gridKey($event, section)"
+            >
               <button
                 v-for="(state, index) in section.states"
                 :key="index"
                 type="button"
                 class="cell mono"
                 :class="[state, { picked: picked === section.from + index }]"
+                :data-index="index"
+                :tabindex="index === gridIndex(section) ? 0 : -1"
                 :aria-label="`No. ${section.from + index} ${SERIAL_STATES[state]}`"
                 :aria-pressed="picked === section.from + index"
+                @focus="gridFocus[section.line] = index"
                 @click="pick(section.from + index)"
               >
                 {{ section.from + index }}
@@ -280,6 +303,7 @@
               <p class="lookup-head">
                 <span class="state-chip" :class="pickedState(section).state">{{ SERIAL_STATES[pickedState(section).state] }}</span>
                 <span class="mono">No. {{ picked }}</span>
+                <button type="button" class="btn-sm picked-close" @click="closePicked(section)">關閉</button>
               </p>
               <p v-for="reason in pickedState(section).reasons" :key="reason" class="hint bad">{{ reason }}</p>
               <SerialRecords v-if="pickedRecords.length" :records="pickedRecords" />
@@ -291,7 +315,7 @@
 
       <!-- ---------- 不在任何一段 ---------- -->
       <section v-if="outsideCount" class="panel" aria-labelledby="outside-title">
-        <h2 id="outside-title">不在任何一段的票號（{{ outsideCount }}）</h2>
+        <h2 id="outside-title" class="jump-target" tabindex="-1">不在任何一段的票號（{{ outsideCount }}）</h2>
         <p class="panel-copy">訂單上記了，但不在上面的範圍裡：可能打錯號碼，或是還沒加進範圍的一疊票</p>
         <p v-if="stock.outside.length > 1" class="numbers mono">{{ numbersText(stock.outside.map((entry) => entry.number)) }}</p>
         <ul class="check-list">
@@ -309,7 +333,8 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { ChevronRight, TriangleAlert } from 'lucide-vue-next'
 import SerialRecords from 'src/components/admin/SerialRecords.vue'
 import { fetchCancelledOrders, fetchEveryOrder } from 'src/services/orderService'
@@ -452,19 +477,64 @@ const loadLine = computed(() => {
   return `訂單資料 ${shortTime(loadedAt.value)} 讀取，共 ${orders.value.length.toLocaleString()} 筆`
 })
 
+// read out once when a load starts and once when it ends, not on every batch
+const loadAnnouncement = computed(() => {
+  if (loading.value) return '讀取訂單中'
+  return loadError.value ? '' : loadLine.value
+})
+
+// typed ranges are not lost by leaving the page
+const leaveMessage = '票號範圍還沒存檔，確定離開？'
+onBeforeRouteLeave(() => !dirty.value || window.confirm(leaveMessage))
+function warnUnsaved(event) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = leaveMessage
+}
+
 onMounted(() => {
+  window.addEventListener('beforeunload', warnUnsaved)
   loadRanges()
   loadOrders()
 })
+
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnsaved))
 
 /* ---------- 清點 ---------- */
 
 const stock = computed(() => serialStock(parsed.value.ranges, orders.value, ticketTypes.value))
 
-async function jumpTo(line) {
+// the heading or block takes focus too, so the keyboard carries on from
+// there
+async function jumpTo(id) {
   await nextTick()
-  document.getElementById(`range-${line}`)?.scrollIntoView({ block: 'start' })
+  const target = document.getElementById(id)
+  target?.scrollIntoView({ block: 'start' })
+  target?.focus({ preventScroll: true })
 }
+
+// where the headline's problems are: the first range that has each
+const checkTarget = computed(() => {
+  const section = stock.value.sections.find((entry) => entry.checks.length)
+  return section ? `checks-${section.line}` : null
+})
+const unrecordedTarget = computed(() => {
+  const section = stock.value.sections.find((entry) => entry.sales?.unrecorded.length)
+  return section ? `unrecorded-${section.line}` : null
+})
+
+// the sign in front of a term of 未發出 ＝ …: none on the first unless it
+// takes away
+const termSign = (term, index) => (term.sign < 0 ? '− ' : index ? '＋ ' : '')
+
+// what needs someone's attention, the summary's headline
+const problems = computed(() =>
+  [
+    { key: 'check', label: '待確認', count: stock.value.totals.check, target: checkTarget.value },
+    { key: 'unrecorded', label: '已領沒記票號', count: stock.value.totals.unrecorded, target: unrecordedTarget.value },
+    { key: 'outside', label: '不在任何一段', count: outsideCount.value, target: 'outside-title' }
+  ].filter((problem) => problem.count > 0)
+)
 
 const sectionName = (section) => section.label || `No. ${section.from}–${section.to}`
 
@@ -474,7 +544,7 @@ const sizeNote = (section) =>
   `訂單共 ${section.sales.sold} 張，比這段的 ${section.size} 張多 ${section.sales.sold - section.size} 張`
 
 const unrecordedText = (entry) =>
-  entry.recorded ? `${entry.count} 張只記了 ${entry.recorded} 個號碼` : `${entry.count} 張都沒記號碼`
+  entry.recorded ? `${entry.count} 張只記了 ${entry.recorded} 個票號` : `${entry.count} 張都沒記票號`
 
 async function copyLeft(section) {
   try {
@@ -521,6 +591,29 @@ function pick(number) {
 const pickedIn = (section) => picked.value !== null && picked.value >= section.from && picked.value <= section.to
 const pickedRecords = computed(() => (picked.value === null ? [] : stock.value.records.get(picked.value) || []))
 const pickedState = (section) => numberState(pickedRecords.value, section.targets)
+
+// one tab stop per grid: arrows move between numbers (roving tabindex)
+const gridFocus = reactive({})
+const gridIndex = (section) => gridFocus[section.line] ?? (pickedIn(section) ? picked.value - section.from : 0)
+
+function gridKey(event, section) {
+  const grid = event.currentTarget
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns, Home: -section.size, End: section.size }[event.key]
+  if (step === undefined || event.target.dataset.index === undefined) return
+  event.preventDefault()
+  const next = Math.min(section.size - 1, Math.max(0, Number(event.target.dataset.index) + step))
+  gridFocus[section.line] = next
+  grid.children[next]?.focus()
+}
+
+// back to the number that was open
+function closePicked(section) {
+  const index = picked.value - section.from
+  picked.value = null
+  gridFocus[section.line] = index
+  document.querySelector(`#grid-${section.line} [data-index="${index}"]`)?.focus()
+}
 </script>
 
 <style scoped>
