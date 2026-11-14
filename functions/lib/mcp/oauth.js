@@ -53,13 +53,19 @@ export function authorizationServerMetadata(base) {
 /* ---------- redirect URIs ---------- */
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
-const BLOCKED_SCHEMES = new Set([
-  'javascript:', 'data:', 'file:', 'vbscript:', 'about:', 'blob:', 'filesystem:',
-  'ftp:', 'ws:', 'wss:', 'mailto:', 'tel:', 'sms:', 'chrome:', 'view-source:'
-])
 
-// https anywhere, http only to this computer (RFC 8252), or an app's own
-// scheme (cursor://, vscode://, ...); never a fragment or a password
+// Where a code may be sent: only the AI tools the council uses. Anyone can
+// register a client under any name, so a client sending the code to a site
+// of its own could pass for one of these on the approval page and be handed
+// everything a super admin can read. A new tool is added here, by its exact
+// host or scheme, once someone needs it.
+//   https  these hosts alone, not their subdomains
+//   http   this computer only (RFC 8252): Claude Code, VS Code
+//   other  these apps' own schemes
+export const REDIRECT_HOSTS = new Set(['claude.ai', 'claude.com', 'vscode.dev', 'insiders.vscode.dev'])
+export const REDIRECT_SCHEMES = new Set(['cursor:', 'vscode:', 'vscode-insiders:'])
+
+// Never a fragment or a password, nor a port on an https host
 export function isRedirectUri(value) {
   if (typeof value !== 'string' || !value || value.length > 2000) return false
   let url
@@ -69,10 +75,9 @@ export function isRedirectUri(value) {
     return false
   }
   if (url.hash || url.username || url.password) return false
-  if (url.protocol === 'https:') return Boolean(url.hostname)
+  if (url.protocol === 'https:') return REDIRECT_HOSTS.has(url.hostname) && !url.port
   if (url.protocol === 'http:') return LOOPBACK.has(url.hostname)
-  if (BLOCKED_SCHEMES.has(url.protocol)) return false
-  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol)
+  return REDIRECT_SCHEMES.has(url.protocol)
 }
 
 // A loopback redirect may use any port (RFC 8252 7.3): native apps take a
@@ -115,7 +120,7 @@ export function registerClient(body, key, now = Date.now()) {
     return { status: 400, body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris: 1–10 URIs' } }
   }
   if (!uris.every(isRedirectUri)) {
-    return { status: 400, body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https, http://localhost or an app scheme, with no fragment' } }
+    return { status: 400, body: { error: 'invalid_redirect_uri', error_description: 'redirect_uris must go to an AI tool this server knows (REDIRECT_HOSTS and REDIRECT_SCHEMES in oauth.js) or to http://localhost, with no fragment' } }
   }
   const method = data.token_endpoint_auth_method || 'none'
   if (!AUTH_METHODS.includes(method)) return registrationError(`token_endpoint_auth_method must be one of ${AUTH_METHODS.join(', ')}`)
@@ -161,6 +166,10 @@ export function startAuthorization(query, key, siteUrl, now = Date.now()) {
   const redirectUri = q.redirect_uri || (client.r.length === 1 ? client.r[0] : '')
   if (!redirectUri || !client.r.some((registered) => redirectMatches(registered, redirectUri))) {
     return { status: 400, message: 'redirect_uri 與這個 AI 工具登記的不同，請在工具裡移除這個連線再重新加入' }
+  }
+  // a client registered before its address was taken off the list
+  if (!isRedirectUri(redirectUri)) {
+    return { status: 400, message: '這個 AI 工具要前往的網址不在允許的名單內，無法授權；如果是班聯會要用的工具，請聯繫開發者加入' }
   }
 
   const fail = (error, description) => ({
