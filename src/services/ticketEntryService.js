@@ -5,7 +5,8 @@ import { db, functions } from 'src/boot/firebase'
 // 入場驗票 (/admin/entry, functions/lib/ticketEntries.js): staff look a paper
 // ticket up by its number, let it in, or undo an entry made by mistake.
 // Entries are written only by the functions; staff read them for the
-// count and the list of recent entries (firestore.rules).
+// count, the list of recent entries and the page's own copy of who is in
+// (firestore.rules).
 //   ticketEntries/{stack#number}  { stack, name, serial, orderId,
 //        customerName, unregistered, active, enteredAt / ByUid / ByName,
 //        undoneAt / ByUid / ByName, updatedAt }
@@ -13,11 +14,19 @@ import { db, functions } from 'src/boot/firebase'
 const lookupCallable = httpsCallable(functions, 'lookupTicketEntry')
 const markCallable = httpsCallable(functions, 'markTicketEntry')
 const undoCallable = httpsCallable(functions, 'undoTicketEntry')
+const indexCallable = httpsCallable(functions, 'ticketEntryIndex')
 
 // [{ serial, tickets }] for each number asked, in that order
 export async function lookupTickets(serials) {
   const { data } = await lookupCallable({ serials })
   return data.results
+}
+
+// every ticket recorded on an order, the caught 黃牛紀錄 and the print run,
+// for the page's own copy (createEntryIndex in src/utils/ticketEntries.js)
+export async function fetchEntryIndex() {
+  const { data } = await indexCallable()
+  return data
 }
 
 // a ticket the lookup found ({ serial, stack, order }), or a number on no
@@ -60,6 +69,16 @@ export function watchRecentEntries(onChange, onError, count = 20) {
   return onSnapshot(
     query(collection(db, 'ticketEntries'), orderBy('updatedAt', 'desc'), limit(count)),
     (snapshot) => onChange(snapshot.docs.map(entryOf)),
+    onError
+  )
+}
+
+// the tickets in now, as a Map of entry id → entry, kept up to date; returns
+// the unsubscribe
+export function watchActiveEntries(onChange, onError) {
+  return onSnapshot(
+    query(collection(db, 'ticketEntries'), where('active', '==', true)),
+    (snapshot) => onChange(new Map(snapshot.docs.map((doc) => [doc.id, entryOf(doc)]))),
     onError
   )
 }

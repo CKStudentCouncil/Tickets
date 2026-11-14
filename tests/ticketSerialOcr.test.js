@@ -1,150 +1,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  FIND_MAX,
   SERIAL_DIGITS,
   chooseSerial,
-  cutRegion,
-  cutSerial,
-  findSerialBox,
-  isInk,
-  isPaper,
+  labelStrips,
+  labelWay,
   pickSerial,
   readKey,
-  scaleBox,
+  readSerial,
   serialStrip,
-  upsideDown,
-  whiteBalance
+  upsideDown
 } from '../src/utils/ticketSerialOcr.js'
+import { flatLabel } from '../src/utils/ticketLabel.js'
+import { INK, PAPER, partOf, scene } from './ticketScene.js'
 
-// Colours measured on a photo of a COSMOS ticket (ticketsample.jpg)
-const INK = [224, 70, 70]
-const PAPER = [240, 236, 228]
-const ART = [40, 34, 30]
-const ORANGE = [240, 180, 96]
-
-// A picture `width` × `height` of the ticket's dark art with the number's
-// white label in it, turned `angle` degrees about (cx, cy): four digits drawn
-// as rings `digit` px tall, as a 0 is. `ink`: their colour; `label`: false
-// leaves the paper out
-function scene({ width = 480, height = 360, cx = 240, cy = 180, angle = 0, digit = 40, ink = INK, label = true, tint = [1, 1, 1], extra } = {}) {
-  const data = new Uint8ClampedArray(width * height * 4)
-  const t = (-angle * Math.PI) / 180
-  const w = digit * 0.6
-  const gap = digit * 0.2
-  const row = SERIAL_DIGITS * w + (SERIAL_DIGITS - 1) * gap
-  const stroke = Math.max(2, digit * 0.12)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      // the spot in the label's own, level frame
-      const u = (x - cx) * Math.cos(t) - (y - cy) * Math.sin(t)
-      const v = (x - cx) * Math.sin(t) + (y - cy) * Math.cos(t)
-      let colour = extra?.(x, y) || ART
-      if (label && Math.abs(u) <= row / 2 + digit * 0.8 && Math.abs(v) <= digit) colour = PAPER
-      const k = Math.floor((u + row / 2) / (w + gap))
-      const du = u + row / 2 - k * (w + gap)
-      if (k >= 0 && k < SERIAL_DIGITS && du <= w && Math.abs(v) <= digit / 2) {
-        const inside = du > stroke && du < w - stroke && Math.abs(v) < digit / 2 - stroke
-        if (!inside) colour = ink
-      }
-      const p = (y * width + x) * 4
-      data[p] = colour[0] * tint[0]
-      data[p + 1] = colour[1] * tint[1]
-      data[p + 2] = colour[2] * tint[2]
-      data[p + 3] = 255
-    }
-  }
-  return { data, width, height }
-}
-
-const degrees = (radians) => (((radians * 180) / Math.PI) % 180 + 180) % 180
-
-test('the red ink is told from the ticket\'s art, its gold, skin and paper', () => {
-  assert.equal(isInk(...INK), true)
-  assert.equal(isInk(192, 96, 80), true)
-  assert.equal(isInk(208, 112, 80), true)
-  for (const colour of [ORANGE, [240, 160, 80], [224, 144, 80], ART, PAPER, [220, 170, 140], [200, 60, 200], [60, 60, 200], [70, 20, 20]]) {
-    assert.equal(isInk(...colour), false, String(colour))
-  }
-  assert.equal(isPaper(...PAPER, 120), true)
-  assert.equal(isPaper(...ART, 120), false)
-  assert.equal(isPaper(...ORANGE, 120), false)
+test('which way up, by the small letters above the label', () => {
+  const upright = scene({ angle: 12 })
+  assert.equal(labelWay(upright.image, upright.corners).turn, 0)
+  // the same corners the other way round: as found on a ticket upside down
+  const [a, b, c, d] = upright.corners
+  assert.equal(labelWay(upright.image, [c, d, a, b]).turn, 180)
+  const way = labelWay(upright.image, upright.corners)
+  assert.ok(way.above > 0.25 && way.below < 0.1, `${way.above} ${way.below}`)
+  // a ticket without the letters: not known
+  const bare = scene({ print: false })
+  assert.equal(labelWay(bare.image, bare.corners).turn, null)
+  // letters both sides (glare, another print): not known either
+  const both = scene({ extra: (x, y) => (y > 302 && y < 312 && x > 360 && x < 440 && x % 8 < 4 ? PAPER : null) })
+  assert.equal(labelWay(both.image, both.corners).turn, null)
 })
 
-test('the white balance makes the brightest part white, as under warm light', () => {
-  const warm = scene({ tint: [0.75, 0.5, 0.25] })
-  const gains = whiteBalance(warm)
-  assert.ok(gains[2] > gains[1] && gains[1] > gains[0], String(gains))
-  assert.deepEqual(whiteBalance(scene()).map((gain) => Math.round(gain * 10) / 10), [1, 1, 1.1])
-})
-
-test('the number is found where it is, level or turned', () => {
-  const level = findSerialBox(scene())
-  assert.ok(level)
-  assert.ok(Math.abs(level.cx - 240) < 8 && Math.abs(level.cy - 180) < 8, `${level.cx}, ${level.cy}`)
-  assert.ok(degrees(level.angle) < 5 || degrees(level.angle) > 175, String(degrees(level.angle)))
-  assert.ok(level.length > level.thickness * 2)
-  assert.ok(level.paper > 0.8)
-
-  // a ticket held upright has the number on its side
-  const upright = findSerialBox(scene({ angle: 90, cx: 300, cy: 150 }))
-  assert.ok(Math.abs(degrees(upright.angle) - 90) < 5, String(degrees(upright.angle)))
-  assert.ok(Math.abs(upright.cx - 300) < 8 && Math.abs(upright.cy - 150) < 8)
-  assert.ok(upright.height > upright.width)
-
-  const tilted = findSerialBox(scene({ angle: 30 }))
-  assert.ok(Math.abs(degrees(tilted.angle) - 30) < 6, String(degrees(tilted.angle)))
-})
-
-test('under warm or dim light too', () => {
-  assert.ok(findSerialBox(scene({ tint: [0.75, 0.5, 0.25] })))
-  assert.ok(findSerialBox(scene({ tint: [0.35, 0.35, 0.35] })))
-})
-
-test('no number: red off paper, gold art, or nothing at all', () => {
-  assert.equal(findSerialBox(scene({ label: false })), null)
-  assert.equal(findSerialBox(scene({ ink: ORANGE })), null)
-  assert.equal(findSerialBox(scene({ label: false, ink: ART })), null)
-  assert.equal(findSerialBox({ data: new Uint8ClampedArray(0), width: 0, height: 0 }), null)
-  // a red mark on paper the shape of no row of digits
-  const square = scene({ label: false, extra: (x, y) => (Math.abs(x - 100) < 30 && Math.abs(y - 100) < 30 ? (Math.abs(x - 100) < 12 && Math.abs(y - 100) < 12 ? INK : PAPER) : null) })
-  assert.equal(findSerialBox(square), null)
-})
-
-test('the row is cut out level, from the full picture, and its ink is black on white', () => {
-  // found on a copy half the size
-  const big = scene({ width: 960, height: 720, cx: 400, cy: 420, angle: 90, digit: 80 })
-  const small = scene({ width: 480, height: 360, cx: 200, cy: 210, angle: 90, digit: 40 })
-  const box = findSerialBox(small)
-  const full = scaleBox(box, 2)
-  assert.ok(Math.abs(full.cx - 400) < 16 && Math.abs(full.cy - 420) < 16)
-  const region = cutRegion(full, big)
-  assert.ok(region.x >= 0 && region.y >= 0 && region.x + region.width <= 960 && region.y + region.height <= 720)
-
-  // the region alone, as the page reads it off a canvas
-  const part = { width: region.width, height: region.height, data: new Uint8ClampedArray(region.width * region.height * 4) }
-  for (let y = 0; y < region.height; y++) {
-    const from = ((region.y + y) * big.width + region.x) * 4
-    part.data.set(big.data.subarray(from, from + region.width * 4), y * region.width * 4)
-  }
-  const level = cutSerial(part, scaleBox(full, 1, [region.x, region.y]), 0.7)
-  assert.ok(level.width > level.height * 2, `${level.width} × ${level.height}`)
-
-  const strip = serialStrip(level, 0, box.gains)
+test('the strip Tesseract reads: the ink black on white, marks shorter than digits left out', () => {
+  const { image, corners } = scene({ long: 200, cx: 320 })
+  const strip = serialStrip(flatLabel(image, corners, { width: 264, s0: 0.04, s1: 0.96, t0: 0.08, t1: 0.92 }))
   const black = (x, y) => strip.data[(y * strip.width + x) * 4] === 0
   let ink = 0
   for (let y = 0; y < strip.height; y++) for (let x = 0; x < strip.width; x++) if (black(x, y)) ink++
-  assert.ok(ink > 200, String(ink))
+  assert.ok(ink > 1500 && ink < strip.width * strip.height * 0.4, String(ink))
   // the border is paper
   for (let x = 0; x < strip.width; x++) assert.equal(black(x, 0), false)
+  for (let y = 0; y < strip.height; y++) assert.equal(black(0, y), false)
 
-  // half round: the same marks, turned
-  const turned = serialStrip(level, 180, box.gains)
-  for (const [x, y] of [[strip.width / 2, strip.height / 2], [20, 30], [strip.width - 40, strip.height - 25]].map(([x, y]) => [Math.floor(x), Math.floor(y)])) {
-    assert.equal(turned.data[((strip.height - 1 - y) * strip.width + strip.width - 1 - x) * 4], strip.data[(y * strip.width + x) * 4])
-  }
-})
-
-test('marks shorter than the digits are left out of the strip', () => {
   // the digits, and a thin red line along the label's edge
   const width = 200
   const height = 60
@@ -153,15 +50,86 @@ test('marks shorter than the digits are left out of the strip', () => {
     for (let x = 0; x < width; x++) {
       const digit = y >= 15 && y < 45 && x % 40 >= 10 && x % 40 < 16
       const line = y === 5 && x > 20 && x < 120
-      const colour = digit || line ? INK : PAPER
-      data.set([...colour, 255], (y * width + x) * 4)
+      data.set([...(digit || line ? INK : PAPER), 255], (y * width + x) * 4)
     }
   }
-  const strip = serialStrip({ data, width, height })
-  const pad = (strip.width - width) / 2
-  const at = (x, y) => strip.data[((y + pad) * strip.width + x + pad) * 4]
+  const marks = serialStrip({ data, width, height })
+  const pad = (marks.width - width) / 2
+  const at = (x, y) => marks.data[((y + pad) * marks.width + x + pad) * 4]
   assert.equal(at(12, 30), 0)
   assert.equal(at(50, 5), 255)
+})
+
+test('a label is read the way up its print says, or both ways when it does not say', () => {
+  // a ticket upside down, its corners as the finder gives them: from the
+  // picture's left, so the label's last corners first
+  const { image, corners: [a, b, c, d] } = scene({ angle: 180, cx: 260 })
+  const corners = [c, d, a, b]
+  const known = labelStrips(image, corners)
+  assert.equal(known.way.turn, 180)
+  assert.deepEqual(known.strips.map((strip) => strip.turn), [180])
+  const bare = scene({ print: false })
+  assert.deepEqual(labelStrips(bare.image, bare.corners).strips.map((strip) => strip.turn), [0, 180])
+  assert.deepEqual(labelStrips(image, corners, [0]).strips.map((strip) => strip.turn), [0])
+})
+
+// readSerial on a drawn ticket, with `texts` what Tesseract reads off each
+// strip in turn
+async function readScene(options, texts) {
+  const big = scene({ width: 1920, height: 1440, cx: 1200, cy: 780, long: 330, ...options })
+  const small = scene({ width: FIND_MAX, height: 480, cx: 400, cy: 260, long: 110, ...options })
+  const regions = []
+  const strips = []
+  const read = await readSerial({
+    small: small.image,
+    width: 1920,
+    height: 1440,
+    partOf(region) {
+      regions.push(region)
+      return partOf(big.image, region)
+    },
+    recognize: async (strip) => {
+      strips.push(strip)
+      return texts[strips.length - 1] || { text: '', confidence: 0 }
+    }
+  })
+  return { read, regions, strips }
+}
+
+test('the number in a picture: found small, cut from the full picture, read once', async () => {
+  const { read, regions, strips } = await readScene({ angle: 20 }, [{ text: '0620\n', confidence: 93 }])
+  assert.equal(read.serial, '0620')
+  assert.equal(read.confidence, 93)
+  assert.equal(read.wayKnown, true)
+  // the print said which way up: 0290 is not asked about
+  assert.deepEqual(read.alternatives, [])
+  assert.equal(strips.length, 1)
+  assert.equal(regions.length, 1)
+  const [region] = regions
+  assert.ok(region.x >= 0 && region.y >= 0 && region.x + region.width <= 1920 && region.y + region.height <= 1440)
+  // where the label is, in fractions of the picture
+  assert.ok(Math.abs(read.box.x + read.box.width / 2 - 400 / 640) < 0.02 && Math.abs(read.box.y + read.box.height / 2 - 260 / 480) < 0.02)
+  // the strip has the four digits' ink
+  const [strip] = strips
+  let ink = 0
+  for (let i = 0; i < strip.width * strip.height; i++) if (strip.data[i * 4] === 0) ink++
+  assert.ok(ink > 1500, String(ink))
+})
+
+test('without the print both ways are read; with it misleading, the other way after', async () => {
+  const bare = await readScene({ print: false }, [{ text: '0290', confidence: 80 }, { text: '0620', confidence: 91 }])
+  assert.equal(bare.strips.length, 2)
+  assert.deepEqual([bare.read.serial, bare.read.wayKnown, bare.read.alternatives], ['0620', false, ['0290']])
+
+  // nothing the way the print says: the other way, and no longer sure of it
+  const misled = await readScene({}, [{ text: '09', confidence: 20 }, { text: '0620', confidence: 90 }])
+  assert.equal(misled.strips.length, 2)
+  assert.deepEqual([misled.read.serial, misled.read.wayKnown, misled.read.alternatives], ['0620', false, ['0290']])
+
+  const nothing = await readScene({}, [])
+  assert.equal(nothing.read, null)
+  assert.equal((await readScene({ digits: false }, [{ text: '0620', confidence: 99 }])).read, null)
+  assert.equal(await readSerial({ small: { data: new Uint8ClampedArray(0), width: 0, height: 0 }, width: 0, height: 0 }), null)
 })
 
 test('a number upside down, and the reads of both ways up', () => {
@@ -180,6 +148,9 @@ test('a number upside down, and the reads of both ways up', () => {
   assert.deepEqual(pickSerial([{ text: '0734', confidence: 90 }]), { serial: '0734', confidence: 90, alternatives: [] })
   assert.equal(pickSerial([{ text: '10620', confidence: 90 }, { text: '', confidence: 0 }]), null)
   assert.equal(pickSerial([]), null)
+  assert.equal(SERIAL_DIGITS, 4)
+  // the way up is known: one read, and no other number
+  assert.deepEqual(pickSerial([{ text: '0620', confidence: 96 }], 4, { wayKnown: true }), { serial: '0620', confidence: 96, alternatives: [] })
 })
 
 test('which way up, by the number the stack is at', () => {

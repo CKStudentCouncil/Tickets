@@ -1,346 +1,57 @@
-// 入場驗票 (/admin/entry): reads the number printed on a paper ticket, in the
-// browser, so door staff need not type it. The COSMOS tickets have it in red
-// on a small white label (0620), which is what this looks for:
+// 入場驗票 (/admin/entry) and the pickup desk: reads the number printed on a
+// paper ticket, in the browser, so staff need not type it. The COSMOS tickets
+// have it in red on a small white label (0620):
 //
-// 1. The picture's white balance, from its brightest parts: under the warm
-//    or dim light of a venue the label is still white, and its ink red.
-// 2. Red ink: pixels whose red is well above both green and blue, with green
-//    and blue close together. The orange and gold of the ticket's art have
-//    green well above blue, skin is not saturated enough, and the label's
-//    white paper has no colour at all.
-// 3. The number: ink in cells of a coarse grid, joined across the gaps
-//    between digits; of the joined patches shaped like a row of digits (at
-//    any angle), the one with the most ink that sits on white paper. A red
-//    patch on the art or a hand is not on paper.
-// 4. That row cut out of the full picture and turned level, its ink black on
-//    white, and read by Tesseract as one line of digits both ways up. The way
-//    that reads a whole number with the most confidence wins.
+// 1. The label is found in a small copy of the picture and cut out flat from
+//    the full one (src/utils/ticketLabel.js).
+// 2. Which way up: the ticket prints a line of small white letters above the
+//    label and nothing below it. A ticket held upside down is turned back, so
+//    0620 is never taken for 0290. Where neither side has the line (another
+//    ticket design, glare), both ways are read as before.
+// 3. The label's ink black on white, read by Tesseract as one line of digits.
 //
-// The steps up to Tesseract are pure (RGBA pixels in, numbers out) and are
-// tested in tests/ticketSerialOcr.test.js. Staff still compare the number
+// Everything up to Tesseract is pure (RGBA pixels in, numbers out) and tested
+// in tests/ticketSerialOcr.test.js; scripts/measure-ticket-ocr.mjs measures
+// the whole of it on photos of real tickets. Staff still compare the number
 // with the ticket in their hand before letting anyone in.
+import { findLabels, flatLabel, labelRegion, refineCorners, scaleCorners } from './ticketLabel.js'
 
 // how many digits the printed numbers have (0301–1526 are printed 0301)
 export const SERIAL_DIGITS = 4
 
-// ---------- pixels ----------
+// ---------- which way up ----------
 
-// the red ink of the number (white-balanced values)
-export function isInk(r, g, b) {
-  const max = Math.max(r, g, b)
-  if (r !== max || max < 80) return false
-  const spread = max - Math.min(g, b)
-  if (spread < 50 || spread < max * 0.4) return false
-  // red, not orange (green well above blue) or magenta (blue above green)
-  return Math.abs(g - b) < spread * 0.35
-}
+// The letters printed above the label are this far from it, in label
+// heights; the same band below it is bare art
+const PRINT_BAND = [0.18, 0.62]
 
-// white or grey paper: bright enough, with no colour
-export function isPaper(r, g, b, floor) {
-  const max = Math.max(r, g, b)
-  const min = Math.min(r, g, b)
-  return min >= floor && max - min <= Math.max(28, max * 0.22)
-}
-
-// Per-channel gains that make the picture's brightest parts white: [r, g, b]
-// (1 when there is nothing to correct; at most 5, as tungsten light leaves
-// little blue)
-export function whiteBalance({ data, width, height }) {
-  const counts = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]
-  const step = Math.max(1, Math.floor((width * height) / 40000))
-  let total = 0
-  for (let i = 0; i < width * height; i += step) {
-    const p = i * 4
-    counts[0][data[p]]++
-    counts[1][data[p + 1]]++
-    counts[2][data[p + 2]]++
-    total++
-  }
-  return counts.map((channel) => {
-    // each channel's 98th percentile is taken as white
-    let seen = 0
-    for (let value = 255; value > 0; value--) {
-      seen += channel[value]
-      if (seen >= total * 0.02) return Math.min(5, Math.max(1, 245 / value))
-    }
-    return 1
-  })
-}
-
-const balanced = (data, p, gains) => [
-  Math.min(255, data[p] * gains[0]),
-  Math.min(255, data[p + 1] * gains[1]),
-  Math.min(255, data[p + 2] * gains[2])
-]
-
-// ---------- finding the number ----------
-
-// The places in the picture (RGBA `data`, `width`, `height`) that may be the
-// number, likeliest first, at most `limit` of them:
-//   cx, cy            the middle of its digits
-//   angle             the direction they run in, in radians (0: left to
-//                     right, or right to left: which way up is not known)
-//   length, thickness the digits' extent along and across that direction
-//   x, y, width, height  the box around them, level
-//   ink, paper, gains how much ink, the share of paper around it, and the
-//                     white balance it was found with
-export function findSerialBoxes(image, { cell: cellSize, limit = 2 } = {}) {
-  const { data, width, height } = image
-  if (!width || !height) return []
-  const gains = whiteBalance(image)
-  const cell = cellSize || Math.max(2, Math.round(Math.max(width, height) / 240))
-  const cols = Math.ceil(width / cell)
-  const rows = Math.ceil(height / cell)
-
-  // ink pixels per cell
-  const ink = new Uint16Array(cols * rows)
-  for (let y = 0; y < height; y++) {
-    const row = Math.floor(y / cell) * cols
-    for (let x = 0; x < width; x++) {
-      const [r, g, b] = balanced(data, (y * width + x) * 4, gains)
-      if (isInk(r, g, b)) ink[row + Math.floor(x / cell)]++
-    }
-  }
-  const least = Math.max(2, Math.round(cell * cell * 0.06))
-  const inky = new Uint8Array(cols * rows)
-  for (let i = 0; i < inky.length; i++) inky[i] = ink[i] >= least ? 1 : 0
-
-  // joined across the gaps between digits: any cell within `reach` of ink
-  const reach = 2
-  const joined = new Uint8Array(cols * rows)
-  for (let cy = 0; cy < rows; cy++) {
-    for (let cx = 0; cx < cols; cx++) {
-      if (!inky[cy * cols + cx]) continue
-      for (let ny = Math.max(0, cy - reach); ny <= Math.min(rows - 1, cy + reach); ny++) {
-        for (let nx = Math.max(0, cx - reach); nx <= Math.min(cols - 1, cx + reach); nx++) joined[ny * cols + nx] = 1
-      }
-    }
-  }
-
-  // each joined patch: its cells with ink, as [x, y, ink] in pixels
-  const seen = new Uint8Array(cols * rows)
-  const patches = []
-  const stack = []
-  for (let start = 0; start < joined.length; start++) {
-    if (!joined[start] || seen[start]) continue
-    const cells = []
-    seen[start] = 1
-    stack.push(start)
-    while (stack.length) {
-      const i = stack.pop()
-      const cx = i % cols
-      const cy = (i - cx) / cols
-      if (inky[i]) cells.push([(cx + 0.5) * cell, (cy + 0.5) * cell, ink[i]])
-      const next = [cx > 0 && i - 1, cx < cols - 1 && i + 1, cy > 0 && i - cols, cy < rows - 1 && i + cols]
-      for (const n of next) {
-        if (n === false || !joined[n] || seen[n]) continue
-        seen[n] = 1
-        stack.push(n)
-      }
-    }
-    patches.push(cells)
-  }
-
-  const floor = paperFloor(image, gains)
-  const found = []
-  for (const cells of patches) {
-    const shape = shapeOf(cells, cell)
-    if (!shape || shape.ink < 24) continue
-    // a row of 3 to 6 digits; a lone mark or a long line is not one
-    const ratio = shape.length / Math.max(1, shape.thickness)
-    if (ratio < 1.6 || ratio > 7 || shape.thickness < 6) continue
-    // the ink must fill a fair part of its row, as digits do
-    if (shape.ink < shape.length * shape.thickness * 0.06) continue
-    const paper = paperShare(image, shape, floor, gains)
-    if (paper < 0.45) continue
-    found.push({ ...shape, paper, score: shape.ink * paper })
-  }
-  return found
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ score, ...shape }) => ({ ...shape, ...levelBox(shape, width, height), gains }))
-}
-
-// the likeliest place of the number, or null
-export const findSerialBox = (image, options) => findSerialBoxes(image, { ...options, limit: 1 })[0] || null
-
-// The brightness paper must have, white-balanced: half of the bright end
-function paperFloor({ data, width, height }, gains) {
+// How much of a band next to the label is as bright as letters, 0–1: its
+// brighter parts against its darker, as a share of the paper's own white
+function printIn(part, corners, t0, t1, white) {
+  const band = flatLabel(part, corners, { width: 96, s0: 0.1, s1: 0.9, t0, t1 })
   const counts = new Uint32Array(256)
-  let total = 0
-  const step = Math.max(1, Math.floor((width * height) / 40000))
-  for (let i = 0; i < width * height; i += step) {
-    const [r, g, b] = balanced(data, i * 4, gains)
-    counts[Math.round(Math.min(r, g, b))]++
-    total++
-  }
-  let seen = 0
-  for (let value = 255; value >= 0; value--) {
-    seen += counts[value]
-    if (seen >= total * 0.02) return Math.max(70, Math.round(value * 0.55))
-  }
-  return 70
+  const n = band.width * band.height
+  for (let i = 0; i < n; i++) counts[band.data[i * 4]]++
+  const dark = percentile(counts, n, 0.2)
+  return white > dark ? Math.max(0, (percentile(counts, n, 0.9) - dark) / (white - dark)) : 0
 }
 
-// A patch's direction and extent: its ink cells' main axis (weighted by
-// ink), and how far they reach along and across it
-function shapeOf(cells, cell) {
-  let weight = 0
-  let mx = 0
-  let my = 0
-  for (const [x, y, w] of cells) {
-    weight += w
-    mx += x * w
-    my += y * w
-  }
-  if (!weight) return null
-  mx /= weight
-  my /= weight
-  let sxx = 0
-  let syy = 0
-  let sxy = 0
-  for (const [x, y, w] of cells) {
-    sxx += (x - mx) ** 2 * w
-    syy += (y - my) ** 2 * w
-    sxy += (x - mx) * (y - my) * w
-  }
-  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy)
-  const ux = Math.cos(angle)
-  const uy = Math.sin(angle)
-  let u0 = Infinity
-  let u1 = -Infinity
-  let v0 = Infinity
-  let v1 = -Infinity
-  for (const [x, y] of cells) {
-    const u = (x - mx) * ux + (y - my) * uy
-    const v = -(x - mx) * uy + (y - my) * ux
-    u0 = Math.min(u0, u)
-    u1 = Math.max(u1, u)
-    v0 = Math.min(v0, v)
-    v1 = Math.max(v1, v)
-  }
-  // a cell's own size, as the cells stand for the pixels around them
-  const uc = (u0 + u1) / 2
-  const vc = (v0 + v1) / 2
-  return {
-    cx: mx + uc * ux - vc * uy,
-    cy: my + uc * uy + vc * ux,
-    angle,
-    length: u1 - u0 + cell,
-    thickness: v1 - v0 + cell,
-    ink: weight
-  }
-}
-
-// the level box around a turned row
-function levelBox({ cx, cy, angle, length, thickness }, width, height) {
-  const c = Math.abs(Math.cos(angle))
-  const s = Math.abs(Math.sin(angle))
-  const w = length * c + thickness * s
-  const h = length * s + thickness * c
-  const x = Math.max(0, Math.floor(cx - w / 2))
-  const y = Math.max(0, Math.floor(cy - h / 2))
-  return {
-    x,
-    y,
-    width: Math.min(width, Math.ceil(cx + w / 2)) - x,
-    height: Math.min(height, Math.ceil(cy + h / 2)) - y
-  }
-}
-
-// Of the pixels around the digits that are no ink, the share that is paper
-function paperShare({ data, width, height }, shape, floor, gains) {
-  const margin = shape.thickness * 0.3
-  const half = { u: shape.length / 2 + margin, v: shape.thickness / 2 + margin }
-  const ux = Math.cos(shape.angle)
-  const uy = Math.sin(shape.angle)
-  const steps = 60
-  let paper = 0
-  let other = 0
-  for (let i = 0; i <= steps; i++) {
-    for (let j = 0; j <= steps / 3; j++) {
-      const u = -half.u + (2 * half.u * i) / steps
-      const v = -half.v + (2 * half.v * j) / (steps / 3)
-      const x = Math.round(shape.cx + u * ux - v * uy)
-      const y = Math.round(shape.cy + u * uy + v * ux)
-      if (x < 0 || y < 0 || x >= width || y >= height) continue
-      const [r, g, b] = balanced(data, (y * width + x) * 4, gains)
-      if (isInk(r, g, b)) continue
-      if (isPaper(r, g, b, floor)) paper++
-      else other++
-    }
-  }
-  return paper + other ? paper / (paper + other) : 0
+// Which way up a label is, by the line of letters printed above it:
+// { turn: 0 | 180 | null, above, below }. `turn` is how far to turn the label
+// to read it; null when neither side, or both, has the line
+export function labelWay(part, corners) {
+  const inside = flatLabel(part, corners, { width: 48 })
+  const counts = new Uint32Array(256)
+  const n = inside.width * inside.height
+  for (let i = 0; i < n; i++) counts[inside.data[i * 4]]++
+  const white = percentile(counts, n, 0.75)
+  const above = printIn(part, corners, -PRINT_BAND[1], -PRINT_BAND[0], white)
+  const below = printIn(part, corners, 1 + PRINT_BAND[0], 1 + PRINT_BAND[1], white)
+  const clear = (side, other) => side >= 0.25 && other <= side * 0.4
+  return { turn: clear(above, below) ? 0 : clear(below, above) ? 180 : null, above, below }
 }
 
 // ---------- the strip Tesseract reads ----------
-
-// The box found on a copy `scale` times the size of the picture it is cut
-// from, as it lies in that picture; `offset` [x, y] when only a part of the
-// picture is given
-export function scaleBox(box, scale, [ox, oy] = [0, 0]) {
-  return {
-    ...box,
-    cx: box.cx * scale - ox,
-    cy: box.cy * scale - oy,
-    length: box.length * scale,
-    thickness: box.thickness * scale,
-    x: box.x * scale - ox,
-    y: box.y * scale - oy,
-    width: box.width * scale,
-    height: box.height * scale
-  }
-}
-
-// the part of a picture (`width` × `height`) the row is cut from, with room
-// around it: { x, y, width, height }
-export function cutRegion(box, { width, height }) {
-  const margin = box.thickness * 0.6
-  const x = Math.max(0, Math.floor(box.x - margin))
-  const y = Math.max(0, Math.floor(box.y - margin))
-  return {
-    x,
-    y,
-    width: Math.max(1, Math.min(width, Math.ceil(box.x + box.width + margin)) - x),
-    height: Math.max(1, Math.min(height, Math.ceil(box.y + box.height + margin)) - y)
-  }
-}
-
-// The row of digits cut out of a picture (RGBA) and turned level, `zoom`
-// times its size, with a little paper around it: { data, width, height }
-export function cutSerial({ data, width, height }, box, zoom = 1) {
-  // blur and the cells' coarseness can cut a digit at either end short
-  const marginU = box.thickness * 0.6
-  const marginV = box.thickness * 0.3
-  const W = Math.max(1, Math.round((box.length + marginU * 2) * zoom))
-  const H = Math.max(1, Math.round((box.thickness + marginV * 2) * zoom))
-  const out = new Uint8ClampedArray(W * H * 4)
-  const ux = Math.cos(box.angle)
-  const uy = Math.sin(box.angle)
-  for (let j = 0; j < H; j++) {
-    const v = (j + 0.5) / zoom - H / zoom / 2
-    for (let i = 0; i < W; i++) {
-      const u = (i + 0.5) / zoom - W / zoom / 2
-      // bilinear, from the turned spot
-      const x = box.cx + u * ux - v * uy - 0.5
-      const y = box.cy + u * uy + v * ux - 0.5
-      const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)))
-      const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)))
-      const x1 = Math.min(width - 1, x0 + 1)
-      const y1 = Math.min(height - 1, y0 + 1)
-      const fx = Math.max(0, Math.min(1, x - x0))
-      const fy = Math.max(0, Math.min(1, y - y0))
-      const q = (j * W + i) * 4
-      for (let c = 0; c < 3; c++) {
-        const top = data[(y0 * width + x0) * 4 + c] * (1 - fx) + data[(y0 * width + x1) * 4 + c] * fx
-        const bottom = data[(y1 * width + x0) * 4 + c] * (1 - fx) + data[(y1 * width + x1) * 4 + c] * fx
-        out[q + c] = top * (1 - fy) + bottom * fy
-      }
-      out[q + 3] = 255
-    }
-  }
-  return { data: out, width: W, height: H }
-}
 
 // a value's `share` percentile in a channel's histogram
 function percentile(counts, total, share) {
@@ -352,24 +63,25 @@ function percentile(counts, total, share) {
   return 255
 }
 
-// The cut-out row (RGBA, level) as Tesseract reads it: the ink black on
-// white, turned half round when `turn` is 180, with a white border.
+// The flat label (RGBA) as Tesseract reads it: the ink black on white, with
+// a white border.
 // The ink is where green and blue drop well below the paper's while red
 // stays: sharper than the red itself, which cameras keep at half the
-// resolution. The ticket's dark art around the label has no red left. How
-// far they must drop follows the strip's contrast (Otsu), as blur leaves the
-// thin strokes of a 0 only a little darker than the paper.
-export function serialStrip({ data, width, height }, turn = 0, gains = [1, 1, 1]) {
+// resolution. The ticket's dark art at the label's edges has no red left.
+// How far they must drop follows the label's contrast (Otsu), as blur leaves
+// the thin strokes of a 0 only a little darker than the paper.
+export function serialStrip({ data, width, height }) {
   const n = width * height
   const red = new Uint32Array(256)
   const cool = new Uint32Array(256)
   const values = new Float32Array(n * 2)
   for (let i = 0; i < n; i++) {
-    const [r, g, b] = balanced(data, i * 4, gains)
+    const r = data[i * 4]
+    const c = (data[i * 4 + 1] + data[i * 4 + 2]) / 2
     values[i * 2] = r
-    values[i * 2 + 1] = (g + b) / 2
-    red[Math.round(r)]++
-    cool[Math.round((g + b) / 2)]++
+    values[i * 2 + 1] = c
+    red[r]++
+    cool[Math.round(c)]++
   }
   // the paper is most of the strip, and its brightest part
   const paperRed = Math.max(60, percentile(red, n, 0.8))
@@ -394,9 +106,8 @@ export function serialStrip({ data, width, height }, turn = 0, gains = [1, 1, 1]
   const out = new Uint8ClampedArray(W * H * 4).fill(255)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
+      const q = ((y + pad) * W + x + pad) * 4
       if (!ink[y * width + x]) continue
-      const [tx, ty] = turn === 180 ? [width - 1 - x, height - 1 - y] : [x, y]
-      const q = ((ty + pad) * W + tx + pad) * 4
       out[q] = out[q + 1] = out[q + 2] = 0
     }
   }
@@ -475,14 +186,15 @@ export function upsideDown(serial) {
   return digits.map((digit) => UPSIDE_DOWN[digit]).join('')
 }
 
-// What Tesseract read each way up, [{ text, confidence }], as one number:
-// { serial, confidence, alternatives } of the surest read that is a whole
-// number of `digits` digits, or null. Which way up a ticket is held cannot be
-// told from its digits alone (0620 upside down reads as 0290 just as
-// surely), so `alternatives` are the other numbers it may be: what the other
-// way read, and the number upside down. The lookup keeps those that are a
-// ticket.
-export function pickSerial(reads, digits = SERIAL_DIGITS) {
+// What Tesseract read ([{ text, confidence }], one per way up read) as one
+// number: { serial, confidence, alternatives } of the surest read that is a
+// whole number of `digits` digits, or null. `alternatives` are the other
+// numbers it may be; the lookup keeps those that are a ticket. With
+// `wayKnown` (the ticket's print told which way up it is) there is one read
+// and no other number. Without it the digits alone cannot tell (0620 upside
+// down reads as 0290 just as surely), so the other way's read and the number
+// upside down are alternatives.
+export function pickSerial(reads, digits = SERIAL_DIGITS, { wayKnown = false } = {}) {
   const pattern = new RegExp(`^\\d{${digits}}$`)
   const numbers = reads
     .map((read) => ({ serial: String(read?.text ?? '').replace(/\s+/g, ''), confidence: Number(read?.confidence) || 0 }))
@@ -490,6 +202,7 @@ export function pickSerial(reads, digits = SERIAL_DIGITS) {
     .sort((a, b) => b.confidence - a.confidence)
   if (!numbers.length) return null
   const [best, ...others] = numbers
+  if (wayKnown) return { ...best, alternatives: [] }
   const alternatives = [...others.filter((read) => read.confidence >= 40).map((read) => read.serial), upsideDown(best.serial)]
     .filter((serial) => serial && serial !== best.serial)
   return { ...best, alternatives: [...new Set(alternatives)] }
@@ -514,12 +227,71 @@ export function readKey(serial) {
   return flipped && flipped < serial ? flipped : serial
 }
 
-// ---------- the reader (browser) ----------
+// ---------- the reader ----------
 
-// longest side of the copy the number is looked for in
-const FIND_MAX = 960
-// height of the digits as Tesseract gets them
-const DIGIT_HEIGHT = 56
+// longest side of the copy the label is looked for in
+export const FIND_MAX = 640
+// width of the flat label Tesseract gets: its digits are then about 56 px tall
+const STRIP_WIDTH = 264
+// the part of the label the strip is cut from: clear of its edges
+const INSET = { s0: 0.04, s1: 0.96, t0: 0.08, t1: 0.92 }
+
+// A label in a part of the full picture (its corners as found, in the
+// part), ready to read: { corners, way, strips: [{ turn, image }] }, the
+// strip of each way up it may be
+export function labelStrips(part, found, turns = null) {
+  const corners = refineCorners(part, found)
+  const way = labelWay(part, corners)
+  const strips = (turns || (way.turn === null ? [0, 180] : [way.turn])).map((turn) => ({
+    turn,
+    image: serialStrip(flatLabel(part, corners, { width: STRIP_WIDTH, ...INSET, turn }))
+  }))
+  return { corners, way, strips }
+}
+
+// the level box round a label's corners, in fractions of the picture
+function boxOf(corners, { width, height }) {
+  const xs = corners.map((corner) => corner[0])
+  const ys = corners.map((corner) => corner[1])
+  return {
+    x: Math.min(...xs) / width,
+    y: Math.min(...ys) / height,
+    width: (Math.max(...xs) - Math.min(...xs)) / width,
+    height: (Math.max(...ys) - Math.min(...ys)) / height
+  }
+}
+
+// The number on the ticket in a picture `width` × `height`:
+//   small      a copy of it at most FIND_MAX px on its long side (RGBA)
+//   partOf     (region) => the full picture's pixels in { x, y, width, height }
+//   recognize  (strip) => { text, confidence } as Tesseract reads the strip;
+//              both may be async
+// Resolves { serial, confidence, alternatives, wayKnown, box } or null;
+// `wayKnown`: the ticket's print told which way up it is; `box` is where the
+// label is, in fractions of the picture, for the viewfinder.
+export async function readSerial({ small, width, height, partOf, recognize, digits = SERIAL_DIGITS }) {
+  if (!small?.width || !width || !height) return null
+  const scale = small.width / width
+  // a patch of something else may look likelier than the label: then the next
+  for (const label of findLabels(small)) {
+    const full = scaleCorners(label.corners, 1 / scale)
+    const region = labelRegion(full, { width, height })
+    const part = await partOf(region)
+    const { corners, way, strips } = labelStrips(part, scaleCorners(full, 1, [region.x, region.y]))
+    const reads = []
+    for (const strip of strips) reads.push(await recognize(strip.image))
+    let wayKnown = way.turn !== null
+    let serial = pickSerial(reads, digits, { wayKnown })
+    if (!serial && wayKnown) {
+      // nothing that way up: the print may have misled (another ticket)
+      const [other] = labelStrips(part, corners, [180 - way.turn]).strips
+      serial = pickSerial([await recognize(other.image)], digits)
+      wayKnown = false
+    }
+    if (serial) return { ...serial, wayKnown, box: boxOf(label.corners, small) }
+  }
+  return null
+}
 
 function canvasOf(width, height) {
   const canvas = document.createElement('canvas')
@@ -535,11 +307,9 @@ function sizeOf(source) {
   }
 }
 
-// Reads the number on a ticket in a video frame, a picture or a canvas.
-// ready() loads Tesseract (the first time takes a few seconds);
-// read(source) resolves { serial, confidence, alternatives, box } or null;
-// `box`
-// is where the number is, in fractions of the picture, for the viewfinder.
+// Reads the number on a ticket in a video frame, a picture or a canvas, in
+// the browser. ready() loads Tesseract (the first time takes a few seconds);
+// read(source) resolves what readSerial does.
 export function createTicketSerialReader({ digits = SERIAL_DIGITS, loadTesseract } = {}) {
   let workerPromise = null
 
@@ -564,52 +334,29 @@ export function createTicketSerialReader({ digits = SERIAL_DIGITS, loadTesseract
   async function read(source) {
     const { width, height } = sizeOf(source)
     if (!width || !height) return null
-
-    // look for the number on a smaller copy
     const scale = Math.min(1, FIND_MAX / Math.max(width, height))
-    const small = canvasOf(width * scale, height * scale)
-    const smallContext = small.getContext('2d', { willReadFrequently: true })
-    smallContext.drawImage(source, 0, 0, small.width, small.height)
-    const boxes = findSerialBoxes(smallContext.getImageData(0, 0, small.width, small.height))
-    // a red mark on paper may be likelier than the number: then the next
-    for (const found of boxes) {
-      const serial = await readBox(source, found, { width, height, scale })
-      if (!serial) continue
-      return {
-        ...serial,
-        box: {
-          x: found.x / small.width,
-          y: found.y / small.height,
-          width: found.width / small.width,
-          height: found.height / small.height
-        }
+    const copy = canvasOf(width * scale, height * scale)
+    const context = copy.getContext('2d', { willReadFrequently: true })
+    context.drawImage(source, 0, 0, copy.width, copy.height)
+    return readSerial({
+      small: context.getImageData(0, 0, copy.width, copy.height),
+      width,
+      height,
+      digits,
+      partOf(region) {
+        const part = canvasOf(region.width, region.height)
+        const partContext = part.getContext('2d', { willReadFrequently: true })
+        partContext.drawImage(source, region.x, region.y, region.width, region.height, 0, 0, region.width, region.height)
+        return partContext.getImageData(0, 0, region.width, region.height)
+      },
+      async recognize(strip) {
+        const canvas = canvasOf(strip.width, strip.height)
+        canvas.getContext('2d').putImageData(new ImageData(strip.data, strip.width, strip.height), 0, 0)
+        // the text alone: the page layout, hOCR and TSV take time to make
+        const { data } = await (await getWorker()).recognize(canvas, {}, { text: true, blocks: false, hocr: false, tsv: false })
+        return { text: data.text, confidence: data.confidence }
       }
-    }
-    return null
-  }
-
-  // the number in one place: cut from the full picture, the digits
-  // DIGIT_HEIGHT tall, and read both ways up
-  async function readBox(source, found, { width, height, scale }) {
-    const full = scaleBox(found, 1 / scale)
-    const region = cutRegion(full, { width, height })
-    const part = canvasOf(region.width, region.height)
-    const partContext = part.getContext('2d', { willReadFrequently: true })
-    partContext.drawImage(source, region.x, region.y, region.width, region.height, 0, 0, region.width, region.height)
-    const pixels = partContext.getImageData(0, 0, region.width, region.height)
-    const zoom = Math.min(4, Math.max(0.25, DIGIT_HEIGHT / Math.max(1, full.thickness)))
-    const level = cutSerial(pixels, scaleBox(full, 1, [region.x, region.y]), zoom)
-
-    const worker = await getWorker()
-    const reads = []
-    for (const turn of [0, 180]) {
-      const strip = serialStrip(level, turn, found.gains)
-      const canvas = canvasOf(strip.width, strip.height)
-      canvas.getContext('2d').putImageData(new ImageData(strip.data, strip.width, strip.height), 0, 0)
-      const { data } = await worker.recognize(canvas)
-      reads.push({ text: data.text, confidence: data.confidence })
-    }
-    return pickSerial(reads, digits)
+    })
   }
 
   return {

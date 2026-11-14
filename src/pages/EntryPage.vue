@@ -20,6 +20,7 @@
             ref="scanner"
             :active="view === 'scan'"
             :device-id="savedCamera"
+            :known="knownNumber"
             @read="onRead"
             @camera="saveCamera"
             @photo-failed="showError('這張照片讀不到票號，請重拍或直接輸入號碼', '')"
@@ -47,6 +48,16 @@
             </div>
             <p v-if="typedError" class="manual-error" role="alert">{{ typedError }}</p>
           </form>
+
+          <!-- the page's own copy of the tickets: what a number is looked up in first -->
+          <p class="index-line" :class="{ failed: !!indexError }" role="status">
+            <template v-if="index">票號名單：{{ index.orders }} 筆訂單，{{ entryTime(index.at) }} 更新</template>
+            <template v-else-if="indexError">{{ indexError }}</template>
+            <template v-else><span class="spinner" aria-hidden="true" />票號名單下載中…</template>
+            <button v-if="index || indexError" type="button" class="index-refresh" :disabled="indexLoading" @click="loadIndex">
+              {{ indexLoading ? '更新中…' : '更新' }}
+            </button>
+          </p>
         </section>
 
         <section class="result-column" aria-live="polite">
@@ -112,6 +123,10 @@
                 </div>
               </dl>
               <p class="verdict-note">{{ verdict.note }}</p>
+              <p v-if="checking" class="check-line" role="status"><span class="spinner" aria-hidden="true" />與伺服器核對中…</p>
+              <p v-else-if="checkFailed" class="check-line failed" role="alert">
+                連不上伺服器，這是 {{ entryTime(index?.at) }} 的名單；放行時會再檢查一次
+              </p>
               <p v-if="resolved?.others?.length" class="verdict-note">
                 票拿反了？
                 <button v-for="serial in resolved.others" :key="serial" type="button" class="chip" @click="lookup([serial])">查 No. {{ serial }}</button>
@@ -194,20 +209,23 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { Ban, Check, CircleAlert, ScanLine, TriangleAlert } from 'lucide-vue-next'
 import TicketSerialScanner from 'src/components/TicketSerialScanner.vue'
-import { countEntered, enterTicket, lookupTickets, undoTicketEntry, watchRecentEntries } from 'src/services/ticketEntryService'
+import { countEntered, enterTicket, fetchEntryIndex, lookupTickets, undoTicketEntry, watchActiveEntries, watchRecentEntries } from 'src/services/ticketEntryService'
 import { useAuthStore } from 'src/stores/auth'
+import { DEFAULT_RANGES_TEXT } from 'src/utils/serialStock'
 import { SERIAL_MAX, cleanSerial } from 'src/utils/ticketSerials'
 import {
   REASON_MAX,
   SCALPER_LABELS,
+  createEntryIndex,
   enteredText,
   entryTime,
   itemsText,
   lookupSerials,
   resolveLookup,
+  sameLookup,
   statusOf
 } from 'src/utils/ticketEntries'
 
@@ -215,9 +233,18 @@ import {
 // see whose it is and whether it may come in, and let it in. A ticket that
 // came in already, has a 黃牛紀錄, or whose order was cancelled, made
 // invalid or never paid is refused (functions/lib/ticketEntries.js).
+//
+// A number is looked up at once in the page's own copy of the tickets
+// (ticketEntryIndex, with the entries it listens to), and the functions are
+// asked as well: their answer takes the copy's place where it differs. With
+// no copy yet, the page waits for the functions as it used to.
 const auth = useAuthStore()
 
 const CAMERA_KEY = 'cksc.entryCamera'
+// the copy of the tickets is fetched again this often, and when the page
+// comes back into view with one older than INDEX_STALE_MS
+const INDEX_EVERY_MS = 5 * 60000
+const INDEX_STALE_MS = 60000
 // how long 已入場 stays before the camera reads the next ticket
 const DONE_MS = 1600
 
@@ -233,6 +260,15 @@ const errorText = ref('')
 const confirmLoose = ref(false)
 const typed = ref('')
 const typedError = ref('')
+
+// the page's own copy of the tickets (createEntryIndex), and who is in now
+const index = shallowRef(null)
+const indexError = ref('')
+const indexLoading = ref(false)
+let activeEntries = null
+// the functions are being asked about the lookup shown; they could not be
+const checking = ref(false)
+const checkFailed = ref(false)
 
 const count = ref(null)
 const countError = ref('')
@@ -296,30 +332,60 @@ function submitTyped() {
   lookup([serial])
 }
 
-async function lookup(serials) {
+// what the copy knows of a number, for the camera: a number that is no
+// ticket takes a frame more to be believed
+const knownNumber = (serial) => (index.value ? index.value.known(serial) : true)
+
+let lookupRun = 0
+
+// `ask`: the functions alone, as the copy is behind what the page just did
+async function lookup(serials, { ask = false } = {}) {
+  const run = ++lookupRun
   asked.value = serials
   selected.value = null
   resolved.value = null
   actionError.value = ''
   confirmLoose.value = false
-  view.value = 'looking'
+  checkFailed.value = false
+  // at once, from the page's own copy
+  const local = !ask && index.value && activeEntries ? index.value.lookup(serials, activeEntries) : null
+  if (local && show(local)) checking.value = true
+  else view.value = 'looking'
   try {
-    const shown = resolveLookup(await lookupTickets(serials))
-    if (!shown) throw new Error('empty lookup')
-    resolved.value = shown
-    if (shown.kind === 'numbers') {
-      view.value = 'numbers'
-      buzz('warn')
-    } else if (shown.tickets.length > 1) {
-      view.value = 'pick'
-      buzz('warn')
-    } else {
-      pickTicket(shown.tickets[0])
-    }
+    const results = await lookupTickets(serials)
+    if (run !== lookupRun) return
+    // staff went on with the copy's answer: markTicketEntry has checked it
+    if (checking.value && (busy.value || view.value === 'done')) return
+    if (checking.value && sameLookup(local, results)) return
+    if (!show(results)) throw new Error('empty lookup')
   } catch (error) {
+    if (run !== lookupRun) return
     console.error('Ticket lookup failed', error)
-    showError(errorMessage(error, '查詢失敗，請再試一次'), ...serials)
+    if (checking.value) checkFailed.value = true
+    else showError(errorMessage(error, '查詢失敗，請再試一次'), ...serials)
+  } finally {
+    if (run === lookupRun) checking.value = false
   }
+}
+
+// a lookup's answer on the page; false when it has nothing to show
+function show(results) {
+  const shown = resolveLookup(results)
+  if (!shown) return false
+  resolved.value = shown
+  confirmLoose.value = false
+  if (shown.kind === 'numbers') {
+    selected.value = null
+    view.value = 'numbers'
+    buzz('warn')
+  } else if (shown.tickets.length > 1) {
+    selected.value = null
+    view.value = 'pick'
+    buzz('warn')
+  } else {
+    pickTicket(shown.tickets[0])
+  }
+  return true
 }
 
 async function pickNumber(serial) {
@@ -384,6 +450,10 @@ function admitted(ticket, entry) {
 // back to the camera; the ticket just dealt with is not read again at once
 function next() {
   clearTimeout(doneTimer)
+  // an answer still on its way is for a ticket no longer shown
+  lookupRun++
+  checking.value = false
+  checkFailed.value = false
   const serial = selected.value?.serial || asked.value[0]
   if (serial) scanner.value?.skip(serial)
   view.value = 'scan'
@@ -422,7 +492,7 @@ async function confirmUndo(entry) {
 
 async function undoFromVerdict() {
   const ticket = selected.value
-  if (ticket?.entry && (await undo(ticket.entry.id, '入場驗票畫面撤銷'))) lookup([ticket.serial])
+  if (ticket?.entry && (await undo(ticket.entry.id, '入場驗票畫面撤銷'))) lookup([ticket.serial], { ask: true })
 }
 
 // ---------- the count and the list ----------
@@ -437,12 +507,50 @@ async function refreshCount() {
   }
 }
 
+// ---------- the page's own copy of the tickets ----------
+
+async function loadIndex() {
+  if (indexLoading.value) return
+  indexLoading.value = true
+  try {
+    index.value = createEntryIndex(await fetchEntryIndex(), { defaultRanges: DEFAULT_RANGES_TEXT })
+    indexError.value = ''
+  } catch (error) {
+    console.error('The ticket list failed to load', error)
+    // the copy from before, if any, is still good to look up in first
+    indexError.value = index.value ? '' : '票號名單下載失敗，改為逐張向伺服器查詢'
+  } finally {
+    indexLoading.value = false
+  }
+}
+
+function onVisible() {
+  if (document.hidden) return
+  const age = Date.now() - Date.parse(index.value?.at || 0)
+  if (!index.value || age > INDEX_STALE_MS) loadIndex()
+}
+
 let stopRecent = null
+let stopActive = null
 let countTimer = 0
+let indexTimer = 0
 
 onMounted(() => {
   refreshCount()
   countTimer = setInterval(refreshCount, 30000)
+  loadIndex()
+  indexTimer = setInterval(() => {
+    if (!document.hidden) loadIndex()
+  }, INDEX_EVERY_MS)
+  document.addEventListener('visibilitychange', onVisible)
+  stopActive = watchActiveEntries(
+    (entries) => { activeEntries = entries },
+    (error) => {
+      // without who is in, the copy cannot say 已入場過: the functions are asked alone
+      console.error('Active entries failed', error)
+      activeEntries = null
+    }
+  )
   stopRecent = watchRecentEntries(
     (entries) => {
       recent.value = entries
@@ -458,7 +566,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(doneTimer)
   clearInterval(countTimer)
+  clearInterval(indexTimer)
+  document.removeEventListener('visibilitychange', onVisible)
   stopRecent?.()
+  stopActive?.()
 })
 </script>
 
@@ -616,6 +727,42 @@ h1 {
 .manual-row input:focus {
   outline: 2px solid var(--ember);
   outline-offset: 1px;
+}
+
+.index-line,
+.check-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  color: var(--lunar);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.index-line.failed,
+.check-line.failed {
+  color: var(--warn);
+}
+
+.index-refresh {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--off-white);
+  font: inherit;
+  cursor: pointer;
+}
+
+.index-refresh:hover:not(:disabled) {
+  border-color: var(--ember);
+  color: var(--ember);
+}
+
+.index-refresh:disabled {
+  opacity: .5;
+  cursor: default;
 }
 
 .manual-error,

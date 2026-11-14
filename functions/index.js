@@ -32,7 +32,7 @@ export { addScalperReportPhotos, trashScalperReportPhotos } from './lib/scalperR
 export { sendScalperNotice } from './lib/scalperNotices.js'
 export { refreshScalperStats, updateScalperStats } from './lib/scalperStats.js'
 export { findStudentOrders } from './lib/studentCards.js'
-export { lookupTicketEntry, markTicketEntry, undoTicketEntry } from './lib/ticketEntries.js'
+export { lookupTicketEntry, markTicketEntry, ticketEntryIndex, undoTicketEntry } from './lib/ticketEntries.js'
 export { sendLoginCode, verifyLoginCode } from './lib/loginCodes.js'
 export { refreshStorefront, updateStorefront } from './lib/storefront.js'
 export { mcp, mcpAuthorization } from './lib/mcp/index.js'

@@ -3,13 +3,14 @@ import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { PROJECT_ID, db, fft, isEmulator } from './setup.js'
-import { lookupTicketEntry, markTicketEntry, undoTicketEntry } from '../../lib/ticketEntries.js'
+import { lookupTicketEntry, markTicketEntry, ticketEntryIndex, undoTicketEntry } from '../../lib/ticketEntries.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 const lookup = fft.wrap(lookupTicketEntry)
 const mark = fft.wrap(markTicketEntry)
 const undo = fft.wrap(undoTicketEntry)
+const fetchIndex = fft.wrap(ticketEntryIndex)
 
 const FIRST = 'type-first'
 const SECOND = 'type-second'
@@ -246,5 +247,63 @@ describe('undoing an entry', () => {
     ])
     const history = await db.collection('orders/CKS20261104AAAAAA/history').orderBy('occurredAt').get()
     assert.deepEqual(history.docs.map((doc) => doc.data().value), [true, false, true, false])
+  })
+})
+
+describe("the door's own copy", () => {
+  test('has every ticket recorded on an order, for staff; looked up in, it says what the lookup says', async () => {
+    const batch = db.batch()
+    batch.set(db.doc('users/buyer'), { name: 'Buyer' })
+    // no paper tickets recorded: not in the copy
+    batch.set(db.doc('orders/CKS20261104NNNNNN'), { userId: 'buyer', customerName: '林小美', paid: true, items: [{ id: FIRST, name: '一售票', quantity: 1 }] })
+    batch.set(db.doc('cancelledOrders/CKS20261104CCCCCC'), { ...order(['0621', '0700']), cancelReason: 'refund' })
+    batch.set(db.doc('orders/CKS20261104DDDDDD'), order(['0800'], { invalid: { via: 'scalper', at: '2026-11-13T00:00:00.000Z' }, customerEmail: 'secret@example.com' }))
+    batch.set(db.doc('orders/CKS20261104EEEEEE'), order(['0900'], { paid: false }))
+    batch.set(db.doc('orders/CKS20261104FFFFFF'), {
+      ...order(['620']),
+      items: [{ id: SECOND, ticketTypeId: SECOND, name: '本校暨友校二售票', price: 400, quantity: 1 }],
+      ticketSerials: [{ stack: '二售票', name: '二售票', serials: ['620'] }],
+      serialKeys: ['二售票#620']
+    })
+    batch.set(db.doc('scalperReports/r1'), record({ orderId: 'cks20261104eeeeee', status: 'confirmed' }))
+    batch.set(db.doc('scalperReports/r2'), record({ orderId: 'CKS20261199GONE00', serials: ['0621', '1000'] }))
+    batch.set(db.doc('scalperReports/r3'), record({ orderId: 'CKS20261104AAAAAA', status: 'cleared' }))
+    batch.set(db.doc('settings/serialRanges'), { text: '301-1526 全部' })
+    await batch.commit()
+    await mark({ serial: '0620', stack: FIRST, orderId: 'CKS20261104AAAAAA' }, door)
+    await mark({ serial: '1200', unregistered: true }, door)
+
+    await rejects(fetchIndex({}, {}), 'unauthenticated')
+    await rejects(fetchIndex({}, as('buyer')), 'permission-denied')
+    const data = await fetchIndex({}, door)
+    assert.ok(Date.parse(data.at) > 0)
+    assert.deepEqual(data.orders.map((entry) => [entry.id, entry.cancelled, entry.invalid]).sort(), [
+      ['CKS20261104AAAAAA', false, false],
+      ['CKS20261104CCCCCC', true, false],
+      ['CKS20261104DDDDDD', false, true],
+      ['CKS20261104EEEEEE', false, false],
+      ['CKS20261104FFFFFF', false, false]
+    ])
+    const first = data.orders.find((entry) => entry.id === 'CKS20261104AAAAAA')
+    assert.deepEqual(first.tickets, [{ stack: FIRST, name: '一售票', serials: ['0620', '0621'] }])
+    // what the page shows of an order, and no more
+    assert.deepEqual(Object.keys(first.order).sort(), ['complimentary', 'customerName', 'delivered', 'id', 'items', 'paid', 'school', 'streetSale'])
+    assert.ok(!JSON.stringify(data).includes('secret@example.com'))
+    assert.deepEqual(data.reports.map((report) => [report.orderId, report.status]).sort(), [['CKS20261104EEEEEE', 'confirmed'], ['CKS20261199GONE00', 'suspected']])
+    assert.deepEqual(data.missing, ['CKS20261199GONE00'])
+    assert.equal(data.rangesText, '301-1526 全部')
+
+    // the page's copy against the lookup, number by number
+    const page = await import(new URL('../../../src/utils/ticketEntries.js', import.meta.url))
+    const index = page.createEntryIndex(data)
+    const active = await db.collection('ticketEntries').where('active', '==', true).get()
+    const entries = new Map(active.docs.map((doc) => [doc.id, { id: doc.id, active: true }]))
+    for (const serial of ['0620', '620', '0621', '0700', '0800', '0900', '1000', '1200', '1300']) {
+      const { results } = await lookup({ serials: [serial] }, door)
+      assert.equal(page.sameLookup(index.lookup([serial], entries), results), true, `${serial}: ${JSON.stringify(index.lookup([serial], entries))} / ${JSON.stringify(results)}`)
+    }
+    assert.equal(index.known('0621'), 'ticket')
+    assert.equal(index.known('1300'), 'printed')
+    assert.equal(index.known('9372'), '')
   })
 })

@@ -13,6 +13,16 @@ import { isInvalidOrder } from './invalidOrders.js'
 import { orderStacks, recordedSerials, stackOf } from './ticketSerials.js'
 
 export const RANGE_TEXT_MAX = 2000
+
+// What 票號清點 starts from until a list is saved, and what 入場驗票 takes
+// for the print run until then: this year's
+export const DEFAULT_RANGES_TEXT = `301-500 早鳥
+501-1100 一售
+師大附中 1101～1152
+北一 1153～1256
+中山 1257～1366
+景美 1367～1469
+成功 1470～1526`
 export const RANGE_LINES_MAX = 40
 export const RANGE_SIZE_MAX = 5000
 const NUMBER_DIGITS_MAX = 9
