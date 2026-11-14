@@ -55,3 +55,20 @@ export async function soldOf(ticketTypeId) {
   ])
   return shards.docs.reduce((sum, d) => sum + (d.data().sold || 0), legacy.data()?.sold || 0)
 }
+
+// 紙本票號: collecting needs a number for every ticket (orderActions.js). A
+// wrapped updateOrderDelivery that sends a number per ticket of the order,
+// as the desk would, unless the test sends its own ticketSerials
+export function withSerials(wrapped) {
+  let next = 1
+  return async (data, context) => {
+    if (data?.delivered !== true || data.ticketSerials !== undefined || typeof data.orderId !== 'string') return wrapped(data, context)
+    const { orderStacks } = await import('../../lib/ticketSerials.js')
+    const order = /^[A-Z0-9]+$/.test(data.orderId) ? (await db.doc(`orders/${data.orderId}`).get()).data() : null
+    const ticketSerials = orderStacks(order).map(({ stack, count }) => ({
+      stack,
+      serials: Array.from({ length: count }, () => String(next++).padStart(4, '0'))
+    }))
+    return wrapped({ ...data, ticketSerials }, context)
+  }
+}

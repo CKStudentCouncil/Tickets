@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cardMatches, pickupChecks, unfinishedRows } from '../src/utils/pickupChecks.js'
+import { cardMatches, pickupChecks, serialsMissingText, unfinishedRows } from '../src/utils/pickupChecks.js'
 
 const types = [
   { id: 'early', name: '早鳥票', eligibleBuyerIdentity: 'campus_students' },
@@ -82,12 +82,22 @@ test('沒帶 QR Code is for admins; managers see it greyed out', () => {
   assert.equal(check(general, { scans: { code: 'code-1' } }).rows[0].action, undefined)
 })
 
-test('student-priority tickets: staff look at the ID; a 建中 card scanned is checked too', () => {
+test('student-priority tickets: staff look at the ID and say how; a 建中 card scanned is checked too', () => {
   const other = check(priorityOther, { scans: { code: 'code-1' } })
   assert.deepEqual(states(other), { qr: 'done', id: 'look' })
-  assert.equal(other.canCollect, true)
-  assert.equal(other.label, '已看過學生證，領票')
+  assert.equal(other.canCollect, false)
+  assert.equal(other.label, '請確認學生證')
+  assert.deepEqual(other.rows.find((row) => row.key === 'id').action, { kind: 'look', label: '已確認本人…', allowed: true })
   assert.equal(other.need.card, false)
+
+  // 酷課雲 or the card looked at: the row is yellow and the order collects by itself
+  for (const method of ['card_seen', 'kuclass']) {
+    const seen = check(priorityOther, { scans: { code: 'code-1' }, exceptions: { id: { method, note: '' } } })
+    assert.equal(states(seen).id, 'excepted')
+    assert.equal(seen.canCollect, true)
+    assert.equal(seen.auto, true)
+    assert.deepEqual(seen.request.idCheck, { method, note: '' })
+  }
 
   const campusScanned = check(priorityCampus, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(states(campusScanned).id, 'done')
@@ -98,7 +108,7 @@ test('a 友校 student is checked as a 建中 one: their card matches their scho
   const friend = { ...general, customerEmail: 'd11312345@gapps.fg.tp.edu.tw', school: '北一女中', buyerType: 'student' }
   const waiting = check(friend, { scans: { code: 'code-1' } })
   assert.deepEqual(states(waiting), { qr: 'done', id: 'look' })
-  assert.equal(waiting.rows.find((row) => row.key === 'id').hint, '學生證放進相機，會自動比對學號')
+  assert.equal(waiting.rows.find((row) => row.key === 'id').hint, '學生證放進相機，會自動比對學號；看過的話按右邊的按鈕說怎麼確認的')
   assert.equal(cardMatches(friend, '11312345'), true)
   // the same 學號 at another school is not this account
   assert.equal(cardMatches({ ...friend, customerEmail: '11312345@gapps.fg.tp.edu.tw' }, '11312345'), false)
@@ -121,15 +131,21 @@ test('unpaid orders are blocked until marked paid; complimentary ones are not', 
   assert.equal(check({ ...general, paid: false, complimentary: true }, { scans: { code: 'code-1' } }).canCollect, true)
 })
 
-test('the ticket QR code and the buyer\'s own card both scanned: collected by itself', () => {
+test('every check done: collected by itself', () => {
   assert.equal(check(early, { scans: { code: 'code-1' } }).auto, false)
   assert.equal(check(early, { scans: { studentId: '11300524' } }).auto, false)
   assert.equal(check(early, { scans: { code: 'forged', studentId: '11300524' } }).auto, false)
   assert.equal(check(early, { scans: { code: 'code-1', studentId: '1139999' } }).auto, false)
-  // the card standing in for a forgotten QR code still takes the button
-  assert.equal(check(early, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true }).auto, false)
-  // a general ticket alone has nothing to match a card against
-  assert.equal(check(general, { scans: { code: 'code-1' } }).auto, false)
+  // an admin's card standing in for a forgotten QR code
+  assert.equal(check(early, { scans: { studentId: '11300524' }, exceptions: { qr: { byCard: true } }, isAdmin: true }).auto, true)
+  // a general ticket has nothing but its QR code to check
+  assert.equal(check(general, { scans: { code: 'code-1' } }).auto, true)
+  // 沒帶學生證, checked on 酷課雲 instead
+  const kuclass = check(early, { scans: { code: 'code-1' }, exceptions: { id: { method: 'kuclass', note: '' } } })
+  assert.equal(kuclass.auto, true)
+  assert.equal(kuclass.label, '已用酷課雲查驗，領票')
+  // card_seen is only for a card that is looked at, not one required
+  assert.equal(check(early, { scans: { code: 'code-1' }, exceptions: { id: { method: 'card_seen', note: '' } } }).canCollect, false)
 
   const both = check(early, { scans: { code: 'code-1', studentId: '11300524' } })
   assert.equal(both.auto, true)
@@ -244,7 +260,7 @@ test('身分證／健保卡: staff compare the card with the order and say so, b
   assert.deepEqual(states(checked), { qr: 'done', idcard: 'done' })
   assert.equal(checked.canCollect, true)
   assert.equal(checked.label, '領票')
-  assert.equal(checked.auto, false)
+  assert.equal(checked.auto, true)
   assert.deepEqual(checked.request, { ticketCode: 'code-1', expectedDelivered: false, idCardChecked: true })
   assert.equal(checked.rows.find((entry) => entry.key === 'idcard').undo, true)
 
@@ -324,4 +340,30 @@ test('an invalid order (無效訂單) is not collected, whatever is scanned', ()
   assert.equal(collected.canCollect, false)
   assert.equal(collected.label, '已領票')
   assert.equal(check(general).invalid, false)
+})
+
+test('紙本票號: every paper ticket has its number before the order collects', () => {
+  const serials = (got) => [{ stack: 'early', name: '早鳥票', count: 2, serials: got, source: got.length ? 'next' : 'none' }]
+  const scans = { code: 'code-1', studentId: '11300524' }
+  const none = check(early, { scans, serials: serials([]) })
+  assert.equal(none.canCollect, false)
+  assert.equal(none.auto, false)
+  assert.equal(none.label, '請登記紙本票號')
+  assert.deepEqual(none.serialsMissing, [{ stack: 'early', name: '早鳥票', missing: 2 }])
+  assert.equal(serialsMissingText(none.serialsMissing), '早鳥票還差 2 張')
+  assert.equal(check(early, { scans, serials: serials(['0124']) }).canCollect, false)
+  const all = check(early, { scans, serials: serials(['0124', '0125']) })
+  assert.equal(all.canCollect, true)
+  assert.equal(all.auto, true)
+  assert.deepEqual(all.serialsMissing, [])
+  // other checks first
+  assert.equal(check(early, { scans: { code: 'code-1' }, serials: serials([]) }).label, '等待掃描學生證')
+})
+
+test('money taken without the buyer\'s own QR code and card is not collected by itself', () => {
+  const unpaid = { ...early, paid: false, finalTotal: 700 }
+  const admin = check(unpaid, { scans: { code: 'code-1' }, exceptions: { id: { method: 'kuclass', note: '' } }, isAdmin: true })
+  assert.equal(admin.canCollect, true)
+  assert.equal(admin.auto, false)
+  assert.equal(check(unpaid, { scans: { code: 'code-1', studentId: '11300524' } }).auto, true)
 })

@@ -302,6 +302,27 @@ export async function updateOrderSerials(orderId, ticketSerials, expected = []) 
   return data
 }
 
+const pickupStepCallable = httpsCallable(functions, 'logPickupStep', { timeout: 20_000 })
+// a write the network dropped is sent again this long after, once
+const PICKUP_STEP_RETRY_MS = 4000
+
+// 領票步驟紀錄 (functions/lib/pickupSteps.js): one thing door staff did at the
+// check-in station, kept in the order's history. Sent and forgotten: the
+// station never waits for it, and a write that fails (the network dropped
+// it) is tried once more, then only logged
+export function logPickupStep(orderId, step, details = {}) {
+  if (!orderId || !step) return
+  const send = (retry) => pickupStepCallable({ orderId, step, ...details }).catch((error) => {
+    const code = String(error?.code || '').replace('functions/', '')
+    if (retry && ['unavailable', 'deadline-exceeded', 'internal', 'resource-exhausted'].includes(code)) {
+      setTimeout(() => send(false), PICKUP_STEP_RETRY_MS)
+      return
+    }
+    console.warn('Pickup step was not recorded', step, error)
+  })
+  send(true)
+}
+
 const detailsCallable = httpsCallable(functions, 'updateOrderDetails')
 
 // 編輯購票資訊 (super admins, functions/lib/orderEdit.js): `details` the new
