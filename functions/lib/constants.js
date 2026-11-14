@@ -126,6 +126,13 @@ export function getBuyerOrderUrl(orderId) {
   return `${SITE_URL}/orders/${encodeURIComponent(orderId)}`
 }
 
+// 領票確認 (receiptChecks.js): the page a buyer answers on without signing
+// in; `answer` 'received' / 'not_received' answers as the page opens
+export function getReceiptUrl(key, answer = '') {
+  const url = `${SITE_URL}/receipt/${encodeURIComponent(key)}`
+  return answer ? `${url}?a=${answer === 'received' ? 'yes' : 'no'}` : url
+}
+
 // Ticket QR target for door staff. `ticketCode` is a random per-order code, so
 // a QR code cannot be forged just by guessing an order id.
 export function getAdminOrderUrl(orderId, ticketCode = '') {

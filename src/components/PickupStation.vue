@@ -98,7 +98,7 @@
         </p>
         <!-- the paper tickets to hand over now; a wrong number is put right here -->
         <TicketSerialBox
-          v-if="serialStore.on && doneSerialRows.length"
+          v-if="doneSerialRows.length"
           ref="doneSerialBox"
           :key="done.order.id"
           class="done-serials"
@@ -111,7 +111,8 @@
           :warning="duplicatesText(done.duplicates)"
           scan
           :scan-first="camera"
-          empty-hint="選填：掃描或輸入剛交付的號碼，下一位會自動接著排"
+          required
+          empty-hint="掃描或輸入剛交付的號碼，下一位會自動接著排"
           @change="saveSerials(done.order, $event)"
         />
         <p v-else class="done-meta">請交付紙本票券</p>
@@ -131,7 +132,7 @@
 
       <!-- 紙本票號: what this desk hands out next from each stack -->
       <div v-if="!fixed && !current" class="stacks">
-        <details v-if="serialStore.on" class="stacks-details">
+        <details class="stacks-details">
           <summary>
             <span class="stacks-label">各疊下一張</span>
             <span v-if="knownStacks.length" class="stacks-next">
@@ -142,10 +143,6 @@
           <p class="stacks-note">每一疊各自接著排（名稱有「二售票」的票種共用一疊）。換一疊新的票、或號碼亂掉時，在這裡或領票畫面改成最上面那張的號碼。</p>
           <TicketSerialBox compact :rows="stackRows" empty-hint="" @change="setStackNext" />
         </details>
-        <label class="stacks-toggle">
-          <input v-model="serialStore.on" type="checkbox">
-          記錄紙本票號
-        </label>
       </div>
 
       <!-- 最近掃描: kept on this device (src/utils/recentScans.js) -->
@@ -180,10 +177,10 @@ import { SITE_URL } from 'src/config/app'
 import { accountStudentId, cleanStudentId } from 'src/data/schools'
 import { isTimeout, withTimeout } from 'src/utils/withTimeout'
 import { fetchCancelledOrder, fetchOrder } from 'src/services/orderService'
-import { findStudentOrders, lookupOrders, updateOrderDelivery, updateOrderSerials } from 'src/services/orderAdminService'
+import { findStudentOrders, logPickupStep, lookupOrders, updateOrderDelivery, updateOrderSerials } from 'src/services/orderAdminService'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { useAuthStore } from 'src/stores/auth'
-import { amountText, cardMatches, pickupChecks } from 'src/utils/pickupChecks'
+import { amountText, cardMatches, pickupChecks, serialsMissingText } from 'src/utils/pickupChecks'
 import { lineHasName } from 'src/utils/idCardOcr'
 import { scanReads } from 'src/data/scanModes'
 import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLabel } from 'src/utils/pickupSearch'
@@ -195,16 +192,21 @@ import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerial
 // The check-in station: one buyer at a time, never leaving the page. Every
 // scan (this camera, a paired phone, a typed order number) goes to
 // receive(); it ticks a row of the order shown, opens the buyer's order, or
-// asks before replacing a half-checked one. Staff press one button at the
-// end, or none when the ticket's QR code and the buyer's own student card
-// both match (a short countdown, which they can stop); 已領票 then stays on
-// screen until the next buyer's scan.
+// asks before replacing a half-checked one. Once every check is done the
+// order is collected by itself after a short countdown, which staff can
+// stop (pickupChecks' `auto`); otherwise staff press the one button at the
+// end. 已領票 then stays on screen until the next buyer's scan.
+//
+// 領票步驟紀錄 (functions/lib/pickupSteps.js): every scan and choice made
+// for the order shown (its QR code, the student card, 酷課雲 or another way
+// of checking who it is, …) is written to the order's history as it
+// happens, so a buyer checked and never collected is still on record. The
+// screen never waits for those writes (logStep).
 //
 // 紙本票號 (src/utils/ticketSerials.js): the station shows which paper
 // tickets to hand over, the ones after the last it gave out from each
-// stack, and sends them with the collect. Staff type a number only when the
-// stack says otherwise, before collecting or on 已領票 afterwards; nothing
-// waits for it.
+// stack, and sends them with the collect. Every ticket needs its number:
+// staff type or scan one when the stack has none or says otherwise.
 const props = defineProps({
   // this device's camera (StudentCardScanner); off at a computer a phone scans for
   camera: { type: Boolean, default: true },
@@ -243,7 +245,9 @@ const AUTO_MS = 2000
 const CARD_KEEP_MS = 60000
 const CAMERA_KEY = 'cksc.scanCamera'
 // this desk's stacks of paper tickets, kept on the device:
-// { on, stacks: { [stack]: { name, next } } }
+// { stacks: { [stack]: { name, next } } }. Every ticket handed over is
+// recorded (there was a switch to stop recording; an older saved `on: false`
+// is ignored)
 const SERIAL_KEY = 'cksc.ticketSerials'
 
 const ticketTypes = ref([])
@@ -325,9 +329,9 @@ function readSerialStore() {
     for (const [stack, entry] of Object.entries(saved?.stacks || {})) {
       if (typeof entry?.next === 'string' && entry.next) stacks[stack] = { name: String(entry.name || stack), next: entry.next }
     }
-    return { on: saved?.on !== false, stacks }
+    return { stacks }
   } catch {
-    return { on: true, stacks: {} }
+    return { stacks: {} }
   }
 }
 const serialStore = reactive(readSerialStore())
@@ -354,8 +358,8 @@ let lastCollected = ''
 const panelSerialRows = computed(() => {
   const entry = current.value
   if (!entry) return []
-  if (entry.order.delivered) return serialStore.on || recordedSerials(entry.order).length ? savedSerialRows(entry.order) : []
-  return serialStore.on ? plannedSerials(entry.order, nextByStack.value, entry.serials) : []
+  if (entry.order.delivered) return savedSerialRows(entry.order)
+  return plannedSerials(entry.order, nextByStack.value, entry.serials)
 })
 const doneSerialRows = computed(() => (done.value ? savedSerialRows(done.value.order) : []))
 
@@ -393,7 +397,10 @@ function onSerials(change) {
   const entry = current.value
   if (!entry) return
   if (entry.order.delivered) saveSerials(entry.order, change)
-  else entry.serials = { ...entry.serials, [change.stack]: change.serials }
+  else {
+    entry.serials = { ...entry.serials, [change.stack]: change.serials }
+    logStep(entry.order, 'serials', { ticketSerials: [{ stack: change.stack, serials: change.serials }] })
+  }
 }
 
 function serialErrorText(error) {
@@ -447,8 +454,17 @@ const checks = computed(() => current.value && pickupChecks(current.value.order,
   scans: current.value.scans,
   exceptions: current.value.exceptions,
   isAdmin: auth.isAdmin,
-  idCardCamera: props.camera && readsAnyIdCard.value
+  idCardCamera: props.camera && readsAnyIdCard.value,
+  serials: current.value.order.delivered ? null : panelSerialRows.value
 }))
+
+// ---------- 領票步驟紀錄 ----------
+// one thing staff did for an order not yet collected, kept in its history
+// (logPickupStep): sent and not waited for
+function logStep(order, step, details = {}) {
+  if (!order?.id || order.delivered) return
+  logPickupStep(order.id, step, details)
+}
 
 // 身分證／健保卡: the name and birthday the camera looks for on the card held
 // up, until it has read both or staff looked at the card themselves
@@ -468,7 +484,10 @@ function handleIdCard({ read }) {
   const first = !entry.exceptions.idcard
   entry.exceptions = { ...entry.exceptions, idcard: { checked: true, read } }
   panelError.value = ''
-  if (first) feedback('ok')
+  if (first) {
+    feedback('ok')
+    logStep(entry.order, 'id_card', { read })
+  }
 }
 
 // some ticket type is collected with an ID card or NHI card (票種管理): this
@@ -643,10 +662,11 @@ function handleQr(text) {
     return
   }
   if (!isNew(`qr:${text}`)) return
-  route(ticket.orderId, { code: ticket.ticketCode })
+  route(ticket.orderId, { code: ticket.ticketCode, via: 'camera' })
 }
 
-async function handleCard(value, hintOrderId = '') {
+// `via`: camera (this device) | phone (a paired phone), for the history
+async function handleCard(value, hintOrderId = '', via = 'camera') {
   if (panel.value?.dialogOpen?.()) return
   const studentId = cleanStudentId(value)
   if (!studentId || !isNew(`card:${studentId}`)) return
@@ -655,7 +675,7 @@ async function handleCard(value, hintOrderId = '') {
   await afterLoad()
   const shown = current.value
   if (shown && !shown.order.delivered && cardMatches(shown.order, studentId)) {
-    addScans({ studentId })
+    addScans({ studentId, via })
     return
   }
   const sequence = ++loadSequence
@@ -682,12 +702,12 @@ async function handleCard(value, hintOrderId = '') {
   const waiting = orders.filter((order) => !order.delivered)
   const pick = orders.find((order) => order.id === hintOrderId) || (waiting.length === 1 ? waiting[0] : orders.length === 1 ? orders[0] : null)
   if (pick) {
-    route(pick.id, { studentId }, notTheirs)
+    route(pick.id, { studentId, via }, notTheirs)
     return
   }
   feedback('ok')
   const list = waiting.length ? waiting : orders
-  prompt.value = { kind: 'choose', title: `學號 ${studentId} 有 ${list.length} 筆訂單`, orders: list, scans: { studentId } }
+  prompt.value = { kind: 'choose', title: `學號 ${studentId} 有 ${list.length} 筆訂單`, orders: list, scans: { studentId, via } }
 }
 
 // An ID card or NHI card with no order waiting for one. The camera sends
@@ -768,7 +788,7 @@ async function handleIdCardFound({ dates, lines }) {
     }
     return
   }
-  const scans = { idCard: 'name_birthday' }
+  const scans = { idCard: 'name_birthday', via: 'camera' }
   const waiting = orders.filter((order) => !order.delivered)
   const pick = waiting.length === 1 ? waiting[0] : orders.length === 1 ? orders[0] : null
   // a card left in view counts once, like a student card: not again for the
@@ -869,20 +889,24 @@ function addScans(scans) {
   const entry = current.value
   if (!entry) return
   const next = { ...entry.scans }
+  const via = scans.via ? { via: scans.via } : {}
   let changed = false
   if (scans.code && scans.code !== next.code) {
     next.code = scans.code
     changed = true
+    logStep(entry.order, 'qr', { ticketCode: scans.code, ...via })
   }
   if (scans.studentId && (scans.studentId !== next.studentId || next.cardCarried)) {
     next.studentId = scans.studentId
     next.cardCarried = false
     changed = true
+    logStep(entry.order, 'student_card', { studentId: scans.studentId, ...via })
   }
   // the buyer's ID card or NHI card, read for the order already shown
   if (scans.idCard && !entry.exceptions.idcard) {
     entry.exceptions = { ...entry.exceptions, idcard: { checked: true, read: scans.idCard } }
     changed = true
+    logStep(entry.order, 'id_card', { read: scans.idCard })
   }
   if (!changed) return
   entry.scans = next
@@ -938,7 +962,7 @@ async function loadOrder(orderId, scans, known) {
     }
     const carried = !scans.studentId && !order.delivered ? carriedCard(order) : ''
     // found by the buyer's ID card or NHI card: its row is ticked already
-    const { idCard = '', ...scanned } = scans
+    const { idCard = '', via = '', ...scanned } = scans
     current.value = {
       order: { ...order, delivered: !!order.delivered },
       scans: { ...blank(), ...scanned, ...(carried ? { studentId: carried, cardCarried: true } : {}) },
@@ -949,6 +973,12 @@ async function loadOrder(orderId, scans, known) {
       samePerson: samePersonIds(order).length ? null : []
     }
     loadSamePerson(current.value, sequence)
+    // what opened it, in its history
+    const how = via ? { via } : {}
+    if (scanned.code) logStep(order, 'qr', { ticketCode: scanned.code, ...how })
+    if (scanned.studentId) logStep(order, 'student_card', { studentId: scanned.studentId, ...how })
+    else if (carried) logStep(order, 'student_card', { studentId: carried, carried: true })
+    if (idCard) logStep(order, 'id_card', { read: idCard })
     // 無效訂單: listed like a cancelled one, and it sounds wrong
     const invalid = isInvalidOrder(order) && !order.delivered
     remember(invalid
@@ -992,8 +1022,12 @@ function dismissChoice() {
 }
 
 function setException({ key, value }) {
-  if (!current.value) return
-  current.value.exceptions = { ...current.value.exceptions, [key]: value }
+  const entry = current.value
+  if (!entry) return
+  entry.exceptions = { ...entry.exceptions, [key]: value }
+  if (key === 'qr') logStep(entry.order, 'qr_skipped', value.byCard ? { byCard: true } : { reason: value.reason || '' })
+  else if (key === 'id') logStep(entry.order, 'id_check', { method: value.method, note: value.note || '' })
+  else if (key === 'idcard') logStep(entry.order, 'id_card', { read: value.read || 'checked' })
 }
 
 // 撤銷 on either exception starts the order's checks over: the QR Code and
@@ -1002,6 +1036,7 @@ function setException({ key, value }) {
 function undoException(key) {
   const entry = current.value
   if (!entry) return
+  logStep(entry.order, 'undo', { key })
   // 已核對證件 is taken back alone: nothing was scanned for it
   if (key === 'idcard') {
     entry.exceptions = { ...entry.exceptions, idcard: null }
@@ -1021,6 +1056,11 @@ async function collect(forceReason = '') {
   const state = checks.value
   if (!entry || busy.value || entry.order.delivered) return
   if (!forceReason && !state?.canCollect) return
+  // 紙本票號: even an admin's 強制領票 records every ticket handed over
+  if (state?.serialsMissing?.length) {
+    panelError.value = `請先登記紙本票號：${serialsMissingText(state.serialsMissing)}`
+    return
+  }
   busy.value = true
   panelError.value = ''
   serialError.value = ''
@@ -1029,7 +1069,7 @@ async function collect(forceReason = '') {
     const { ticketSerials = [], serialDuplicates = [], ...patch } = await updateOrderDelivery(order.id, true, {
       ...state.request,
       ...(forceReason ? { overrideReason: forceReason } : {}),
-      ticketSerials: serialStore.on ? serialsRequest(plannedSerials(order, nextByStack.value, entry.serials)) : []
+      ticketSerials: serialsRequest(plannedSerials(order, nextByStack.value, entry.serials))
     })
     const collected = { ...order, ...patch, delivered: true, ...(ticketSerials.length ? { ticketSerials } : {}) }
     // the next buyer's tickets are the ones after these
@@ -1047,7 +1087,9 @@ async function collect(forceReason = '') {
     const way = forceReason
       ? '管理員強制領票'
       : state.rows.some((row) => row.state === 'excepted') ? '例外處理' : state.cardOk ? 'QR＋學生證' : state.needsIdCard ? (state.request.idCardRead ? 'QR＋掃描證件' : 'QR＋證件') : 'QR Code'
-    const how = `${way}${paidHere ? `・現場收款${state.money}` : ''}${numbers ? `・No. ${numbers}` : ''}`
+    // collected by itself (every check done) or with the button
+    const auto = !forceReason && autoCollecting
+    const how = `${way}${auto ? '・自動領票' : ''}${paidHere ? `・現場收款${state.money}` : ''}${numbers ? `・No. ${numbers}` : ''}`
     remember({ id: order.id, name: order.customerName || '', status: 'delivered', how })
     if (props.fixed) {
       entry.order = collected
@@ -1119,9 +1161,9 @@ async function search(text) {
 function receive(scan) {
   if (!scan?.orderId) return
   if (scan.ticketCode) {
-    if (isNew(`remote:${scan.orderId}:${scan.ticketCode}`)) route(scan.orderId, { code: scan.ticketCode })
+    if (isNew(`remote:${scan.orderId}:${scan.ticketCode}`)) route(scan.orderId, { code: scan.ticketCode, via: 'phone' })
   } else if (scan.studentId) {
-    handleCard(scan.studentId, scan.orderId)
+    handleCard(scan.studentId, scan.orderId, 'phone')
   } else {
     route(scan.orderId, {})
   }
@@ -1142,7 +1184,7 @@ function onKey(event) {
   // that is closing (pressed just now)
   const ownButton = target?.tagName === 'BUTTON' && !target.closest('.q-dialog__inner')
   // digits are a ticket number: the one shown is replaced by what is typed
-  if (/^[0-9]$/.test(event.key) && serialStore.on && !prompt.value) {
+  if (/^[0-9]$/.test(event.key) && !prompt.value) {
     const typing = current.value ? panel.value?.typeSerial?.(event.key) : done.value ? doneSerialBox.value?.type(event.key) : null
     if (typing) {
       event.preventDefault()
@@ -1160,9 +1202,11 @@ function onKey(event) {
   }
 }
 
-// ---------- QR Code and student card both match: collect by itself ----------
+// ---------- every check done: collect by itself ----------
 // held while staff have a question or a dialog open, are typing a ticket
 // number, or are already sending
+// the collect running is the automatic one (for 最近掃描)
+let autoCollecting = false
 watch(
   () => {
     const entry = current.value
@@ -1170,21 +1214,30 @@ watch(
     if (entry.order.id === autoSkip.value) return ''
     // 一人一帳號: staff read the other accounts' orders and press the button
     if (entry.samePerson === null || entry.samePerson?.length) return ''
-    return `${entry.order.id}:${entry.scans.code}:${entry.scans.studentId}`
+    // a new countdown when what would be sent changes
+    return JSON.stringify([entry.order.id, checks.value.request, serialsRequest(panelSerialRows.value)])
   },
   (key) => {
     clearTimeout(autoTimer)
     autoMs.value = key ? AUTO_MS : 0
     if (!key) return
-    autoTimer = setTimeout(() => {
+    autoTimer = setTimeout(async () => {
       autoMs.value = 0
-      collect()
+      autoCollecting = true
+      try {
+        await collect()
+      } finally {
+        autoCollecting = false
+      }
     }, AUTO_MS)
   }
 )
 
 function stopAuto() {
-  if (current.value) autoSkip.value = current.value.order.id
+  const entry = current.value
+  if (!entry) return
+  autoSkip.value = entry.order.id
+  logStep(entry.order, 'auto_stopped')
 }
 
 // what a paired phone should scan for the order shown
@@ -1550,17 +1603,6 @@ defineExpose({ receive, search, load, clear, current })
 
 .stacks-details :deep(.serial-box) {
   border: 0;
-}
-
-.stacks-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  min-height: 36px;
-  color: var(--quiet);
-  font-size: 13px;
-  cursor: pointer;
 }
 
 .recent-head {

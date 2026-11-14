@@ -9,6 +9,7 @@ import { generateEmailHTML } from '../templates/orderConfirmation.js'
 import { generateGuestInvitationHTML } from '../templates/guestInvitation.js'
 import { generateOrderNotificationHTML } from '../templates/notification.js'
 import { generateCancellationHTML } from '../templates/orderCancellation.js'
+import { generateReceiptCheckHTML, receiptCheckSubject } from '../templates/receiptCheck.js'
 import { heroAttachment } from '../templates/shared.js'
 
 export const NOTIFY_TO = 'ckhssc@gl.ck.tp.edu.tw'
@@ -54,6 +55,19 @@ export async function buildMessage(job, id) {
       html: generateOrderNotificationHTML({
         type: 'custom', message: job.message, orderId: job.buyerOrderId || '', heading: SCALPER_NOTICE.heading
       }),
+      attachments: [heroAttachment()]
+    }
+  }
+  // 領票確認 (receiptChecks.js): one order's buyer, asked whether they have
+  // their tickets; skipped if the order was cancelled or purged since
+  if (job.kind === 'receiptCheck') {
+    const snap = await db.doc(`orders/${job.receiptCheckId}`).get()
+    if (!snap.exists || !snap.data().customerEmail) return null
+    return {
+      from: SENDER, to: snap.data().customerEmail,
+      subject: receiptCheckSubject(job.receiptCheckId),
+      html: generateReceiptCheckHTML({ orderId: job.receiptCheckId, order: snap.data(), key: job.key,
+        reason: job.reason, message: job.message }),
       attachments: [heroAttachment()]
     }
   }
@@ -133,6 +147,9 @@ export const enqueueNotificationBatch = (id, payload) => queue.enqueue(id, paylo
 export const enqueueBuyerMessage = (id, payload, options) => queue.enqueue(id, payload, options)
 // `options.tx`: queued in sendScalperNotice's transaction, with its 黃牛紀錄
 export const enqueueScalperNotice = (id, payload, options) => queue.enqueue(id, payload, options)
+
+// `options.tx`: queued in queueReceiptMail's transaction, with its check
+export const enqueueReceiptCheck = (id, payload, options) => queue.enqueue(id, payload, options)
 
 // 訂單取消通知, queued in cancelOrders' transaction (before its writes: the
 // queue reads its job first). The cancelled order, written in the same

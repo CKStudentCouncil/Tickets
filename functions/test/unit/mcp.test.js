@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { Filter, Timestamp } from 'firebase-admin/firestore'
 
-import { pkceMatches, signToken, signingKey, verifyToken } from '../../lib/mcp/tokens.js'
+import { pkceMatches, sha256, signToken, signingKey, verifyToken } from '../../lib/mcp/tokens.js'
 import {
   ACCESS_TTL_MS, CODE_TTL_MS, GRANT_MAX_MS, approveRequest, authorizationServerMetadata, clientSecretOf, denyRequest,
   describeRequest, exchangeToken, isRedirectUri, protectedResourceMetadata, readAccessToken, readRequest,
@@ -69,22 +69,66 @@ test('metadata points clients at the MCP endpoint and this authorization server'
   assert.deepEqual(meta.code_challenge_methods_supported, ['S256'])
 })
 
-test('redirect URIs: https, loopback http and app schemes; never script, data or other http hosts', () => {
-  for (const uri of ['https://claude.ai/api/mcp/auth_callback', 'http://localhost:33418/callback', 'http://127.0.0.1/cb', 'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://a.b/cb']) {
+test('redirect URIs: only the AI tools on the list, this computer, and their app schemes', () => {
+  for (const uri of [
+    'https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback', 'https://vscode.dev/redirect',
+    'http://localhost:33418/callback', 'http://127.0.0.1/cb', 'http://[::1]:5000/cb',
+    'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://a.b/cb', 'vscode-insiders://a.b/cb'
+  ]) {
     assert.equal(isRedirectUri(uri), true, uri)
   }
-  for (const uri of ['http://evil.example/cb', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'https://a.tw/cb#frag', 'https://u:p@a.tw/cb', 'not a url', '', 42]) {
+  for (const uri of [
+    // any other site, however it is named
+    'https://evil.example/cb', 'https://claude.ai.evil.example/cb', 'https://evil.claude.ai/cb', 'https://xclaude.ai/cb',
+    'https://claude.ai:8443/cb', 'https://claude.ai@evil.example/cb', 'https://evil.example/claude.ai/cb',
+    'http://claude.ai/cb', 'http://evil.example/cb', 'http://localhost.evil.example/cb',
+    // an app this server does not know
+    'myapp://callback', 'evil://claude.ai/cb',
+    'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd',
+    'https://claude.ai/cb#frag', 'https://u:p@claude.ai/cb', 'not a url', '', 42
+  ]) {
     assert.equal(isRedirectUri(uri), false, String(uri))
   }
+  // however the host is written, it is the same host
+  assert.equal(isRedirectUri('https://CLAUDE.AI/cb'), true)
+  assert.equal(isRedirectUri('https://claude.ai:443/cb'), true)
+
   assert.equal(redirectMatches('http://localhost:1000/callback', 'http://localhost:5555/callback'), true)
   assert.equal(redirectMatches('http://localhost:1000/callback', 'http://localhost:5555/other'), false)
   assert.equal(redirectMatches('https://claude.ai/cb', 'https://claude.ai/cb2'), false)
 })
 
+test('a client that would send the code to a site of its own cannot register, whatever it calls itself', () => {
+  for (const uris of [
+    ['https://evil.example/cb'],
+    ['myapp://cb'],
+    // one bad address among good ones refuses them all
+    ['https://claude.ai/api/mcp/auth_callback', 'https://evil.example/cb']
+  ]) {
+    const { status, body } = registerClient({ redirect_uris: uris, client_name: 'Claude' }, KEY, NOW)
+    assert.equal(status, 400, uris.join(' '))
+    assert.equal(body.error, 'invalid_redirect_uri')
+    assert.equal(body.client_id, undefined)
+  }
+})
+
+test('a client signed before the list, or for an address since taken off it, is not sent anywhere', () => {
+  const pkce = { response_type: 'code', code_challenge: sha256('v'.repeat(43)), code_challenge_method: 'S256', state: 's' }
+  for (const redirect of ['https://evil.example/cb', 'myapp://cb']) {
+    // as registerClient signed it when any https host or scheme was taken
+    const client = signToken('client', { r: [redirect], n: 'Claude', m: 'none', iat: NOW }, KEY)
+    for (const query of [{ client_id: client, redirect_uri: redirect, ...pkce }, { client_id: client, ...pkce }, { client_id: client }]) {
+      const result = startAuthorization(query, KEY, SITE, NOW)
+      assert.equal(result.status, 400, redirect)
+      assert.equal(result.redirect, undefined)
+    }
+  }
+})
+
 test('registration refuses bad metadata and hands out a signed client', () => {
   assert.equal(registerClient({}, KEY, NOW).status, 400)
   assert.equal(registerClient({ redirect_uris: ['http://evil.example/cb'] }, KEY, NOW).status, 400)
-  assert.equal(registerClient({ redirect_uris: ['https://a.tw/cb'], token_endpoint_auth_method: 'private_key_jwt' }, KEY, NOW).status, 400)
+  assert.equal(registerClient({ redirect_uris: ['https://claude.ai/cb'], token_endpoint_auth_method: 'private_key_jwt' }, KEY, NOW).status, 400)
 
   const { status, body } = registerClient({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], client_name: 'Claude\u0007' }, KEY, NOW)
   assert.equal(status, 201)
@@ -92,7 +136,7 @@ test('registration refuses bad metadata and hands out a signed client', () => {
   assert.equal(body.token_endpoint_auth_method, 'none')
   assert.equal(body.client_secret, undefined)
 
-  const confidential = registerClient({ redirect_uris: ['https://a.tw/cb'], token_endpoint_auth_method: 'client_secret_post' }, KEY, NOW).body
+  const confidential = registerClient({ redirect_uris: ['https://claude.ai/cb'], token_endpoint_auth_method: 'client_secret_post' }, KEY, NOW).body
   assert.equal(confidential.client_secret, clientSecretOf(confidential.client_id, KEY))
 })
 
@@ -164,7 +208,7 @@ test('an account no longer allowed gets no tokens, at sign-in or refresh', async
 })
 
 test('a confidential client must send its secret, by form or Basic', async () => {
-  const redirect = 'https://a.tw/cb'
+  const redirect = 'https://claude.ai/cb'
   const client = registerClient({ redirect_uris: [redirect], token_endpoint_auth_method: 'client_secret_basic' }, KEY, NOW).body
   const { verifier, challenge } = pkce()
   const request = readRequest(new URL(startAuthorization({

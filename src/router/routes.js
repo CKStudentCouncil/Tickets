@@ -39,6 +39,14 @@ const routes = [
         name: 'scalper-stats',
         component: () => import('pages/ScalperStatsPage.vue')
       },
+      // 領票確認: a buyer answers whether they have their tickets from the
+      // email's links, without signing in (functions/lib/receiptChecks.js)
+      {
+        path: 'receipt/:key',
+        name: 'receipt-check',
+        component: () => import('pages/ReceiptCheckPage.vue'),
+        meta: { noBuyGuide: true }
+      },
       {
         path: 'policy',
         name: 'policy',
@@ -363,6 +371,13 @@ const routes = [
         path: 'serialstock',
         name: 'super-admin-serialstock',
         component: () => import('pages/SerialStockPage.vue')
+      },
+      {
+        // 領票確認: email the buyers of orders not collected, or collected
+        // without every ticket number, and read what they answered
+        path: 'receipt-check',
+        name: 'super-admin-receipt-check',
+        component: () => import('pages/ReceiptCheckAdminPage.vue')
       }
       /*{
         // 路宣管理: every street sale and its totals, each seller's cash, and

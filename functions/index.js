@@ -1,11 +1,19 @@
 export { createOrder, planStockShards, releaseOrderStock, resendOrderEmail, sendOrderQRCode } from './lib/orders.js'
 export { prepareOrderNotification, sendOrderNotification, getOrderNotificationStatus, recordOrderNotices } from './lib/notifications.js'
 export { sendBuyerMessage } from './lib/buyerMessages.js'
+export {
+  getReceiptCheck,
+  getReceiptCheckStatus,
+  prepareReceiptCheck,
+  sendReceiptCheck,
+  submitReceiptCheck
+} from './lib/receiptChecks.js'
 export { setInvalidOrder } from './lib/invalidOrders.js'
 export { cancelOrders, resendCancellationNotice, updateRefundStatus } from './lib/orderCancel.js'
 export { uploadLineupImage, deleteLineupImage } from './lib/lineup.js'
 export { processMailQueue } from './lib/mailQueue.js'
 export { updateOrderDelivery, updateOrderPayment, updateOrderSerials } from './lib/orderActions.js'
+export { logPickupStep } from './lib/pickupSteps.js'
 export { updateOrderDetails } from './lib/orderEdit.js'
 export { registerSellerTickets, releaseSellerStock, updateSellerRegistrationQuantity } from './lib/sellers.js'
 export { registerStreetSale } from './lib/streetSales.js'

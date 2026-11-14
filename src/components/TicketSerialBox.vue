@@ -86,7 +86,7 @@
               <Camera :size="14" aria-hidden="true" />掃描
             </button>
             <button v-else-if="scannerFor === row.stack" type="button" class="serial-plain" :disabled="busy" @click="closeScanner(row)">改用輸入</button>
-            <button v-if="row.serials.length" type="button" class="serial-plain skip" :disabled="busy" @click="skip(row)">{{ saved ? '清除票號' : '這筆不記' }}</button>
+            <button v-if="row.serials.length && !required" type="button" class="serial-plain skip" :disabled="busy" @click="skip(row)">{{ saved ? '清除票號' : '這筆不記' }}</button>
           </div>
         </template>
         <div v-else class="serial-idle">
@@ -137,7 +137,7 @@ import { SERIAL_MAX, cleanSerial, serialRun, serialsText } from 'src/utils/ticke
 // stack (src/utils/ticketSerials.js). A row shows its number large, since
 // staff compare it with the ticket in their hand; pressing it (or, at a
 // computer, just typing digits) changes it. A row without a number is an
-// input already, which may stay empty: recording is never required.
+// input already; `required` (領票) has every ticket recorded.
 const props = defineProps({
   // [{ stack, name, count, serials, source }]; source: next (offered from
   // the stack) | typed | none | saved
@@ -152,6 +152,9 @@ const props = defineProps({
   warning: { type: String, default: '' },
   // under a row that has no number yet
   emptyHint: { type: String, default: '選填：記下後，下一位會自動接著排' },
+  // every ticket needs its number (領票): no 這筆不記 or 清除票號, and a
+  // 不連號 row is sent with all of them
+  required: { type: Boolean, default: false },
   // smaller, for a line of settings
   compact: { type: Boolean, default: false },
   centered: { type: Boolean, default: false },
@@ -303,6 +306,7 @@ function draftError(row) {
   const serials = draftSerials(row)
   if (new Set(serials).size !== serials.length) return '同一疊的票號不能重複'
   if (!draft.each && row.count > 1 && serials.length < row.count) return '這個號碼沒辦法往下數，請按「不連號」逐張輸入'
+  if (props.required && serials.length < row.count) return '每一張票都要輸入票號'
   return ''
 }
 

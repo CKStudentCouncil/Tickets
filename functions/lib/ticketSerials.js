@@ -1,9 +1,10 @@
 // 紙本票號: the numbers printed on the paper tickets handed over when an
 // order is collected, kept on the order so a ticket found later (a
 // scalper's) leads back to who collected it. Staff record them at the desk
-// (orderActions.js). They are never required, and a number already on
-// another order is recorded all the same and reported back: staff are told
-// what is in their hand, not the other way round.
+// (orderActions.js). Collecting needs one for every ticket handed over
+// (missingSerials), and a number already on another order is recorded all
+// the same and reported back: staff are told what is in their hand, not
+// the other way round.
 //
 // Paper tickets come in stacks (疊), each numbered on its own: one per
 // ticket type, except that every type named …二售票… shares one stack.
@@ -94,6 +95,14 @@ export function serialsInput(value, order) {
   // a stack the order has no ticket from
   if ([...given.values()].some((serials) => serials.length)) throw new HttpsError('invalid-argument', INVALID)
   return groups
+}
+
+// [{ stack, name, missing }]: the stacks of the order with fewer numbers in
+// `groups` (serialsInput's) than tickets; [] when every ticket has one
+export function missingSerials(order, groups = []) {
+  return orderStacks(order)
+    .map(({ stack, name, count }) => ({ stack, name, missing: count - (groups.find((group) => group.stack === stack)?.serials.length || 0) }))
+    .filter((entry) => entry.missing > 0)
 }
 
 // [{ stack, name, serial, orderId, customerName }]: other orders these

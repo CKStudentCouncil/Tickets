@@ -244,8 +244,9 @@ test('the order page and updateOrderDelivery agree on which orders need the stud
   const page = await import(srcFile('utils/buyerIdentity.js'))
   const pickup = await import(srcFile('data/pickup.js'))
   const { requiresStudentCard, ticketTypeMap } = await import('../../lib/studentCards.js')
-  const { ID_CHECK_METHODS, ID_NOTE_MAX } = await import('../../lib/orderActions.js')
+  const { ID_CHECK_METHODS, ID_NOTE_MAX, LOOK_CHECK_METHODS } = await import('../../lib/orderActions.js')
   assert.deepEqual(pickup.ID_CHECK_METHODS.map((method) => method.value), [...ID_CHECK_METHODS])
+  assert.deepEqual(pickup.LOOK_CHECK_METHODS.map((method) => method.value), [...LOOK_CHECK_METHODS])
   assert.equal(pickup.ID_NOTE_MAX, ID_NOTE_MAX)
 
   const types = [

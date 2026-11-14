@@ -1,0 +1,93 @@
+/* 領票確認 (ReceiptCheckAdminPage.vue): the send form takes the bulk notice's
+   recipient filters (adminpage.scss), the answers the 黃牛檢舉 rows
+   (scalperpage.scss, scalpertipadminpage.scss) */
+
+.receipt-admin-page {
+  .panel + .panel { margin-top: 36px; }
+
+  .recipient-filters { margin-top: 22px; }
+
+  .target-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+
+  .target-option {
+    align-items: flex-start;
+    padding: 12px 14px;
+
+    input { margin-top: 3px; }
+
+    span { display: grid; gap: 4px; }
+    strong { color: var(--off-white); font-size: 13px; font-weight: 700; }
+    small { color: rgba(242, 240, 233, .55); font-size: 12px; line-height: 1.5; }
+  }
+
+  .target-option:has(input:checked) strong { color: var(--ember); }
+
+  .skip-option { align-self: flex-start; }
+
+  .message-field { display: grid; gap: 8px; }
+
+  .confirm-box {
+    margin-top: 22px;
+    padding: 16px 18px;
+    border: 1px solid rgba(228, 164, 104, .45);
+    background: rgba(228, 164, 104, .06);
+
+    p { margin: 0; line-height: 1.7; }
+    strong { color: var(--ember); font-size: 18px; }
+    .notify-actions { margin-top: 14px; }
+  }
+
+  .notify-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 18px 0 0;
+    color: rgba(242, 240, 233, .75);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .tabs { margin: 22px 0 14px; }
+  .tabs .num { margin-left: 4px; opacity: .7; }
+
+  .row-title { flex-wrap: wrap; }
+
+  .reason-tag {
+    color: rgba(242, 240, 233, .55);
+    font-size: 12px;
+  }
+
+  .status-tag.answer-received {
+    border-color: var(--ember);
+    background: var(--ember);
+    color: #16110a;
+    font-weight: 700;
+  }
+
+  .status-tag.answer-not {
+    border-color: rgba(242, 240, 233, .45);
+    color: var(--off-white);
+  }
+
+  .status-tag.answer-waiting {
+    border-style: dashed;
+    color: rgba(242, 240, 233, .6);
+  }
+
+  .match-tag {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 0 6px;
+    border: 1px solid currentColor;
+    font-size: 11px;
+    line-height: 1.6;
+  }
+
+  .match-tag.ok { color: #9ccf9c; }
+  .match-tag.bad { color: #e09a9a; }
+}

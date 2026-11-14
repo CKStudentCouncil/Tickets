@@ -100,6 +100,8 @@
       :warning="serialWarning"
       :scan="serialScan"
       :scan-first="serialScanFirst"
+      required
+      :empty-hint="order.delivered ? '還沒記錄；輸入交付的票號' : '必填：掃描或輸入要交付的票號'"
       @change="$emit('serials', $event)"
       @editing="$emit('serial-editing', $event)"
     />
@@ -118,7 +120,7 @@
     </button>
 
     <p v-if="counting" class="auto-note" role="status">
-      <span>QR Code 和學生證都相符，馬上自動領票</span>
+      <span>驗證都完成了，馬上自動領票</span>
       <button type="button" class="auto-stop" @click="$emit('stop-auto')">取消</button>
     </p>
 
@@ -167,14 +169,16 @@
       </form>
     </q-dialog>
 
-    <!-- 沒帶學生證 (any staff) -->
+    <!-- 沒帶學生證 (any staff), or how a student card looked at was checked -->
     <q-dialog v-model="dialogs.id" aria-labelledby="no-card-title">
       <form class="pickup-dialog" @submit.prevent="confirmId">
-        <h2 id="no-card-title">沒帶學生證</h2>
-        <p class="dialog-lead">用其他方式確認是本人。選了之後這一列會變黃色，記在領票紀錄。</p>
+        <h2 id="no-card-title">{{ idLook ? '確認是本人' : '沒帶學生證' }}</h2>
+        <p class="dialog-lead">
+          {{ idLook ? '你怎麼確認是本人？選了之後這一列會變黃色，記在領票紀錄；其他檢查都完成就會自動領票。' : '用其他方式確認是本人。選了之後這一列會變黃色，記在領票紀錄；其他檢查都完成就會自動領票。' }}
+        </p>
         <fieldset class="dialog-choices">
           <legend class="sr-only">查驗方式</legend>
-          <label v-for="method in ID_CHECK_METHODS" :key="method.value" class="choice" :class="{ picked: idMethod === method.value }">
+          <label v-for="method in idMethods" :key="method.value" class="choice" :class="{ picked: idMethod === method.value }">
             <input v-model="idMethod" type="radio" name="id-method" :value="method.value">
             <span>{{ method.label }}</span>
           </label>
@@ -198,6 +202,7 @@
         <ul class="dialog-skips">
           <li v-for="row in skipped" :key="row.key"><TriangleAlert :size="14" aria-hidden="true" /> {{ row.title }}：{{ row.text }}</li>
         </ul>
+        <p v-if="serialsMissing" class="dialog-note bad">紙本票號一定要登記：{{ serialsMissing }}。請先在「交付紙本票」輸入號碼。</p>
         <p v-if="checks.autoPay" class="dialog-note">尚未付款：請先收款{{ checks.money }}，領票時會一併標記已付款。</p>
         <label class="dialog-field">
           原因（必填，記在訂單）
@@ -205,7 +210,7 @@
         </label>
         <div class="dialog-actions">
           <button type="button" class="dialog-cancel" @click="dialogs.force = false">取消</button>
-          <button type="submit" class="dialog-confirm danger" :disabled="!forceReason || busy">略過檢查並領票</button>
+          <button type="submit" class="dialog-confirm danger" :disabled="!forceReason || busy || !!serialsMissing">略過檢查並領票</button>
         </div>
       </form>
     </q-dialog>
@@ -216,11 +221,11 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { Ban, Banknote, Check, ChevronRight, Eye, ScanLine, ShieldAlert, TriangleAlert, X } from 'lucide-vue-next'
 import TicketSerialBox from 'src/components/TicketSerialBox.vue'
-import { ID_CHECK_METHODS, ID_NOTE_MAX } from 'src/data/pickup'
+import { ID_CHECK_METHODS, ID_NOTE_MAX, LOOK_CHECK_METHODS } from 'src/data/pickup'
 import { HOME_SCHOOL, accountStudent } from 'src/data/schools'
 import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { invalidText } from 'src/utils/invalidOrders'
-import { unfinishedRows } from 'src/utils/pickupChecks'
+import { serialsMissingText, unfinishedRows } from 'src/utils/pickupChecks'
 
 // One order's pickup checklist (src/utils/pickupChecks.js): a row per check,
 // ticked by scans; the exceptions are buttons in the row they replace, each
@@ -270,6 +275,10 @@ const dialogs = reactive({ qr: false, id: false, force: false })
 const qrReason = ref('')
 const idMethod = ref('')
 const idNote = ref('')
+// the dialog is for a student card looked at (the row's 已確認本人…), not
+// one that is required and missing
+const idLook = ref(false)
+const idMethods = computed(() => (idLook.value ? LOOK_CHECK_METHODS : ID_CHECK_METHODS))
 const forceReason = ref('')
 
 const buyerType = computed(() => getBuyerTypeLabel(props.order))
@@ -282,6 +291,8 @@ const studentIdText = computed(() => {
 const itemsOf = (order) => (order.items || []).map((item) => `${item.name} × ${item.quantity}`).join('、')
 const itemsText = computed(() => itemsOf(props.order))
 const skipped = computed(() => unfinishedRows(props.checks))
+// 紙本票號 still to record: 一售票還差 1 張, or ''
+const serialsMissing = computed(() => serialsMissingText(props.checks.serialsMissing))
 // an unpaid order is paid in the same step (checks.autoPay: admins)
 const canForce = computed(() => props.isAdmin && !props.order.delivered && !props.checks.invalid && skipped.value.length > 0)
 // when and how the 無效訂單通知 went out
@@ -310,9 +321,12 @@ function openAction(kind) {
     return
   }
   if (kind === 'qr') qrReason.value = ''
-  if (kind === 'id') {
+  if (kind === 'id' || kind === 'look') {
+    idLook.value = kind === 'look'
     idMethod.value = ''
     idNote.value = ''
+    dialogs.id = true
+    return
   }
   if (kind === 'force') forceReason.value = ''
   dialogs[kind] = true
