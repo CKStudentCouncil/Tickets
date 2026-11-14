@@ -78,6 +78,58 @@ defineExpose({ load })
 </script>
 
 <style scoped>
+/* the order page's panel look (src/css/orderdetailpage.scss is scoped to the page) */
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  color: var(--off-white);
+  font-family: 'Noto Sans TC', 'Manrope', sans-serif;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
+.panel-copy {
+  margin: 9px 0 0;
+  color: rgba(242, 240, 233, 0.45);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.btn-sm {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lunar);
+  font-family: 'Manrope', 'Noto Sans TC', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-sm:hover:not(:disabled) {
+  border-color: var(--ember);
+  color: var(--ember);
+}
+
+.btn-sm:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
 .history-error {
   margin: 12px 0 0;
   color: var(--danger);
