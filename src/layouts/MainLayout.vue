@@ -218,9 +218,9 @@
 import { computed, nextTick, onMounted, ref, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from 'src/stores/auth'
-import { useScanDeskStore } from 'src/stores/scanDesk'
 import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
+import { ensureStaffSession, hasStaffSession } from 'src/services/staffSession'
 import { ArrowRight, CircleQuestionMark, LogOut, Menu, X } from 'lucide-vue-next'
 import { EVENT_DATE, EVENT_VENUE } from 'src/config/app'
 import GuideDialog from 'src/components/GuideDialog.vue'
@@ -232,14 +232,23 @@ const router = useRouter()
 const auth = useAuthStore()
 const shop = useShopStore()
 const toast = useToastStore()
-const scanDesk = useScanDeskStore()
 
 // A tab receiving a phone's scans (/admin/scan/desk) keeps receiving after a
-// reload, whichever admin page it is on
+// reload, whichever admin page it is on. Its code is staff-only
+// (cloudflare/README.md, lazyModules in quasar.config.js): loaded once the
+// staff cookie is set
 watch(
   () => auth.isManager,
-  (isManager) => {
-    if (isManager) scanDesk.resume(router)
+  async (isManager) => {
+    if (!isManager) return
+    try {
+      await ensureStaffSession()
+      if (!hasStaffSession()) return
+      const { useScanDeskStore } = await import('src/stores/scanDesk')
+      if (auth.isManager) useScanDeskStore().resume(router)
+    } catch (error) {
+      console.warn('Scan desk:', error)
+    }
   },
   { immediate: true }
 )

@@ -34,8 +34,8 @@ test('the real routes give the staff pages their ranks, and shared pages stay pu
   assert.equal(ranks.get(page('SellerAdminPage')), 2)
   assert.equal(ranks.get(page('ManagementPage')), 3)
   assert.equal(ranks.get(page('AnalyticsPage')), 3)
-  // on /orders/:id and /admin/orders/:id
   assert.equal(ranks.get(page('OrderDetailPage')), 0)
+  assert.equal(ranks.get(page('AdminOrderDetailPage')), 1)
   assert.equal(ranks.get(path.join(SRC, 'layouts', 'MainLayout.vue')), 0)
 })
 

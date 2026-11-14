@@ -2,7 +2,7 @@
 // 違規、取消與退款 (同名同生日、姓名異常) and the order's own page. `patch(order, fields)` puts the
 // result on the page's copy of the order (cleared fields come as undefined).
 import { ref } from 'vue'
-import { setInvalidOrder } from 'src/services/orderService'
+import { setInvalidOrder } from 'src/services/orderAdminService'
 import { useToastStore } from 'src/stores/toast'
 import { INVALID_NOTICE_FIELDS, INVALID_NOTICE_IN_FLIGHT } from 'src/utils/invalidOrders'
 

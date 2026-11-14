@@ -8,7 +8,7 @@
 // 搜尋. history() is read only when the code asks, once per order while the
 // page is open (重新讀取 reads it again).
 import { onScopeDispose, reactive, shallowRef, toRaw, triggerRef, watch } from 'vue'
-import { fetchOrderHistory } from 'src/services/orderService'
+import { fetchOrderHistory } from 'src/services/orderAdminService'
 import {
   HISTORY_CONFIRM_AT, OUTPUT_LINE_LIMIT, SCRIPT_IDLE_LIMIT_MS, sandboxDocument, toPlain
 } from 'src/utils/orderScript'

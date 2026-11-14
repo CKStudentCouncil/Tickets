@@ -303,7 +303,7 @@ import {
 import { deleteScalperTip, fetchMyScalperTips, submitScalperTip } from 'src/services/scalperTipService'
 import { createRequestId } from 'src/services/orderService'
 import { cleanLink, cleanOrderId } from 'src/utils/scalperTips'
-import { parseSerialList } from 'src/utils/ticketSerials'
+import { parseSerialList } from 'src/utils/serialText'
 import { InvoiceFileError, blobToBase64, formatFileSize, prepareInvoiceFile } from 'src/utils/invoiceFiles'
 import { formatDateTime } from 'src/utils/datetime'
 

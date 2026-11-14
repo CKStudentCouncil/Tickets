@@ -236,7 +236,7 @@ import {
 } from 'src/services/guestService'
 import { createRequestId } from 'src/services/orderService'
 import { formatDateTime } from 'src/utils/datetime'
-import { EMAIL_STATUS } from 'src/utils/orderBackup'
+import { EMAIL_STATUS } from 'src/data/emailStatus'
 
 const auth = useAuthStore()
 const toast = useToastStore()

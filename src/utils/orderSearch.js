@@ -89,13 +89,9 @@ function createPlainMatcher(search) {
   }
 }
 
-// 確認信 choices of the admin filter, each a set of order.emailStatus values
-export const EMAIL_STATUS_GROUPS = {
-  failed: ['failed'],
-  pending: ['pending', 'queued', 'sending', 'retry'],
-  uncertain: ['uncertain'],
-  accepted: ['accepted', 'sent']
-}
+import { EMAIL_STATUS_GROUPS } from '../data/emailStatus.js'
+
+export { EMAIL_STATUS_GROUPS }
 
 const TAIPEI_DAY = /^\d{4}-\d{2}-\d{2}$/
 const dayStart = (day) => (TAIPEI_DAY.test(day || '') ? Date.parse(`${day}T00:00:00+08:00`) : null)

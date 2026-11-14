@@ -656,7 +656,8 @@ import { useToastStore } from 'src/stores/toast'
 import { useAdminOrders } from 'src/composables/useAdminOrders'
 import { useNotificationJob } from 'src/composables/useNotificationJob'
 import { useOrderPurge } from 'src/composables/useOrderPurge'
-import { deleteTestOrders, fetchCancelledOrder, fetchOrder, previewTestOrders, resendOrderEmail } from 'src/services/orderService'
+import { fetchCancelledOrder, fetchOrder } from 'src/services/orderService'
+import { deleteTestOrders, previewTestOrders, resendOrderEmail } from 'src/services/orderAdminService'
 import { needsNotificationEnqueue, canClearNotification } from 'src/utils/notificationProgress'
 import {
   COMPLIMENTARY_OPTIONS, DELIVERED_OPTIONS, NOTIFY_AUDIENCE, PAID_OPTIONS,

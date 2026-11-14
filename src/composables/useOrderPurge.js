@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { PURGE_CONFIRM_PHRASE } from 'src/config/app'
-import { countAllOrders, createRequestId, fetchEveryOrder } from 'src/services/orderService'
+import { createRequestId } from 'src/services/orderService'
+import { countAllOrders, fetchEveryOrder } from 'src/services/orderAdminService'
 import { fetchUnfinishedPurge, purgeOrders, subscribePurge } from 'src/services/archiveService'
 import { fetchSurveyResponses } from 'src/services/surveyService'
 import { fetchEveryPartySurvey, fetchPartySurveyResponses } from 'src/services/partySurveyService'

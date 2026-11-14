@@ -53,7 +53,8 @@
 // 同名同生日 or 姓名異常 (OrderCancelPage, kind 'invalid', which starts from
 // the template for its reason). Open it with v-model and the order to write about.
 import { computed, reactive, ref, watch } from 'vue'
-import { createRequestId, sendBuyerMessage } from 'src/services/orderService'
+import { createRequestId } from 'src/services/orderService'
+import { sendBuyerMessage } from 'src/services/orderAdminService'
 import { BUYER_MESSAGE_KINDS, BUYER_MESSAGE_LIMITS, defaultBuyerSubject } from 'src/data/buyerMessages'
 import { useToastStore } from 'src/stores/toast'
 

@@ -13,15 +13,7 @@ import {
   LOCAL_FILTER_KEYS, STATUS_TABS, criteriaFromQuery, criteriaToQuery, emptyCriteria,
   localFilterCount, removeChip, summarizeOrders, tabOf
 } from 'src/utils/adminOrderFilters'
-import {
-  ORDER_PAGE_SIZE,
-  fetchAllOrders,
-  subscribeOrderPage,
-  fetchOrderSummary,
-  fetchStatusCounts,
-  updateOrderPayment,
-  deleteOrder as deleteOrderDoc
-} from 'src/services/orderService'
+import { ORDER_PAGE_SIZE, fetchAllOrders, subscribeOrderPage, fetchOrderSummary, fetchStatusCounts, updateOrderPayment, deleteOrder as deleteOrderDoc } from 'src/services/orderAdminService'
 
 function itemSubtotal(item) {
   return (Number(item.price) || 0) * (Number(item.quantity) || 0)

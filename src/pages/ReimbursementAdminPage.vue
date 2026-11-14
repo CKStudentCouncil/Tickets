@@ -352,7 +352,7 @@ import {
   REIMBURSEMENT_STATUS_LABELS,
   UNCATEGORIZED
 } from 'src/data/reimbursements'
-import { fetchCancelledOrders, fetchEveryOrder } from 'src/services/orderService'
+import { fetchCancelledOrders, fetchEveryOrder } from 'src/services/orderAdminService'
 import { fetchYearOrders } from 'src/services/archiveService'
 import { taiwanYearOf, yearFromQuery } from 'src/utils/historyData'
 import { fetchAllRegistrations } from 'src/services/sellerService'

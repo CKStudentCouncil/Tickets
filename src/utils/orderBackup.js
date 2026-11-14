@@ -5,21 +5,12 @@
 // links to their invoices in Drive) and the 學弟賣票 list and registrations.
 // Pure, so tests/orderBackup.test.js runs it with node.
 import { formatDateTime } from './datetime.js'
+import { EMAIL_STATUS } from '../data/emailStatus.js'
 import { recordedSerialsText } from './ticketSerials.js'
 import { SCALE_SECTIONS } from '../data/surveyQuestions.js'
 import { INVOICE_DRIVE_OWNER, REIMBURSEMENT_STATUS_LABELS, UNCATEGORIZED } from '../data/reimbursements.js'
 
-export const EMAIL_STATUS = {
-  sent: '郵件服務已接受',
-  accepted: '郵件服務已接受',
-  retry: '等待重試',
-  queued: '已排入寄送佇列',
-  sending: '寄送中',
-  uncertain: '寄送結果待查',
-  failed: '寄送失敗',
-  pending: '尚未寄出',
-  skipped: '無 Email'
-}
+export { EMAIL_STATUS }
 
 // Excel keeps at most 32,767 characters in a cell
 export const MAX_CELL_TEXT = 32_000

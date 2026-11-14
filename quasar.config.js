@@ -28,9 +28,10 @@ export default configure(() => ({
     },
 
     // staff pages' code goes under assets/admin/<rank>/, which the Cloudflare
-    // Pages worker serves to staff only (cloudflare/_worker.js)
+    // Pages worker serves to staff only (cloudflare/_worker.js). Modules here
+    // are imported lazily by public code, for staff of that rank only.
     extendViteConf(viteConf) {
-      viteConf.plugins.push(staffChunks())
+      viteConf.plugins.push(staffChunks({ lazyModules: { 'src/stores/scanDesk.js': 1 } }))
     }
   },
 

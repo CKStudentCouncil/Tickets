@@ -195,7 +195,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import { ELIGIBLE_IDENTITIES, fetchTicketTypes, isFriendSchoolsOnlyType } from 'src/services/ticketTypeService'
-import { deleteOrder } from 'src/services/orderService'
+import { deleteOrder } from 'src/services/orderAdminService'
 import { fetchAllStreetSales, fetchStreetProgram, saveStreetProgram } from 'src/services/streetSaleService'
 import { formatDateTime, getTaiwanDateKey } from 'src/utils/datetime'
 

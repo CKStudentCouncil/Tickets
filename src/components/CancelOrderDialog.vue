@@ -131,7 +131,7 @@
 import { computed, ref, watch } from 'vue'
 import { CANCEL_REASONS, MAX_CANCEL_NOTE, MAX_CANCEL_ORDERS, NOTE_REQUIRED_REASONS } from 'src/data/cancellations'
 import { cancelBlockOf, noticeCountsOf, reasonBlockOf } from 'src/utils/cancellations'
-import { cancelOrders } from 'src/services/orderService'
+import { cancelOrders } from 'src/services/orderAdminService'
 
 // One order or several picked together: each is cancelled in its own
 // transaction (cancelOrders), so one that changed meanwhile is reported and

@@ -16,8 +16,13 @@
 // index of every icon) count only the names imported, so an icon one staff
 // page uses isn't public because the barrel lists it.
 //
+// A module that public code imports lazily for staff only (the layout's scan
+// desk, say) is listed in `lazyModules` with its rank, and counts like a
+// staff page there.
+//
 // The build fails if a chunk would load one ranked above it, other than a
-// lazy route page: a public page could not load its own code.
+// lazy route page or one of `lazyModules`: a public page could not load its
+// own code.
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -222,11 +227,12 @@ export function rankViolations(chunks, pages) {
 
 // Paths are relative to the project root. routes.js is loaded by Node at build
 // time, not bundled into quasar.config.js: its lazy imports must stay
-// functions whose source names the page.
+// functions whose source names the page. `lazyModules`: { path: rank }.
 export default function staffChunks({
   routesFile = 'src/router/routes.js',
   srcDir = 'src',
-  workerFile = 'cloudflare/_worker.js'
+  workerFile = 'cloudflare/_worker.js',
+  lazyModules = {}
 } = {}) {
   let root = process.cwd()
   let pages = new Map()
@@ -250,6 +256,7 @@ export default function staffChunks({
       url.searchParams.set('t', String(Date.now()))
       const { default: routes } = await import(url.href)
       pages = pageRanks(routes, path.resolve(root, srcDir))
+      for (const [file, rank] of Object.entries(lazyModules)) pages.set(path.resolve(root, file), rank)
       if (![...pages.values()].some((rank) => rank > 0)) {
         this.warn(`no staff pages found in ${routesFile}; every chunk stays public`)
       }

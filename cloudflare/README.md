@@ -18,8 +18,11 @@ fields and tools) away from everyone who is not staff.
    `dist/spa/_worker.js/staffFiles.js`. `wrangler pages deploy` never uploads
    `_worker.js/` as a static file, so no spelling of the path can fetch them
    from Pages.
+   A module that public code imports lazily for staff only is listed in
+   `lazyModules` in `quasar.config.js` with its rank (the layout's scan desk).
    The build fails if any chunk would load one ranked above it (other than a
-   lazy route page), so a public page can never end up needing hidden code.
+   lazy route page or one of those), so a public page can never end up
+   needing hidden code.
 
 2. **Worker** (`_worker.js`, copied to `dist/spa/_worker.js/index.js`).
    `_routes.json` runs it only for `/__session` and `/assets/admin/*`; every
@@ -50,9 +53,19 @@ fields and tools) away from everyone who is not staff.
 - `src/router/routes.js`: staff page paths and names, and the hidden files'
   names in the main chunk.
 - Our modules that public pages load too. `STAFF_CHUNKS_REPORT=1 yarn build`
-  lists the ones staff pages use. The biggest source is `OrderDetailPage.vue`,
-  which serves both `/orders/:id` and `/admin/orders/:id` and imports staff
-  components.
+  lists the ones staff pages use; they are shared on purpose (Firebase setup,
+  dates, schools, roles, the buyer's own order calls in `orderService.js`).
+
+## Keeping staff code hidden
+
+- A page for both buyers and staff is two pages: `/orders/:id` is
+  `OrderDetailPage.vue`, `/admin/orders/:id` is `AdminOrderDetailPage.vue`.
+- What only staff call goes in staff-only modules (`orderAdminService.js`, not
+  `orderService.js`). When a public page needs one small thing from a staff
+  module, move that thing to a module of its own and re-export it
+  (`src/data/emailStatus.js`, `src/utils/serialText.js`).
+- After changing imports, `STAFF_CHUNKS_REPORT=1 yarn build` shows what
+  public pages now carry.
 - Staff pages' CSS (class names only).
 - Anything a staff member's browser loaded.
 
