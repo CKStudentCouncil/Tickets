@@ -22,10 +22,11 @@
 //    three times as long as tall, with dark all round, white paper inside
 //    and some red on it.
 // 3. Its four corners, set on the label's edges in the full picture; the
-//    label is then drawn flat (a homography, as it is seldom held square to
-//    the camera).
-// 4. Which way up: the ticket goes on far to the label's left and above it,
-//    and ends just right of it and below.
+//    label, or any part of the ticket round it, is then drawn flat (a
+//    homography, as it is seldom held square to the camera).
+//
+// Which long side is the label's top is not told here: the small print
+// above it tells (labelWay in src/utils/ticketSerialOcr.js).
 //
 // All of it is pure (RGBA pixels in, numbers out), tested in
 // tests/ticketLabel.test.js on drawn tickets, and measured on photos of

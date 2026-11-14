@@ -59,7 +59,7 @@ const props = defineProps({
   deviceId: { type: String, default: '' },
   // a shorter viewfinder, inside another panel
   compact: { type: Boolean, default: false },
-  hint: { type: String, default: '把票上的紅色號碼放進框內' },
+  hint: { type: String, default: '把票上的紅色號碼放進框內；反光時稍微傾斜票面' },
   // (serial) => what is known of a number, '' when nothing: such a number
   // takes one frame more (createEntryIndex's known). None: every number is
   // taken alike
