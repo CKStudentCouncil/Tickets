@@ -3,7 +3,7 @@ import { EVENT_DATE } from 'src/config/app'
 import { useNow } from 'src/composables/useNow'
 import { useShopStore } from 'src/stores/shop'
 import { useToastStore } from 'src/stores/toast'
-import { subscribeAllOrders } from 'src/services/orderService'
+import { subscribeAllOrders } from 'src/services/orderAdminService'
 import { fetchTicketTypes, getStockLimit } from 'src/services/ticketTypeService'
 import { fetchAllRegistrations } from 'src/services/sellerService'
 import {

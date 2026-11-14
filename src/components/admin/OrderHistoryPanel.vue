@@ -29,7 +29,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { fetchOrderHistory } from 'src/services/orderService'
+import { fetchOrderHistory } from 'src/services/orderAdminService'
 import { historyLines } from 'src/utils/orderHistory'
 
 // 訂單歷史 (src/utils/orderHistory.js): the order's audit records for staff,

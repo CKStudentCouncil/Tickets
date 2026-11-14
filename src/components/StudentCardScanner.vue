@@ -122,7 +122,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { findStudentOrders } from 'src/services/orderService'
+import { findStudentOrders } from 'src/services/orderAdminService'
 import { CARD_ID_CORNER, CARD_ID_PATTERN, cleanStudentId, repairCardId } from 'src/data/schools'
 import { acquireCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, createDecoder, listCameras } from 'src/utils/qrScanner'

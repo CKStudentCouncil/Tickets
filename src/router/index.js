@@ -11,6 +11,7 @@ import { useShopStore } from 'src/stores/shop'
 import { safeRedirect } from 'src/utils/redirect'
 import { prefetchStorefront } from 'src/services/ticketTypeService'
 import { SHOP_ALWAYS_OPEN } from 'src/config/app'
+import { ensureStaffSession, hasStaffSession } from 'src/services/staffSession'
 
 export default defineRouter(function () {
   const createHistory = process.env.SERVER
@@ -32,8 +33,11 @@ export default defineRouter(function () {
     // Download the page (and ask for the home page's tickets) while the
     // checks below wait on Firestore, not after them. A lazy route component
     // is a function returning import(), and the router's own call later
-    // gets the module already downloaded.
-    for (const record of to.matched) {
+    // gets the module already downloaded. A staff page's code is served only
+    // with the staff cookie (src/services/staffSession.js), so it waits for
+    // the checks unless that is already set.
+    const prefetch = !to.meta.isAdminSection || hasStaffSession()
+    for (const record of prefetch ? to.matched : []) {
       const component = record.components?.default
       if (typeof component === 'function') {
         const loading = component()
@@ -69,6 +73,8 @@ export default defineRouter(function () {
       return { name: 'admin' }
     }
 
+    if (to.meta.isAdminSection) await ensureStaffSession()
+
     // already signed in: go where the login was meant to lead
     if (to.name === 'login' && authStore.isLoggedIn) {
       return safeRedirect(to.query.redirect, authStore.isManager ? '/admin' : '/')
@@ -88,6 +94,31 @@ export default defineRouter(function () {
     }
 
     return true
+  })
+
+  // A page's code that fails to load (a staff page's without the staff
+  // cookie, or an old file after a new deploy) loads once more with the
+  // whole page, which sets the cookie again and gets the current files.
+  Router.onError((error, to) => {
+    const message = String(error?.message || error)
+    if (!/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(message)) return
+    const key = `reloaded:${to.fullPath}`
+    try {
+      if (sessionStorage.getItem(key)) return
+      sessionStorage.setItem(key, '1')
+    } catch {
+      return
+    }
+    window.location.assign(to.fullPath)
+  })
+
+  Router.afterEach((to, _from, failure) => {
+    if (failure) return
+    try {
+      sessionStorage.removeItem(`reloaded:${to.fullPath}`)
+    } catch {
+      // nothing to clear
+    }
   })
 
   return Router

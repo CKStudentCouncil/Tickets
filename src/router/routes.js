@@ -224,8 +224,9 @@ const routes = [
       {
         path: 'orders/:id',
         name: 'admin-order-detail',
-        // door staff (managers) scan ticket QR codes into this page
-        component: () => import('pages/OrderDetailPage.vue')
+        // door staff (managers) scan ticket QR codes into this page; buyers
+        // see theirs on /orders/:id
+        component: () => import('pages/AdminOrderDetailPage.vue')
       },
       {
         path: 'account',

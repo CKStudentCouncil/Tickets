@@ -98,7 +98,7 @@
 // into the order shown; `stale`: someone changed it meanwhile, reload it
 import { computed, reactive, ref, watch } from 'vue'
 import { SCHOOLS, isCampusSchool } from 'src/data/schools'
-import { updateOrderDetails } from 'src/services/orderService'
+import { updateOrderDetails } from 'src/services/orderAdminService'
 import { useToastStore } from 'src/stores/toast'
 import { cleanBirthday, formatBirthdayInput, nameKeyOf } from 'src/utils/birthday'
 import { ORDER_DETAIL_FIELDS, ORDER_DETAIL_LABELS, ORDER_EDIT_NOTE_MAX, hasFixedSchool, orderDetailsOf } from 'src/utils/orderDetails'

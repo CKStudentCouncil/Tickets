@@ -250,6 +250,8 @@ Both produce `dist/spa`. The Docker service is a development server; the product
 
 The checked-in workflow [.github/workflows/deploy.yml](.github/workflows/deploy.yml) publishes that build to **Cloudflare Pages** when changes reach `main`, after tests pass. Vue Router uses history mode; with no top-level `404.html`, Cloudflare Pages answers every path with `index.html` (status 200). Adding a `404.html` to `public/` would turn that off. If changing routing or hosting paths, verify direct navigation to nested routes.
 
+The build also hides the staff pages' code from everyone else: chunks only staff pages use are moved out of the static files into a Pages worker (`dist/spa/_worker.js/`) that serves them only with a staff session cookie. See [cloudflare/README.md](cloudflare/README.md). `STAFF_CHUNKS_REPORT=1 yarn build` lists which of our modules staff pages use still ship to everyone.
+
 **Firebase backend changes deploy separately.** Confirm the intended project and complete relevant tests before running deployment commands. The configured project is `cksc-ticket`; for a development project, substitute its ID explicitly:
 
 ```bash
@@ -263,7 +265,7 @@ firebase deploy --project <project-id> --only firestore:rules,functions
 firebase deploy --project <project-id> --only firestore:indexes
 ```
 
-`firebase.json` also contains Firebase Hosting configuration for `dist/spa`, but the checked-in frontend publishing workflow uses Cloudflare Pages. Choose explicit deployment targets for the change being released.
+`firebase.json` also contains Firebase Hosting configuration for `dist/spa`, but the checked-in frontend publishing workflow uses Cloudflare Pages. Firebase Hosting has no worker, so the staff pages would not load there. Choose explicit deployment targets for the change being released.
 
 ## Troubleshooting
 

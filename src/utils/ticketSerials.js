@@ -6,30 +6,12 @@
 // one it gave out, per stack, and staff only type when the stack says
 // otherwise.
 
-// SERIAL_PATTERN in functions/lib/ticketSerials.js
-export const SERIAL_PATTERN = /^[A-Z0-9](?:[A-Z0-9-]{0,10}[A-Z0-9])?$/
-export const SERIAL_MAX = 12
+import { SERIAL_MAX, SERIAL_PATTERN, cleanSerial, parseSerialList } from './serialText.js'
+
+export { SERIAL_MAX, SERIAL_PATTERN, cleanSerial, parseSerialList }
+
 // every ticket type with this in its name is handed out from one stack
 export const SHARED_STACK = '二售票'
-
-// what staff typed, as it is kept: '' when it is not a ticket number
-export function cleanSerial(value) {
-  const serial = String(value ?? '').normalize('NFKC').toUpperCase().replace(/\s+/g, '').replace(/^(?:NO\.?|#|№)/, '')
-  return SERIAL_PATTERN.test(serial) ? serial : ''
-}
-
-// Ticket numbers as typed, with spaces, commas or 、 between them: the
-// numbers, each once, and the pieces that are not one
-export function parseSerialList(text) {
-  const serials = []
-  const invalid = []
-  for (const piece of String(text ?? '').split(/[\s,，、;；]+/).filter(Boolean)) {
-    const serial = cleanSerial(piece)
-    if (!serial) invalid.push(piece)
-    else if (!serials.includes(serial)) serials.push(serial)
-  }
-  return { serials, invalid }
-}
 
 // the number `step` after this one on the stack: its last run of digits
 // counted up, as wide as printed (0099 → 0100, A-099 → A-100); '' when it

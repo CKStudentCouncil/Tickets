@@ -10,7 +10,7 @@
 const noticeName = (invalid) => (invalid?.via === 'scalper' ? '黃牛票通知' : '無效訂單通知')
 
 import { parseDate } from './datetime.js'
-import { EMAIL_STATUS_GROUPS } from './orderSearch.js'
+import { EMAIL_STATUS_GROUPS } from '../data/emailStatus.js'
 
 // Keep in sync with functions/lib/orderValidation.js
 export function isInvalidOrder(order) {

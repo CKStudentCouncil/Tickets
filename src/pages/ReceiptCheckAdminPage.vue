@@ -268,8 +268,9 @@ import {
   markReceiptReviewed,
   prepareReceiptCheck,
   sendReceiptCheck
-} from 'src/services/receiptCheckService'
-import { fetchOrder, updateOrderSerials } from 'src/services/orderService'
+} from 'src/services/receiptCheckAdminService'
+import { fetchOrder } from 'src/services/orderService'
+import { updateOrderSerials } from 'src/services/orderAdminService'
 import { fetchTicketTypes } from 'src/services/ticketTypeService'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
