@@ -2,7 +2,6 @@
   <div class="serial-scanner" :class="{ compact }">
     <div ref="frame" class="viewfinder">
       <video ref="video" muted playsinline autoplay aria-label="相機畫面" />
-      <div v-if="phase === 'scanning' && active" class="aim" aria-hidden="true" />
       <div v-if="phase === 'scanning' && active && spot" class="spot" :style="spot" aria-hidden="true" />
       <p v-if="phase === 'scanning' && active" class="live-hint" role="status" aria-live="polite">{{ liveHint }}</p>
 
@@ -59,7 +58,7 @@ const props = defineProps({
   deviceId: { type: String, default: '' },
   // a shorter viewfinder, inside another panel
   compact: { type: Boolean, default: false },
-  hint: { type: String, default: '把票上的紅色號碼放進框內；反光時稍微傾斜票面' },
+  hint: { type: String, default: '把票上的紅色號碼對準相機；反光時稍微傾斜票面' },
   // (serial) => what is known of a number, '' when nothing: such a number
   // takes one frame more (createEntryIndex's known). None: every number is
   // taken alike
@@ -334,19 +333,6 @@ function dropShared() {
   height: 100%;
   object-fit: cover;
   display: block;
-}
-
-/* where to hold the number: anywhere in view works, the middle is best */
-.aim {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 46%;
-  height: 46%;
-  transform: translate(-50%, -50%);
-  border: 2px dashed var(--ember);
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .28);
-  pointer-events: none;
 }
 
 .spot {

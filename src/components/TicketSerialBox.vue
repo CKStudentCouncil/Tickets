@@ -26,7 +26,7 @@
           <TicketSerialScanner
             compact
             :active="!busy && !choices[row.stack]"
-            :hint="row.count > 1 ? '把要交付的第一張票的紅色號碼放進框內' : '把要交付的票的紅色號碼放進框內'"
+            :hint="row.count > 1 ? '把要交付的第一張票的紅色號碼對準相機' : '把要交付的票的紅色號碼對準相機'"
             @read="onScanRead(row, $event)"
             @photo-failed="scanNotes[row.stack] = '照片讀不到號碼，請重拍或直接輸入'"
           />
