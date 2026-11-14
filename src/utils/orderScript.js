@@ -55,6 +55,7 @@ export const DEFAULT_ORDER_SCRIPT = `// ── 程式搜尋 ──────�
 //
 // history() 的每筆紀錄
 //   action                 'delivery' 領票 | 'payment' 付款 | 'serials' 改票號
+//                          | 'entry' 入場（value false 是撤銷入場；ticketSerial 票號）
 //   previousValue / value  改之前 / 之後（true/false），value 是 false 代表被重設
 //   actorName / occurredAt 經手人 / 時間
 //   codeVerification       QR：'verified' | 'student_card' | 'admin_override'

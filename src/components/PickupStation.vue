@@ -69,6 +69,8 @@
         :serial-busy="serialBusy"
         :serial-error="serialError"
         :serial-warning="duplicatesText(current.duplicates)"
+        serial-scan
+        :serial-scan-first="camera"
         :same-person="current.samePerson || samePersonIds(current.order).map((id) => ({ id }))"
         @serials="onSerials"
         @serial-editing="serialEditing = $event"
@@ -98,6 +100,7 @@
         <TicketSerialBox
           v-if="serialStore.on && doneSerialRows.length"
           ref="doneSerialBox"
+          :key="done.order.id"
           class="done-serials"
           title="請交付紙本票"
           :rows="doneSerialRows"
@@ -106,7 +109,9 @@
           :busy="serialBusy"
           :error="serialError"
           :warning="duplicatesText(done.duplicates)"
-          empty-hint="選填：輸入剛交付的號碼，下一位會自動接著排"
+          scan
+          :scan-first="camera"
+          empty-hint="選填：掃描或輸入剛交付的號碼，下一位會自動接著排"
           @change="saveSerials(done.order, $event)"
         />
         <p v-else class="done-meta">請交付紙本票券</p>

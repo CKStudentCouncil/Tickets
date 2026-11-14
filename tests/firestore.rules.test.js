@@ -250,6 +250,43 @@ describe('取消訂單 (cancelledOrders)', () => {
   })
 })
 
+describe('入場驗票 (ticketEntries)', () => {
+  const ENTRY_ID = 'type-first#620'
+  const ENTRY = { stack: 'type-first', serial: '0620', orderId: ORDER_ID, customerName: '王小明', active: true, enteredByUid: staff.manager.uid }
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'ticketEntries', ENTRY_ID), ENTRY)
+      await setDoc(doc(db, 'ticketEntries', ENTRY_ID, 'events', 'e1'), { action: 'enter', byUid: staff.manager.uid })
+    })
+  })
+
+  test('door staff read the entries, their count and who made them; nobody else', async () => {
+    for (const who of Object.values(staff)) {
+      const db = as(who)
+      await assertSucceeds(getDoc(doc(db, 'ticketEntries', ENTRY_ID)))
+      await assertSucceeds(getDocs(query(collection(db, 'ticketEntries'), where('active', '==', true))))
+      await assertSucceeds(getDocs(collection(db, 'ticketEntries', ENTRY_ID, 'events')))
+    }
+    for (const db of [as(buyer), anon()]) {
+      await assertFails(getDoc(doc(db, 'ticketEntries', ENTRY_ID)))
+      await assertFails(getDocs(collection(db, 'ticketEntries')))
+      await assertFails(getDocs(collection(db, 'ticketEntries', ENTRY_ID, 'events')))
+    }
+  })
+
+  test('only the functions write them: no client lets a ticket in or undoes an entry', async () => {
+    for (const who of [buyer, ...Object.values(staff)]) {
+      const db = as(who)
+      await assertFails(setDoc(doc(db, 'ticketEntries', 'type-first#621'), { ...ENTRY, serial: '0621' }))
+      await assertFails(updateDoc(doc(db, 'ticketEntries', ENTRY_ID), { active: false }))
+      await assertFails(deleteDoc(doc(db, 'ticketEntries', ENTRY_ID)))
+      await assertFails(setDoc(doc(db, 'ticketEntries', ENTRY_ID, 'events', 'e2'), { action: 'undo' }))
+    }
+  })
+})
+
 describe('users (PARTY-1)', () => {
   const stranger = { uid: 'stranger', email: 'stranger@example.com' }
 
@@ -529,6 +566,15 @@ describe('settings and public content', () => {
     await assertSucceeds(getDoc(doc(anon(), 'settings', 'storefront')))
     await assertFails(setDoc(doc(anon(), 'settings', 'storefront'), { types: [] }))
     await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'storefront'), { types: [] }))
+  })
+
+  test('everyone reads 抓到的黃牛票; only the functions write it', async () => {
+    const stats = { tickets: 5, confirmed: 2, invalid: 3 }
+    await env.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), 'settings', 'scalperStats'), stats))
+    await assertSucceeds(getDoc(doc(anon(), 'settings', 'scalperStats')))
+    await assertSucceeds(getDoc(doc(as({ uid: 'buyer-uid', email: 'buyer@example.com' }), 'settings', 'scalperStats')))
+    await assertFails(setDoc(doc(anon(), 'settings', 'scalperStats'), { ...stats, tickets: 0 }))
+    await assertFails(setDoc(doc(as(staff.superAdmin), 'settings', 'scalperStats'), { ...stats, tickets: 0 }))
   })
 })
 

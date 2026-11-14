@@ -164,6 +164,7 @@
             <router-link to="/">首頁</router-link>
             <router-link to="/orders">已購門票</router-link>
             <router-link to="/report">檢舉黃牛</router-link>
+            <router-link to="/scalpers">黃牛列表</router-link>
             <router-link to="/policy">銷售條款</router-link>
             <router-link to="/terms">使用者條款</router-link>
             <router-link to="/survey">使用者問卷</router-link>
@@ -282,6 +283,7 @@ const navGroups = computed(() => {
       links: [
         { to: '/orders', label: '已購門票', en: 'My Tickets' },
         { to: '/report', label: '檢舉黃牛', en: 'Report Scalpers' },
+        { to: '/scalpers', label: '黃牛列表', en: 'Scalper Count' },
         ...(auth.isSeller ? [{ to: '/sell', label: '登記賣票', en: 'Sell' }] : []),
         ...(auth.isOfficer ? [{ to: '/officer', label: '發公關票', en: 'Guest Tickets' }] : []),
         ...(auth.isPromoter ? [{ to: '/street', label: '路宣登記', en: 'Street Promotion' }] : [])
@@ -299,7 +301,8 @@ const navGroups = computed(() => {
   ]
 
   const staff = [
-    auth.isManager && { to: '/admin/scan', label: '掃描票券' },
+    auth.isManager && { to: '/admin/scan', label: '領票掃描' },
+    auth.isManager && { to: '/admin/entry', label: '入場驗票' },
     auth.isSuperAdmin && { to: '/super_admin/analytics', label: '銷售報表' },
     auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
     //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },

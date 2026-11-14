@@ -135,6 +135,8 @@ export const caughtOrderIds = (reports) => [
 //   invalid    those whose order was made invalid or was cancelled
 //   orders     the orders counted
 //   unknown    records counting nothing: the order is gone, no numbers noted
+// Keep in sync with functions/lib/scalperStats.js, which publishes the count
+// for everyone on /scalpers
 export function caughtTickets(reports, ordersById = new Map()) {
   const caught = reports.filter((report) => SCALPER_NOTICE_STATUSES.includes(report?.status))
   const orderOf = (report) => ordersById.get(cleanOrderId(report.orderId))

@@ -338,6 +338,45 @@ test('黃牛票通知: the page gives the server\'s subject, and sends to the ad
   }
 })
 
+test('抓到的黃牛票 is counted alike on the 黃牛紀錄 page and for everyone on /scalpers', async () => {
+  const page = await import(srcFile('utils/scalperNotices.js'))
+  const { cleanOrderId } = await import(srcFile('utils/scalperTips.js'))
+  const server = await import('../../lib/scalperStats.js')
+  for (const id of [' cks20261112aaaaaa ', 'ＣＫＳ２０２６１１１２ＡＡＡＡＡＡ', 'PR2026111200 01', '', null]) {
+    assert.equal(server.cleanOrderId(id), cleanOrderId(id), String(id))
+  }
+
+  const record = (id, fields) => ({ id, orderId: '', serials: [], status: 'suspected', ...fields })
+  const reports = [
+    record('a', { orderId: 'CKS20261112AAAAAA' }),
+    record('b', { orderId: 'cks20261112aaaaaa ', status: 'confirmed', serials: ['0124'] }),
+    record('c', { orderId: 'CKS20261104BBBBBB', serials: ['803'] }),
+    record('d', { orderId: 'CKS20261112CCCCCC', status: 'cleared', serials: ['0999'] }),
+    record('e', { serials: ['803', '0901', '0902'], status: 'confirmed' }),
+    record('f', { serials: ['0902', '0903'] }),
+    record('g', { orderId: 'CKS20261101GONE00' }),
+    record('h', { orderId: 'CKS20261101GONE11', serials: ['0124', '0950'] })
+  ]
+  const orders = new Map([
+    ['CKS20261112AAAAAA', {
+      id: 'CKS20261112AAAAAA',
+      invalid: { via: 'scalper' },
+      items: [{ id: 't1', name: '一售票', quantity: 2 }, { id: 't2', name: '二售票（學生）', quantity: 1 }],
+      ticketSerials: [{ stack: 't1', name: '一售票', serials: ['0124', '0125'] }]
+    }],
+    ['CKS20261104BBBBBB', {
+      id: 'CKS20261104BBBBBB',
+      cancelled: true,
+      items: [{ id: 't1', name: '一售票', quantity: 3 }],
+      ticketSerials: [{ stack: 't1', name: '一售票', serials: ['803', '804', '805'] }]
+    }],
+    ['CKS20261112CCCCCC', { id: 'CKS20261112CCCCCC', items: [{ id: 't1', name: '一售票', quantity: 4 }] }]
+  ])
+  assert.deepEqual(server.caughtOrderIds(reports), page.caughtOrderIds(reports))
+  assert.deepEqual(server.caughtTickets(reports, orders), page.caughtTickets(reports, orders))
+  assert.deepEqual(server.caughtTickets(reports), page.caughtTickets(reports))
+})
+
 test('the pages wait for the same mail statuses as the queue, and clear the same 無效訂單通知 fields', async () => {
   const { EMAIL_STATUS_GROUPS } = await import(srcFile('utils/orderSearch.js'))
   const page = await import(srcFile('utils/invalidOrders.js'))
@@ -362,5 +401,27 @@ test('編輯購票資訊 edits the same fields on the order page and in updateOr
   for (const order of [{}, { complimentary: true }, { streetSale: true }, { customerName: '王', school: 3 }]) {
     assert.deepEqual(page.orderDetailsOf(order), server.orderDetailsOf(order))
     assert.equal(page.hasFixedSchool(order), server.hasFixedSchool(order))
+  }
+})
+
+test('入場驗票: the door page and the lookup read ticket numbers alike', async () => {
+  const serials = await import(srcFile('utils/ticketSerials.js'))
+  const ocr = await import(srcFile('utils/ticketSerialOcr.js'))
+  const page = await import(srcFile('utils/ticketEntries.js'))
+  const server = await import('../../lib/ticketEntries.js')
+  assert.equal(ocr.SERIAL_DIGITS, server.PRINTED_DIGITS)
+  assert.equal(page.NO_STACK, server.NO_STACK)
+  assert.equal(page.MAX_LOOKUP_SERIALS, server.MAX_LOOKUP_SERIALS)
+  assert.equal(page.REASON_MAX, server.REASON_MAX)
+  for (const value of ['0620', ' No. ０６２０ ', '#620', 'a-0124', '', '票號', '0620/1', null, '1'.repeat(13)]) {
+    assert.equal(serials.cleanSerial(value), server.cleanSerial(value), String(value))
+  }
+  const { cleanOrderId } = await import(srcFile('utils/scalperTips.js'))
+  for (const id of [' cks20261112aaaaaa ', 'ＣＫＳ２０２６１１１２ＡＡＡＡＡＡ', '', null]) {
+    assert.equal(server.cleanOrderId(id), cleanOrderId(id), String(id))
+  }
+  // every status the lookup gives has its words on the page
+  for (const status of ['ok', 'unregistered', 'entered', 'scalper', 'cancelled', 'invalid', 'unpaid']) {
+    assert.ok(page.ENTRY_STATUS[status], status)
   }
 })

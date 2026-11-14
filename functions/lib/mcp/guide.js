@@ -34,7 +34,7 @@ export const GUIDE = `
 - sellers、sellerRegistrations、sellerStats、sellerPickups、sellerPayments：學弟登記賣票。
 - officers、officerInvites、officerInviteNotes：公關票幹部配額與邀請連結。guestSignupLinks/{id}/signups：公關票登記連結與報名。
 - reimbursements：報帳（name、amount、category 科目、status pending/approved/paid/rejected、invoices[] 的 fileId 是雲端硬碟檔案）。reimbursementFolders/{年}：報帳資料夾 id。
-- scalperTips：使用者的黃牛檢舉（photos[] 的 fileId 是雲端硬碟檔案）。scalperTipFolders：檢舉截圖資料夾 id。scalperReports：超級管理員的黃牛紀錄。
+- scalperTips：使用者的黃牛檢舉（photos[] 的 fileId 是雲端硬碟檔案）。scalperTipFolders：檢舉截圖資料夾 id。scalperReports：超級管理員的黃牛紀錄。settings/scalperStats：公開的抓到黃牛票張數（/scalpers）。
 - salesArchives/{年}：往年銷售（rows 子集合是沒有個資的銷售列、archivedOrders 是清除前的完整訂單）。
 - surveyResponses、partySurveys/{年}/responses：使用者問卷與舞會滿意度調查。
 - partyStories、partyLineup：舞會介紹與表演者。

@@ -4,6 +4,7 @@ import {
   RANGE_SIZE_MAX,
   numberRanges,
   numbersText,
+  leftBreakdown,
   numberState,
   parseSerialRanges,
   rangeTargets,
@@ -76,7 +77,7 @@ test('a line without numbers, backwards, too long or overlapping is reported, no
 1234567890`)
   assert.equal(ranges.length, 1)
   assert.deepEqual(errors.map(({ line, message }) => [line, message]), [
-    [2, '找不到票號'],
+    [2, '這行要有號碼，例如 301-500 早鳥'],
     [3, '起號比迄號大'],
     [4, `一段最多 ${RANGE_SIZE_MAX} 張`],
     [5, '和第 1 行的 301–500 重疊'],
@@ -197,6 +198,17 @@ test('the stock: each range’s numbers, those still in the box, and those to ch
   assert.deepEqual(north.checks.map(({ number, reasons }) => [number, reasons]), [[1155, ['買家是中山女高']]])
   // the cancelled order is not counted as sold
   assert.equal(north.sales.sold, 2)
+  assert.deepEqual(north.voided, [1156])
+  assert.deepEqual(early.voided, [])
+
+  // why the numbers are still in the box. 早鳥: one collected without a
+  // number, 193 not sold, and three handed out under other numbers (303
+  // twice, 606, A-0124). 一售: 606 went out on an 早鳥 order
+  const terms = (section) => leftBreakdown(section).map(({ key, count, sign }) => [key, sign * count])
+  assert.deepEqual(terms(early), [['unrecorded', 1], ['unsold', 193], ['misplaced', 3]])
+  assert.equal(first.foreign, 1)
+  assert.deepEqual(terms(first), [['waiting', 3], ['blocked', 1], ['unrecorded', 1], ['unsold', 592], ['foreign', -1]])
+  assert.equal(north.foreign, 1)
 
   assert.deepEqual(stock.outside.map((entry) => entry.number), [1600])
   assert.deepEqual(stock.lettered.map((record) => record.serial), ['A-0124'])
@@ -212,5 +224,30 @@ test('a range whose label names nothing has no sales to compare', () => {
   const { ranges } = parseSerialRanges('補印 1-10')
   const stock = serialStock(ranges, [order({ serials: ['3'] })], TYPES)
   assert.equal(stock.sections[0].sales, null)
+  assert.equal(leftBreakdown(stock.sections[0]), null)
   assert.equal(stock.sections[0].counts.out, 1)
+})
+
+test('the numbers still in the box add up: uncollected, unrecorded, unsold, misplaced', () => {
+  const { ranges } = parseSerialRanges('早鳥 301-310')
+  const orders = [
+    order({ serials: ['301'] }),
+    order({ serials: ['302'] }),
+    order({ serials: ['0302'] }), // 302 twice: one ticket recorded under the wrong number
+    order({ delivered: true }), // collected, no number
+    order(), // not collected
+    order({ invalid: { via: 'mail' } }) // never will be
+  ]
+  const [section] = serialStock(ranges, orders, TYPES).sections
+  assert.equal(section.left.length, 8)
+  assert.deepEqual(leftBreakdown(section).map(({ key, count }) => [key, count]), [
+    ['waiting', 1],
+    ['blocked', 1],
+    ['unrecorded', 1],
+    ['unsold', 4],
+    ['misplaced', 1]
+  ])
+  // more recorded than its orders hold: no breakdown
+  const [crowded] = serialStock(ranges, [order({ type: 'first', name: '一售票', quantity: 10, serials: ['301'] })], TYPES).sections
+  assert.equal(leftBreakdown({ ...crowded, sales: { ...crowded.sales, waiting: 50 } }), null)
 })

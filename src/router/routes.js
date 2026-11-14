@@ -32,6 +32,13 @@ const routes = [
         component: () => import('pages/ScalperTipPage.vue'),
         meta: { requiresAuth: true }
       },
+      // 黃牛列表: how many 黃牛票 were caught, for everyone, signed in or
+      // not; open before the shop is (functions/lib/scalperStats.js)
+      {
+        path: 'scalpers',
+        name: 'scalper-stats',
+        component: () => import('pages/ScalperStatsPage.vue')
+      },
       {
         path: 'policy',
         name: 'policy',
@@ -198,6 +205,15 @@ const routes = [
         component: () => import('pages/ScanDeskPage.vue')
       },
       {
+        // 入場驗票: at the party's door, read each paper ticket's number,
+        // see whose it is, and let it in once; 黃牛票 and tickets of
+        // cancelled, invalid or unpaid orders are refused
+        // (functions/lib/ticketEntries.js)
+        path: 'entry',
+        name: 'admin-entry',
+        component: () => import('pages/EntryPage.vue')
+      },
+      {
         path: 'orders/:id',
         name: 'admin-order-detail',
         // door staff (managers) scan ticket QR codes into this page
@@ -340,6 +356,9 @@ const routes = [
         component: () => import('pages/McpPage.vue')
       },
       {
+        // 票號清點: the paper tickets' number ranges against the numbers
+        // recorded at the desk; which are still to be handed out, and which
+        // were recorded twice or on the wrong orders
         path: 'serialstock',
         name: 'super-admin-serialstock',
         component: () => import('pages/SerialStockPage.vue')

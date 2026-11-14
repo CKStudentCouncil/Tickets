@@ -1,14 +1,18 @@
 /* =========================================================
-   票號清點 (/super_admin/serials): the admin page's look
+   票號清點 (/super_admin/serialstock): the admin page's look
    (adminpage.scss), a bar per range and a grid of every number
    ========================================================= */
 
 .serial-page {
-  /* the four states of a number (SERIAL_STATES in src/utils/serialStock.js) */
+  /* the four states of a number (SERIAL_STATES in src/utils/serialStock.js).
+     訂單無效 and 待確認 are as bright as each other, so each also has a
+     shape: 訂單無效 is hatched and struck through, 待確認 has a notch */
   --state-out: var(--ember);
   --state-void: #8a8fa8;
   --state-check: var(--danger);
   --state-left: transparent;
+  --hatch-void: repeating-linear-gradient(45deg, #8a8fa8 0 4px, #7a7f97 4px 8px);
+  --notch: #16110a;
 }
 
 /* small text that carries information reads at 4.5:1 or more:
@@ -69,9 +73,19 @@
   color: var(--danger);
 }
 
+/* a warning is told by its icon: ember means 已發出 and links */
 .hint.warn,
 .warn {
-  color: var(--ember);
+  color: var(--off-white);
+}
+
+.warn-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-right: 5px;
+  color: var(--off-white);
+  vertical-align: -2px;
 }
 
 .muted {
@@ -88,8 +102,16 @@
 }
 
 .tag.warn {
-  border-color: rgba(228, 164, 104, 0.5);
-  color: var(--ember);
+  display: inline-flex;
+  align-items: center;
+  border-color: rgba(242, 240, 233, 0.45);
+  color: var(--off-white);
+}
+
+.tag.warn .warn-icon {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
 }
 
 /* ---------- 總覽 ---------- */
@@ -144,7 +166,7 @@
   gap: 2px;
   height: 10px;
   margin-top: 18px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(242, 240, 233, 0.45);
 }
 
 .state-part {
@@ -157,7 +179,7 @@
 }
 
 .state-part.void {
-  background: var(--state-void);
+  background: var(--hatch-void);
 }
 
 .state-part.check {
@@ -203,11 +225,23 @@
 }
 
 .state-dot.void {
-  background: var(--state-void);
+  background: repeating-linear-gradient(45deg, #8a8fa8 0 2px, #5d6278 2px 4px);
 }
 
 .state-dot.check {
+  position: relative;
+  width: 11px;
+  height: 11px;
   background: var(--state-check);
+}
+
+.state-dot.check::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 5px solid var(--notch);
+  border-left: 5px solid transparent;
 }
 
 .state-dot.left {
@@ -228,7 +262,8 @@
 }
 
 .state-chip.void {
-  background: var(--state-void);
+  background: var(--hatch-void);
+  text-decoration: line-through;
 }
 
 .state-chip.check {
@@ -402,8 +437,8 @@
   font-weight: 600;
 }
 
-.sales-stats li.warn strong {
-  color: var(--ember);
+.sales-stats li.warn {
+  color: var(--off-white);
 }
 
 .sales-box .hint {
@@ -432,7 +467,7 @@
 }
 
 .block-title.warn {
-  color: var(--ember);
+  color: var(--off-white);
 }
 
 .block .panel-copy {
@@ -516,6 +551,7 @@
 .grid-details summary {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 44px;
   color: var(--ember);
   font-size: 13px;
@@ -545,11 +581,23 @@
 }
 
 .cell.void {
-  background: var(--state-void);
+  background: var(--hatch-void);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 .cell.check {
+  position: relative;
   background: var(--state-check);
+}
+
+.cell.check::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 9px solid var(--notch);
+  border-left: 9px solid transparent;
 }
 
 .cell.left {
@@ -577,6 +625,16 @@
   margin-top: 12px;
 }
 
+@media (pointer: coarse) {
+  .serial-grid {
+    gap: 4px;
+  }
+
+  .cell {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 640px) {
   .summary-card {
     padding: 16px;
@@ -585,5 +643,128 @@
   .range-span {
     display: block;
     margin: 2px 0 0;
+  }
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.2s ease;
+}
+
+.grid-details[open] .chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+/* ---------- 未發出的由來 ---------- */
+
+.breakdown {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  color: rgba(242, 240, 233, 0.7);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.breakdown strong {
+  margin-left: 3px;
+  color: var(--off-white);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---------- 範圍收起 ---------- */
+
+.ranges-folded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 14px;
+}
+
+.ranges-folded .hint {
+  margin: 0;
+}
+
+.ranges-folded .btn-outline {
+  min-height: 44px;
+}
+
+/* ---------- 總覽：每一段 ---------- */
+
+.overview {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgba(228, 164, 104, 0.2);
+}
+
+.overview li {
+  display: grid;
+  grid-template-columns: minmax(5em, 9em) minmax(80px, 1fr) 6.5em 6.5em;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 44px;
+  border-bottom: 1px solid rgba(242, 240, 233, 0.06);
+}
+
+.overview-name {
+  color: var(--ember);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.overview-name:hover {
+  text-decoration: underline;
+}
+
+.overview-bar {
+  height: 8px;
+  margin: 0;
+}
+
+.overview-count {
+  color: rgba(242, 240, 233, 0.7);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.overview-count strong {
+  margin-left: 4px;
+  color: var(--off-white);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.overview-count.bad,
+.overview-count.bad strong {
+  color: #e09a9a;
+}
+
+/* the heading a jump lands on clears the fixed header */
+.range-panel h2 {
+  scroll-margin-top: 96px;
+}
+
+@media (max-width: 640px) {
+  .overview li {
+    grid-template-columns: 1fr auto auto;
+    padding: 8px 0;
+  }
+
+  .overview-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }

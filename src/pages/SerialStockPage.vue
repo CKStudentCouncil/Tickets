@@ -44,6 +44,26 @@
         <p class="panel-copy legend-copy">
           訂單無效：票發出去了，但訂單已取消或成為無效訂單；待確認：號碼記在兩筆以上的訂單，或記到別的票種、學校的訂單
         </p>
+        <ul v-if="stock.sections.length" class="overview" aria-label="每一段">
+          <li v-for="section in stock.sections" :key="section.line">
+            <a :href="`#range-${section.line}`" class="overview-name" @click.prevent="jumpTo(section.line)">
+              {{ sectionName(section) }}
+            </a>
+            <div class="state-bar overview-bar" aria-hidden="true">
+              <span
+                v-for="state in barParts(section.counts)"
+                :key="state"
+                class="state-part"
+                :class="state"
+                :style="{ flexGrow: section.counts[state] }"
+              />
+            </div>
+            <span class="overview-count">未發出 <strong class="num">{{ section.counts.left }}</strong></span>
+            <span class="overview-count" :class="{ bad: section.counts.check }">
+              待確認 <strong class="num">{{ section.counts.check }}</strong>
+            </span>
+          </li>
+        </ul>
       </template>
     </section>
 
@@ -82,8 +102,13 @@
     <section class="panel" aria-labelledby="ranges-title">
       <div class="panel-head">
         <h2 id="ranges-title">票號範圍</h2>
-        <span v-if="dirty" class="tag warn">尚未存檔</span>
+        <span v-if="dirty" class="tag warn"><TriangleAlert class="warn-icon" aria-hidden="true" />尚未存檔</span>
       </div>
+      <div v-if="!showEditor" class="ranges-folded">
+        <p class="hint">{{ rangesLoaded ? `${stock.sections.length} 段・${savedLine}` : '讀取範圍中…' }}</p>
+        <button v-if="rangesLoaded" type="button" class="btn-outline" @click="editing = true">編輯範圍</button>
+      </div>
+      <template v-else>
       <p class="panel-copy">
         一行一段，寫號碼和名稱，例如「301-500 早鳥」「北一 1153～1256」；名稱寫了票種（早鳥、一售、二售）或學校（北一、中山…），就會檢查號碼有沒有記到別的票種或學校的訂單
       </p>
@@ -91,7 +116,7 @@
         <span>每段票號</span>
         <textarea
           v-model="rangesText"
-          rows="8"
+          :rows="rangeRows"
           spellcheck="false"
           :maxlength="RANGE_TEXT_MAX"
           aria-describedby="ranges-preview"
@@ -115,9 +140,11 @@
         <button type="button" class="btn" :disabled="!canSave" @click="saveRanges">
           {{ saving ? '存檔中…' : '存檔' }}
         </button>
-        <button type="button" class="btn-outline" :disabled="saving || !dirty" @click="revertRanges">還原</button>
+        <button v-if="dirty || !saved" type="button" class="btn-outline" :disabled="saving || !dirty" @click="revertRanges">還原</button>
+        <button v-else type="button" class="btn-outline" @click="editing = false">收起</button>
         <span class="hint saved-line">{{ savedLine }}</span>
       </div>
+      </template>
     </section>
 
     <!-- ---------- 每一段 ---------- -->
@@ -135,7 +162,7 @@
             <span v-if="section.label" class="range-span mono">No. {{ section.from }}–{{ section.to }}</span>
           </h2>
           <p class="range-ratio">
-            已發出 <strong class="num">{{ section.size - section.counts.left }}</strong> / {{ section.size }}
+            未發出 <strong class="num">{{ section.counts.left }}</strong> / {{ section.size }}
           </p>
         </div>
         <p class="panel-copy">{{ targetsText(section.targets) }}</p>
@@ -165,10 +192,21 @@
             <li>未領 <strong class="num">{{ section.sales.waiting }}</strong></li>
             <li v-if="section.sales.blocked">無效訂單未領 <strong class="num">{{ section.sales.blocked }}</strong></li>
             <li :class="{ warn: section.sales.unrecordedTickets }">
+              <TriangleAlert v-if="section.sales.unrecordedTickets" class="warn-icon" aria-hidden="true" />
               已領沒記票號 <strong class="num">{{ section.sales.unrecordedTickets }}</strong>
             </li>
           </ul>
-          <p v-if="section.sales.sold !== section.size" class="hint warn">{{ sizeNote(section) }}</p>
+          <p v-if="section.sales.sold > section.size" class="hint warn">
+            <TriangleAlert class="warn-icon" aria-hidden="true" />{{ sizeNote(section) }}
+          </p>
+          <p v-if="leftBreakdown(section)?.length" class="breakdown">
+            未發出 <strong class="num">{{ section.left.length }}</strong> ＝
+            <template v-for="(term, index) in leftBreakdown(section)" :key="term.key">
+              <template v-if="index">{{ term.sign < 0 ? ' − ' : ' ＋ ' }}</template>
+              <template v-else-if="term.sign < 0">−</template>
+              {{ term.label }} <strong class="num">{{ term.count }}</strong>
+            </template>
+          </p>
         </div>
 
         <div class="block">
@@ -178,6 +216,12 @@
           </div>
           <p v-if="section.left.length" class="numbers mono">{{ numbersText(section.left) }}</p>
           <p v-else class="empty">全部發出了</p>
+        </div>
+
+        <div v-if="section.voided.length" class="block">
+          <p class="block-title">訂單無效的票號（{{ section.voided.length }}）</p>
+          <p class="panel-copy">票已發出，但訂單已取消或成為無效訂單；入場時看到這些號碼要攔下</p>
+          <p class="numbers mono">{{ numbersText(section.voided) }}</p>
         </div>
 
         <div v-if="section.checks.length" class="block">
@@ -198,7 +242,7 @@
 
         <div v-if="section.sales?.unrecorded.length" class="block">
           <p class="block-title warn">
-            已領票但沒記票號（{{ section.sales.unrecordedTickets }} 張，{{ section.sales.unrecorded.length }} 筆訂單）
+            <TriangleAlert class="warn-icon" aria-hidden="true" />已領票但沒記票號（{{ section.sales.unrecordedTickets }} 張，{{ section.sales.unrecorded.length }} 筆訂單）
           </p>
           <p class="panel-copy">這些票的號碼不知道是哪幾張，所以會算在未發出裡；到訂單頁補記票號就會對上</p>
           <ul class="plain-list">
@@ -216,7 +260,7 @@
         </div>
 
         <details class="grid-details" @toggle="openGrids[section.line] = $event.target.open">
-          <summary>看每一張</summary>
+          <summary><ChevronRight class="chevron" aria-hidden="true" />看每一張（{{ section.size }}）</summary>
           <template v-if="openGrids[section.line]">
             <div class="serial-grid">
               <button
@@ -249,7 +293,7 @@
       <section v-if="outsideCount" class="panel" aria-labelledby="outside-title">
         <h2 id="outside-title">不在任何一段的票號（{{ outsideCount }}）</h2>
         <p class="panel-copy">訂單上記了，但不在上面的範圍裡：可能打錯號碼，或是還沒加進範圍的一疊票</p>
-        <p v-if="stock.outside.length" class="numbers mono">{{ numbersText(stock.outside.map((entry) => entry.number)) }}</p>
+        <p v-if="stock.outside.length > 1" class="numbers mono">{{ numbersText(stock.outside.map((entry) => entry.number)) }}</p>
         <ul class="check-list">
           <li v-for="entry in shown(outsideEntries, 'outside')" :key="entry.key">
             <p class="check-head"><span class="mono">No. {{ entry.label }}</span></p>
@@ -265,7 +309,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+import { ChevronRight, TriangleAlert } from 'lucide-vue-next'
 import SerialRecords from 'src/components/admin/SerialRecords.vue'
 import { fetchCancelledOrders, fetchEveryOrder } from 'src/services/orderService'
 import { PARTY_YEAR } from 'src/services/partySurveyService'
@@ -278,6 +323,7 @@ import { cleanSerial } from 'src/utils/ticketSerials'
 import {
   RANGE_TEXT_MAX,
   SERIAL_STATES,
+  leftBreakdown,
   numberState,
   numbersText,
   parseSerialRanges,
@@ -287,7 +333,7 @@ import {
   targetsText
 } from 'src/utils/serialStock'
 
-// 票號清點 (/super_admin/serials): the paper tickets' number ranges against
+// 票號清點 (/super_admin/serialstock): the paper tickets' number ranges against
 // the numbers recorded at the desk (src/utils/serialStock.js). Every order is
 // read once when the page opens (one read each) and again on 重新整理.
 
@@ -313,10 +359,19 @@ const saved = ref(null)
 const rangesText = ref(DEFAULT_RANGES_TEXT)
 const rangesError = ref('')
 const saving = ref(false)
+const rangesLoaded = ref(false)
+// the editor is folded once a list is saved; open while one is being made
+// or fixed
+const editing = ref(false)
 
 const savedText = computed(() => saved.value?.text ?? DEFAULT_RANGES_TEXT)
 const dirty = computed(() => rangesText.value !== savedText.value)
 const parsed = computed(() => parseSerialRanges(rangesText.value))
+// every line in sight, up to 20
+const rangeRows = computed(() => Math.min(20, Math.max(8, rangesText.value.split('\n').length + 1)))
+const showEditor = computed(
+  () => rangesLoaded.value && (editing.value || !saved.value || dirty.value || parsed.value.errors.length > 0)
+)
 const canSave = computed(() => !saving.value && !parsed.value.errors.length && (dirty.value || !saved.value))
 
 const savedLine = computed(() => {
@@ -334,6 +389,8 @@ async function loadRanges() {
     if (found && rangesText.value === DEFAULT_RANGES_TEXT) rangesText.value = found.text
   } catch {
     rangesError.value = '讀不到存檔的範圍，先用預設的'
+  } finally {
+    rangesLoaded.value = true
   }
 }
 
@@ -345,6 +402,7 @@ async function saveRanges() {
   try {
     await saveSerialRanges(text, auth.user?.uid)
     saved.value = { text, updatedAt: new Date() }
+    editing.value = false
     toast.show('已存檔票號範圍')
   } catch (error) {
     rangesError.value = error?.code === 'permission-denied' ? '沒有權限存檔' : '存檔失敗，請檢查網路後重試'
@@ -355,6 +413,7 @@ async function saveRanges() {
 
 function revertRanges() {
   rangesText.value = savedText.value
+  editing.value = false
 }
 
 /* ---------- 訂單 ---------- */
@@ -402,14 +461,17 @@ onMounted(() => {
 
 const stock = computed(() => serialStock(parsed.value.ranges, orders.value, ticketTypes.value))
 
+async function jumpTo(line) {
+  await nextTick()
+  document.getElementById(`range-${line}`)?.scrollIntoView({ block: 'start' })
+}
+
 const sectionName = (section) => section.label || `No. ${section.from}–${section.to}`
 
-function sizeNote(section) {
-  const diff = section.sales.sold - section.size
-  return diff > 0
-    ? `訂單共 ${section.sales.sold} 張，比這段的 ${section.size} 張多 ${diff} 張`
-    : `訂單共 ${section.sales.sold} 張，這段還有 ${-diff} 張沒賣出`
-}
+// only when its orders hold more than the range: fewer is 沒賣出 in the
+// breakdown
+const sizeNote = (section) =>
+  `訂單共 ${section.sales.sold} 張，比這段的 ${section.size} 張多 ${section.sales.sold - section.size} 張`
 
 const unrecordedText = (entry) =>
   entry.recorded ? `${entry.count} 張只記了 ${entry.recorded} 個號碼` : `${entry.count} 張都沒記號碼`

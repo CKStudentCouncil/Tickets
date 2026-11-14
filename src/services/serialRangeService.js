@@ -2,7 +2,7 @@ import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firesto
 import { db } from 'src/boot/firebase'
 import { RANGE_TEXT_MAX } from 'src/utils/serialStock'
 
-// 票號清點 (/super_admin/serials): the paper tickets' number ranges, kept as
+// 票號清點 (/super_admin/serialstock): the paper tickets' number ranges, kept as
 // typed (src/utils/serialStock.js reads them), so every super admin sees the
 // same list.
 //   settings/serialRanges  { text, updatedAt, updatedByUid }

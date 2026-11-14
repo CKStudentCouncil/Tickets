@@ -13,6 +13,26 @@
 
       <!-- typing: the first number; the rest follow it unless 不連號 -->
       <form v-if="formOpen(row) && drafts[row.stack]" class="serial-form" novalidate @submit.prevent="submit(row)">
+        <!-- the camera first: the number read off the ticket; typing below
+             when it cannot be read -->
+        <div v-if="scannerFor === row.stack" class="serial-scan">
+          <div v-if="choices[row.stack]" class="serial-choose" role="group" aria-label="選擇號碼">
+            <p>票可能拿反了，看手上的票：號碼是？</p>
+            <div class="serial-choices">
+              <button v-for="serial in choices[row.stack]" :key="serial" type="button" class="serial-choice" @click="takeSerial(row, serial)">{{ serial }}</button>
+              <button type="button" class="serial-plain" @click="rescan(row)">都不是，重掃</button>
+            </div>
+          </div>
+          <TicketSerialScanner
+            compact
+            :active="!busy && !choices[row.stack]"
+            :hint="row.count > 1 ? '把要交付的第一張票的紅色號碼放進框內' : '把要交付的票的紅色號碼放進框內'"
+            @read="onScanRead(row, $event)"
+            @photo-failed="scanNotes[row.stack] = '照片讀不到號碼，請重拍或直接輸入'"
+          />
+          <p class="serial-hint" :class="{ bad: scanNotes[row.stack] }">{{ scanNotes[row.stack] || '讀不到就直接在下面輸入號碼' }}</p>
+        </div>
+
         <div v-if="!drafts[row.stack]?.each" class="serial-entry">
           <span class="serial-no" aria-hidden="true">No.</span>
           <input
@@ -62,10 +82,20 @@
             <button v-if="row.serials.length" type="button" class="serial-plain" :disabled="busy" @click="cancel(row)">取消</button>
             <button v-if="row.count > 1 && !drafts[row.stack].each" type="button" class="serial-plain" :disabled="busy" @click="splitDraft(row)">不連號</button>
             <button type="button" class="serial-plain" :disabled="busy" :aria-pressed="letters" title="票號有英文字母時按這個" @click="toggleLetters(row)">ABC</button>
+            <button v-if="scan && scannerFor !== row.stack" type="button" class="serial-plain" :disabled="busy" @click="openScanner(row)">
+              <Camera :size="14" aria-hidden="true" />掃描
+            </button>
+            <button v-else-if="scannerFor === row.stack" type="button" class="serial-plain" :disabled="busy" @click="closeScanner(row)">改用輸入</button>
             <button v-if="row.serials.length" type="button" class="serial-plain skip" :disabled="busy" @click="skip(row)">{{ saved ? '清除票號' : '這筆不記' }}</button>
           </div>
         </template>
-        <p v-else class="serial-hint">{{ emptyHint }}</p>
+        <div v-else class="serial-idle">
+          <p class="serial-hint">{{ emptyHint }}</p>
+          <button v-if="scan && scannerFor !== row.stack" type="button" class="serial-plain" :disabled="busy" @click="openScanner(row)">
+            <Camera :size="14" aria-hidden="true" />掃描票號
+          </button>
+          <button v-else-if="scannerFor === row.stack" type="button" class="serial-plain" :disabled="busy" @click="closeScanner(row)">不用相機</button>
+        </div>
       </form>
 
       <!-- the number, as large as anything on the screen -->
@@ -98,7 +128,9 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { Pencil, Ticket, TriangleAlert } from 'lucide-vue-next'
+import { Camera, Pencil, Ticket, TriangleAlert } from 'lucide-vue-next'
+import TicketSerialScanner from 'src/components/TicketSerialScanner.vue'
+import { chooseSerial } from 'src/utils/ticketSerialOcr'
 import { SERIAL_MAX, cleanSerial, serialRun, serialsText } from 'src/utils/ticketSerials'
 
 // 紙本票號: the numbers of the paper tickets to hand over, one row per
@@ -119,13 +151,20 @@ const props = defineProps({
   // a number that is on another order too
   warning: { type: String, default: '' },
   // under a row that has no number yet
-  emptyHint: { type: String, default: '選填：輸入後，下一位會自動接著排' },
+  emptyHint: { type: String, default: '選填：記下後，下一位會自動接著排' },
   // smaller, for a line of settings
   compact: { type: Boolean, default: false },
-  centered: { type: Boolean, default: false }
+  centered: { type: Boolean, default: false },
+  // the camera reads the number off the ticket (TicketSerialScanner.vue):
+  // `scan` offers it, `scanFirst` opens it for a row that needs a number and
+  // for one being changed, typing being the way when it cannot read one
+  scan: { type: Boolean, default: false },
+  scanFirst: { type: Boolean, default: false }
 })
-// change({ stack, name, serials }): the row's numbers as typed; [] records none
-// editing(boolean): staff are typing (the station holds its automatic collect)
+// change({ stack, name, serials }): the row's numbers as typed or read; []
+// records none
+// editing(boolean): staff are typing, or the camera waits for a ticket (the
+// station holds its automatic collect)
 const emit = defineEmits(['change', 'editing'])
 
 // the row being typed in, and what is typed in each row: values[0] alone,
@@ -146,6 +185,75 @@ const blankDraft = () => ({ values: [''], each: false })
 // a row with no number is its own input; editing one opens it too
 const formOpen = (row) => editing.value === row.stack || (props.editable && !row.serials.length)
 
+// ---------- the camera ----------
+
+// rows whose camera staff closed (typing instead), and one they opened
+const closedScan = reactive(new Set())
+const openedScan = ref('')
+// a read that may be either of these numbers (the ticket upside down):
+// staff pick, by stack
+const choices = reactive({})
+const scanNotes = reactive({})
+
+// the row whose camera is open: one staff opened, else (scanFirst) the
+// row being changed or the first that has no number
+const scannerFor = computed(() => {
+  if (!props.scan || !props.editable || props.compact) return ''
+  const open = (stack) => props.rows.some((row) => row.stack === stack && formOpen(row))
+  if (openedScan.value && open(openedScan.value)) return openedScan.value
+  if (!props.scanFirst) return ''
+  if (editing.value && !closedScan.has(editing.value)) return editing.value
+  return props.rows.find((row) => !row.serials.length && !closedScan.has(row.stack))?.stack || ''
+})
+
+function openScanner(row) {
+  closedScan.delete(row.stack)
+  delete scanNotes[row.stack]
+  openedScan.value = row.stack
+  if (row.serials.length && editing.value !== row.stack) begin(row, row.serials)
+}
+
+function rescan(row) {
+  delete choices[row.stack]
+}
+
+function closeScanner(row) {
+  closedScan.add(row.stack)
+  delete choices[row.stack]
+  if (openedScan.value === row.stack) openedScan.value = ''
+  nextTick(() => inputs.get(row.stack)?.focus())
+}
+
+// a number read off the ticket: taken when it can only be one number, or
+// when one of them is next to the number the stack was at; else staff pick
+function onScanRead(row, read) {
+  const candidates = [...new Set([read.serial, ...(read.alternatives || [])].map(cleanSerial).filter(Boolean))]
+  const serial = chooseSerial(candidates, row.serials[0] || '')
+  if (serial) takeSerial(row, serial)
+  else if (candidates.length) choices[row.stack] = candidates.slice(0, 3)
+}
+
+// Into the row: the first of a run (the rest follow it), or the next blank
+// of 不連號. Saved straight away, except a change to numbers already
+// recorded, which waits for 儲存
+function takeSerial(row, serial) {
+  delete choices[row.stack]
+  delete scanNotes[row.stack]
+  const draft = drafts[row.stack] || (drafts[row.stack] = blankDraft())
+  editing.value = row.stack
+  if (draft.each) {
+    const blank = draft.values.findIndex((value) => !String(value || '').trim())
+    if (blank >= 0) draft.values[blank] = serial
+    return
+  }
+  draft.values[0] = serial
+  if (props.saved && row.serials.length) return
+  if (openedScan.value === row.stack) openedScan.value = ''
+  submit(row)
+}
+
+// ---------- typing ----------
+
 // focus on a row's input: its buttons appear. `values`: what the form
 // starts from, when it replaces a number shown
 function begin(row, values = null) {
@@ -165,6 +273,8 @@ function begin(row, values = null) {
 async function edit(row, text = null) {
   if (!props.editable || props.busy) return
   begin(row, text === null ? row.serials : [text])
+  // the camera opens for it: a phone's keyboard would cover it
+  if (text === null && scannerFor.value === row.stack) return
   await nextTick()
   const input = inputs.get(row.stack)
   if (!input) return
@@ -248,10 +358,11 @@ function note(row) {
 
 // another order, or the numbers changed under the form: start over
 watch(() => props.rows.map((row) => `${row.stack}:${row.count}:${row.serials.join()}`).join('|'), reset, { immediate: true })
-watch(editing, (value) => emit('editing', !!value))
+const holding = computed(() => !!editing.value || !!scannerFor.value)
+watch(holding, (value) => emit('editing', value), { immediate: true })
 
 onBeforeUnmount(() => {
-  if (editing.value) emit('editing', false)
+  if (holding.value) emit('editing', false)
 })
 
 const editableRow = computed(() => props.rows[0] || null)
@@ -398,6 +509,65 @@ button.serial-number:focus-visible .serial-edit {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.serial-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.serial-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(226, 195, 91, .6);
+  background: rgba(226, 195, 91, .1);
+}
+
+.serial-choose p {
+  color: var(--warn);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.serial-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.serial-choice {
+  min-width: 108px;
+  min-height: 52px;
+  border: 2px solid var(--wait);
+  background: transparent;
+  color: var(--ink);
+  font: 800 26px 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+
+.serial-choice:hover {
+  background: rgba(228, 164, 104, .12);
+}
+
+.serial-idle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.serial-idle .serial-hint {
+  flex: 1 1 180px;
+}
+
+.serial-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .serial-entry {

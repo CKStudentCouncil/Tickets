@@ -1,0 +1,288 @@
+// 黃牛列表 (/scalpers): the public count of 抓到的黃牛票, in the colors of
+// the other public pages (sellerpage.scss)
+.stats-page {
+  --void: #07090c;
+  --charcoal: #11151a;
+  --lunar: #a4aaaf;
+  --white: #f2eee5;
+  --line: rgba(242, 238, 229, 0.12);
+  --line-strong: rgba(242, 238, 229, 0.22);
+  --ember: #e7b47b;
+  --danger: #e2645a;
+
+  width: min(1120px, calc(100% - clamp(32px, 8vw, 120px)));
+  margin: 0 auto;
+  padding: clamp(112px, 14vw, 178px) 0 120px;
+  color: var(--white);
+  font-family: 'Manrope', 'Noto Sans TC', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(.stats-page) :where(a) { color: inherit; text-decoration: none; }
+
+/* ---------- header ---------- */
+
+.page-header {
+  max-width: 720px;
+  margin-bottom: 56px;
+
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 22px;
+    color: var(--ember);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .16em;
+
+    span { width: 30px; height: 1px; background: currentColor; }
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(42px, 7vw, 86px);
+    font-weight: 500;
+    letter-spacing: -.06em;
+    line-height: .98;
+  }
+
+  .header-intro {
+    margin: 26px 0 0;
+    color: var(--lunar);
+    font-size: 13px;
+    line-height: 1.9;
+    letter-spacing: .03em;
+  }
+}
+
+/* ---------- 抓到的黃牛票 ---------- */
+
+// drawn as a paper ticket's stub: the total above a perforated tear line,
+// the breakdown below it, as on the numbered tickets handed out at pickup
+.count-card {
+  --pad: clamp(28px, 5vw, 56px);
+  --stub-edge: rgba(231, 180, 123, .35);
+
+  margin-bottom: 18px;
+  padding: var(--pad);
+  border: 1px solid var(--stub-edge);
+  background: var(--charcoal);
+
+  p { margin: 0; }
+}
+
+.count-label {
+  color: var(--ember);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+
+.count-card .count-value {
+  margin-top: 14px;
+  font-size: clamp(76px, 15vw, 168px);
+  font-weight: 500;
+  letter-spacing: -.06em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.count-unit {
+  margin-left: 12px;
+  color: var(--lunar);
+  font-size: clamp(18px, 2.4vw, 26px);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.breakdown {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px clamp(24px, 4vw, 48px);
+  margin: clamp(32px, 4vw, 44px) 0 0;
+  padding-top: 24px;
+  border-top: 1px dashed var(--line-strong);
+
+  // the notches cut into both edges of the card where it would tear; each
+  // circle sits on the card's border, half of it shown
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -12.5px;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--stub-edge);
+    border-radius: 50%;
+    background: var(--canvas, #050608);
+  }
+
+  &::before { left: calc(-1 * var(--pad) - 12.5px); clip-path: inset(-1px -1px -1px calc(50% - 1px)); }
+  &::after { right: calc(-1 * var(--pad) - 12.5px); clip-path: inset(-1px calc(50% - 1px) -1px -1px); }
+}
+
+.part {
+  dt {
+    color: var(--lunar);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
+}
+
+.part .part-value {
+  margin: 8px 0 0;
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 500;
+  letter-spacing: -.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+
+  small {
+    margin-left: 6px;
+    color: var(--lunar);
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+}
+
+// 已失效, as the stamp put on a voided ticket
+.count-card .void-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 22px;
+  color: var(--lunar);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.stamp {
+  flex: none;
+  padding: 2px 8px;
+  border: 1.5px solid var(--danger);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.count-card .count-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 24px;
+  color: var(--lunar);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.count-card .count-meta.bad { color: var(--danger); }
+
+.retry-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--white);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:hover { border-color: var(--ember); color: var(--ember); }
+}
+
+/* ---------- 怎麼算、檢舉 ---------- */
+
+.info-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+  align-items: stretch;
+  gap: 18px;
+}
+
+.card {
+  padding: clamp(24px, 3vw, 38px);
+  border: 1px solid var(--line);
+  background: linear-gradient(135deg, rgba(255, 255, 255, .04), rgba(255, 255, 255, .01)), var(--charcoal);
+
+  h2 { margin: 0 0 18px; font-size: clamp(24px, 3vw, 30px); font-weight: 600; letter-spacing: -.03em; }
+}
+
+.facts {
+  margin: 0;
+  padding: 0;
+  color: var(--lunar);
+  font-size: 13.5px;
+  line-height: 1.8;
+  list-style: none;
+
+  li { padding: 12px 0; border-top: 1px solid var(--line); }
+  li:first-child { padding-top: 0; border-top: none; }
+  strong { color: var(--white); font-weight: 600; }
+}
+
+.report-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.muted { margin: 0 0 26px; color: var(--lunar); font-size: 13.5px; line-height: 1.7; }
+
+.primary-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  min-height: 50px;
+  margin-top: auto;
+  padding: 0 18px 0 22px;
+  border: 1px solid var(--ember);
+  background: var(--ember);
+  color: #17110b;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  transition: background-color .2s ease;
+
+  &:hover { background: #f1c897; }
+}
+
+// underlined, so it is told from the ember labels by more than its color;
+// 44px tall to tap
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--ember);
+  font-size: 13px;
+  font-weight: 600;
+
+  span:first-child { text-decoration: underline; text-underline-offset: 4px; }
+  &:hover span:first-child { text-decoration-thickness: 2px; }
+}
+
+.retry-button:focus-visible,
+.primary-button:focus-visible,
+.text-link:focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
+
+@media (max-width: 720px) {
+  .info-grid { grid-template-columns: 1fr; }
+  // one column: reporting comes right after the number, before how it is counted
+  .report-card { order: -1; }
+}
+
+@media (max-width: 480px) {
+  .stats-page { width: min(100% - 32px, 1120px); padding-top: 96px; }
+  .page-header { margin-bottom: 40px; }
+  .breakdown { gap: 16px; }
+}

@@ -1,4 +1,4 @@
-// 票號清點 (/super_admin/serials): the paper tickets as printed, in ranges a
+// 票號清點 (/super_admin/serialstock): the paper tickets as printed, in ranges a
 // super admin types (301-500 早鳥, 北一 1153～1256), set against the numbers
 // the desk recorded on the orders it handed them out on (ticketSerials.js).
 // It tells which number went to whom, which are still in the box, and which
@@ -34,7 +34,7 @@ export function parseSerialRanges(text) {
     if (!line) return
     const fail = (message) => errors.push({ line: index + 1, text: raw.trim(), message })
     const match = SPAN.exec(line) || SINGLE.exec(line)
-    if (!match) return fail('找不到票號')
+    if (!match) return fail('這行要有號碼，例如 301-500 早鳥')
     const first = match[1] ?? match[0]
     const last = match[2] ?? match[0]
     if (first.length > NUMBER_DIGITS_MAX || last.length > NUMBER_DIGITS_MAX) return fail('號碼太長')
@@ -205,8 +205,10 @@ const emptyCounts = () => Object.fromEntries(Object.keys(SERIAL_STATES).map((sta
 //   records   Map number → [{ order, stack, name, serial }], every recorded
 //             number, in a range or not
 //   sections  per range: { …range, targets, size, states (one per number,
-//             from `from` on), counts, left, checks: [{ number, records,
-//             reasons }], sales (null when the label names nothing) }
+//             from `from` on), counts, left, voided (the numbers on void
+//             orders), checks: [{ number, records, reasons }], foreign
+//             (how many checks are on no order the range is for), sales
+//             (null when the label names nothing) }
 //   outside   [{ number, records }] recorded numbers in no range
 //   lettered  records whose number has letters
 //   totals    counts over every range, and size
@@ -234,14 +236,21 @@ export function serialStock(ranges, orders, ticketTypes = []) {
     const counts = emptyCounts()
     const states = []
     const left = []
+    const voided = []
     const checks = []
+    // numbers recorded only on orders the range is not for
+    let foreign = 0
     for (let number = range.from; number <= range.to; number++) {
       const found = records.get(number) || []
       const { state, reasons } = numberState(found, targets)
       states.push(state)
       counts[state] += 1
       if (state === 'left') left.push(number)
-      if (state === 'check') checks.push({ number, records: found, reasons })
+      if (state === 'void') voided.push(number)
+      if (state === 'check') {
+        checks.push({ number, records: found, reasons })
+        if (found.every((record) => misfits(record, targets).length)) foreign += 1
+      }
     }
     const size = range.to - range.from + 1
     totals.size += size
@@ -253,7 +262,9 @@ export function serialStock(ranges, orders, ticketTypes = []) {
       states,
       counts,
       left,
+      voided,
       checks,
+      foreign,
       sales: hasTargets(targets) ? salesOf(orders, targets) : null
     }
   })
@@ -270,3 +281,31 @@ export function serialStock(ranges, orders, ticketTypes = []) {
 // The section a number is in, or null
 export const sectionOf = (stock, number) =>
   stock.sections.find((section) => number >= section.from && number <= section.to) || null
+
+// Why a range's numbers are still in the box, as terms that add up to
+// left: [{ key, label, count, sign }]; null when the range has no sales to
+// compare, or the numbers don't add up (more recorded than its orders hold).
+//   waiting     its orders not collected yet
+//   blocked     its 無效訂單 not collected, which never will be
+//   unrecorded  collected without the number recorded
+//   unsold      no order holds them
+//   foreign     taken away: its numbers recorded on other ranges' orders,
+//               so out of the box though no order of its own holds them
+//   misplaced   what is left: a ticket handed out but recorded twice, or
+//               under another number
+export function leftBreakdown(section) {
+  const { sales } = section
+  if (!sales) return null
+  const terms = [
+    { key: 'waiting', label: '未領', count: sales.waiting },
+    { key: 'blocked', label: '無效訂單未領', count: sales.blocked },
+    { key: 'unrecorded', label: '已領沒記號碼', count: sales.unrecordedTickets },
+    { key: 'unsold', label: '沒賣出', count: Math.max(0, section.size - sales.sold) }
+  ]
+  const foreign = section.foreign || 0
+  const misplaced = section.left.length - terms.reduce((total, term) => total + term.count, 0) + foreign
+  if (misplaced < 0) return null
+  terms.push({ key: 'misplaced', label: '記錯或重複', count: misplaced })
+  terms.push({ key: 'foreign', label: '記在別段的訂單', count: foreign, sign: -1 })
+  return terms.filter((term) => term.count > 0).map((term) => ({ sign: 1, ...term }))
+}

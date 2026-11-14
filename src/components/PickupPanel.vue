@@ -90,6 +90,7 @@
     <TicketSerialBox
       v-if="serialRows.length && (order.delivered || !checks.invalid)"
       ref="serialBox"
+      :key="order.id"
       :rows="serialRows"
       :title="order.delivered ? '紙本票號' : '交付紙本票'"
       :saved="order.delivered"
@@ -97,6 +98,8 @@
       :busy="serialBusy || busy"
       :error="serialError"
       :warning="serialWarning"
+      :scan="serialScan"
+      :scan-first="serialScanFirst"
       @change="$emit('serials', $event)"
       @editing="$emit('serial-editing', $event)"
     />
@@ -245,6 +248,10 @@ const props = defineProps({
   serialBusy: { type: Boolean, default: false },
   serialError: { type: String, default: '' },
   serialWarning: { type: String, default: '' },
+  // the camera reads the numbers off the tickets (TicketSerialBox.vue):
+  // offered, and opened first for a number still to be recorded
+  serialScan: { type: Boolean, default: false },
+  serialScanFirst: { type: Boolean, default: false },
   // 一人一帳號: other accounts' orders under this order's name and birthday
   // (samePersonOrderIds), each { id } or, once read, the order with
   // `loaded: true`; [] shows nothing

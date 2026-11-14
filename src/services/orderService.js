@@ -260,7 +260,7 @@ export function updateOrderDelivery(
   delivered,
   {
     ticketCode = '', expectedDelivered, overrideReason = '', studentId = '', studentCardChecked = false,
-    skipQr = false, idCheck = null, markPaid = false, ticketSerials = null
+    skipQr = false, idCheck = null, idCardChecked = false, idCardRead = '', markPaid = false, ticketSerials = null
   } = {}
 ) {
   // studentId: the buyer's student card, its photo checked; skipQr: an admin
@@ -280,6 +280,7 @@ export function updateOrderDelivery(
     ...(studentId ? { studentId, studentCardChecked } : {}),
     ...(skipQr ? { skipQr: true } : {}),
     ...(idCheck ? { idCheck } : {}),
+    ...(idCardChecked ? { idCardChecked: true, ...(idCardRead ? { idCardRead } : {}) } : {}),
     ...(markPaid ? { markPaid: true } : {}),
     ...(ticketSerials?.length ? { ticketSerials } : {})
   })

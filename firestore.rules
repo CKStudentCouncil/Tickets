@@ -214,6 +214,20 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // 入場驗票 (functions/lib/ticketEntries.js): one entry per paper ticket
+    // let in at the door, and who entered or undid it. Written only by
+    // markTicketEntry and undoTicketEntry, which check the ticket and the
+    // 黃牛紀錄; door staff read them for the count and the latest entries.
+    match /ticketEntries/{entryId} {
+      allow read: if isManager();
+      allow write: if false;
+
+      match /events/{eventId} {
+        allow read: if isManager();
+        allow write: if false;
+      }
+    }
+
     // Buyers never update or delete orders. ticketSales, buyerPurchases,
     // personPurchases, orderRequests, rateLimits, stockReleases, notificationJobs,
     // sellerReleases, invitationRequests, officerReleases and
@@ -257,7 +271,8 @@ service cloud.firestore {
     // Settings documents are public, except the ticket configuration and
     // the sold-out marks below. Writes are granted only by the per-document
     // matches below, so a new settings document stays read-only until it
-    // gets its own rule.
+    // gets its own rule. settings/scalperStats (抓到的黃牛票 on /scalpers)
+    // has none: only functions/lib/scalperStats.js writes it.
     match /settings/{settingId} {
       allow read: if !(settingId in ['ticketTypes', 'ticketSoldOut', 'serialRanges']);
     }
