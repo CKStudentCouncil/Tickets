@@ -105,6 +105,8 @@ test('a read is looked up once the frames agree on it, either way up', () => {
 
   // the ticket just dealt with is left alone a while, either way up
   tracker.skip('0620', 10000)
+  assert.equal(tracker.skips(read('0620', 99), 10400), true)
+  assert.equal(tracker.skips(read('0700', 99), 10400), false)
   assert.equal(tracker.add(read('0290', 99), 10500), null)
   assert.equal(tracker.add(read('0290', 99), 10600), null)
   assert.equal(tracker.add(read('0620', 99), 10000 + REPEAT_MS - 1), null)
@@ -112,6 +114,8 @@ test('a read is looked up once the frames agree on it, either way up', () => {
   assert.ok(tracker.add(read('0620', 99), 10000 + REPEAT_MS + 2))
   // 0290 read the right way up is another ticket
   tracker.skip('0620', 20000)
+  assert.equal(tracker.skips(read('0290', 99, { wayKnown: true }), 20100), false)
+  assert.equal(tracker.skips(read('0620', 99), 20000 + REPEAT_MS), false)
   assert.equal(tracker.add(read('0290', 99, { wayKnown: true }), 20100), null)
   assert.ok(tracker.add(read('0290', 99, { wayKnown: true }), 20200))
   assert.equal(tracker.add(null, 0), null)

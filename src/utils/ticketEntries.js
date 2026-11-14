@@ -236,18 +236,22 @@ export const readWeight = (confidence) => (confidence >= SURE_CONFIDENCE ? 1 : c
 // add(read, now); returns the read to look up once it is sure, else null.
 // `known(serial)` says what is known of a number (createEntryIndex's known),
 // when anything is. skip(serial, now) leaves a ticket alone for REPEAT_MS
-// (the one just dealt with); reset() forgets the reads so far.
+// (the one just dealt with), skips(read, now) says whether a read is of it;
+// reset() forgets the reads so far.
 export function createReadTracker({ known = null, agreeMs = AGREE_MS, repeatMs = REPEAT_MS } = {}) {
   let recent = []
   let skipped = { serial: '', key: '', until: 0 }
+  // a read that does not know which way up it is may be the same ticket the
+  // other way up
+  const skips = (read, now = Date.now()) =>
+    !!read?.serial && now < skipped.until && (read.wayKnown ? read.serial === skipped.serial : readKey(read.serial) === skipped.key)
 
   return {
+    skips,
     add(read, now = Date.now()) {
       if (!read?.serial) return null
-      // a read that does not know which way up it is may be the same ticket
-      // the other way up
       const key = readKey(read.serial)
-      if (now < skipped.until && (read.wayKnown ? read.serial === skipped.serial : key === skipped.key)) return null
+      if (skips(read, now)) return null
       recent = recent.filter((item) => now - item.at <= agreeMs)
       recent.push({ key, at: now, read, weight: readWeight(read.confidence) })
 

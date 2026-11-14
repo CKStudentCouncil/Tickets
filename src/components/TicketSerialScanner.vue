@@ -234,7 +234,8 @@ async function loop(run) {
 
 function take(read) {
   box.value = read?.box || null
-  seen.value = read?.serial || ''
+  // the ticket just dealt with: the countdown stays, not 讀到 …，請拿穩
+  seen.value = read && !tracker.skips(read) ? read.serial || '' : ''
   const sure = read && tracker.add(read)
   if (!sure) return
   seen.value = ''
