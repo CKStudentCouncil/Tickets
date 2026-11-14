@@ -141,6 +141,52 @@
   font-size: clamp(26px, 4.5vw, 34px);
 }
 
+/* the headline is what needs attention; how many tickets there are in all
+   sits in the meta line */
+.summary-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 24px;
+  /* Quasar's h2 is 60px tall a line, which pulls a wrapped headline apart */
+  line-height: 1.3;
+}
+
+.problem .num {
+  color: var(--danger);
+}
+
+/* each problem leads to the first range that has it */
+a.problem {
+  color: inherit;
+  text-decoration: none;
+}
+
+.problem-label {
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 240, 233, 0.35);
+  text-underline-offset: 4px;
+}
+
+a.problem:hover .problem-label {
+  text-decoration-color: var(--off-white);
+}
+
+a.problem:focus-visible {
+  outline: 2px solid var(--off-white);
+  outline-offset: 4px;
+}
+
+/* a quiet zero lets the counts that matter stand out (0.55 is 5.6:1) */
+.serial-page .num.zero {
+  color: rgba(242, 240, 233, 0.55);
+  font-weight: 500;
+}
+
+.legend-note {
+  color: rgba(242, 240, 233, 0.55);
+}
+
 .summary-meta {
   display: flex;
   flex-wrap: wrap;
@@ -183,7 +229,20 @@
 }
 
 .state-part.check {
+  position: relative;
+  overflow: hidden;
   background: var(--state-check);
+}
+
+/* the same notch as the dot and the cell, so 待確認 is not told by color
+   alone next to 已發出 */
+.state-part.check::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 5px solid var(--notch);
+  border-left: 5px solid transparent;
 }
 
 .state-part.left {
@@ -463,7 +522,7 @@
 }
 
 .block-title.bad {
-  color: #e09a9a;
+  color: var(--danger);
 }
 
 .block-title.warn {
@@ -525,12 +584,14 @@
 }
 
 .plain-list a {
-  color: var(--ember);
-  text-decoration: none;
+  color: var(--off-white);
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 240, 233, 0.35);
+  text-underline-offset: 3px;
 }
 
 .plain-list a:hover {
-  text-decoration: underline;
+  text-decoration-color: var(--off-white);
 }
 
 .plain-list .muted {
@@ -553,7 +614,7 @@
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  color: var(--ember);
+  color: var(--off-white);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -621,8 +682,23 @@
   outline-offset: 1px;
 }
 
+/* a long grid would leave the details far below the tapped number: they
+   stay at the bottom of the screen while the grid is in view */
 .picked-box {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 1;
+  max-height: 45vh;
   margin-top: 12px;
+  overflow-y: auto;
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.picked-close {
+  min-height: 36px;
+  margin-left: auto;
 }
 
 @media (pointer: coarse) {
@@ -665,12 +741,21 @@
 /* ---------- 未發出的由來 ---------- */
 
 .breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6em;
   margin: 10px 0 0;
   padding-top: 10px;
   border-top: 1px solid var(--line-soft);
   color: rgba(242, 240, 233, 0.7);
   font-size: 12px;
   line-height: 1.8;
+}
+
+/* a term never leaves its number on the next line */
+.breakdown .term {
+  white-space: nowrap;
 }
 
 .breakdown strong {
@@ -717,15 +802,17 @@
 }
 
 .overview-name {
-  color: var(--ember);
+  color: var(--off-white);
   font-size: 13px;
   font-weight: 600;
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 240, 233, 0.35);
+  text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }
 
 .overview-name:hover {
-  text-decoration: underline;
+  text-decoration-color: var(--off-white);
 }
 
 .overview-bar {
@@ -749,12 +836,19 @@
 
 .overview-count.bad,
 .overview-count.bad strong {
-  color: #e09a9a;
+  color: var(--danger);
 }
 
-/* the heading a jump lands on clears the fixed header */
-.range-panel h2 {
+/* what a jump lands on clears the fixed header; it takes focus for the
+   keyboard, with no ring for a click */
+.range-panel h2,
+.jump-target {
   scroll-margin-top: 96px;
+}
+
+.range-panel h2:focus:not(:focus-visible),
+.jump-target:focus:not(:focus-visible) {
+  outline: none;
 }
 
 @media (max-width: 640px) {

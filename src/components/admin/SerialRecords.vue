@@ -65,17 +65,19 @@ function deliveredLine(order) {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  color: #f2f0e9;
+  color: var(--off-white);
   font-size: 14px;
 }
 
 .record-title a {
-  color: #e4a468;
-  text-decoration: none;
+  color: var(--off-white);
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 240, 233, 0.35);
+  text-underline-offset: 3px;
 }
 
 .record-title a:hover {
-  text-decoration: underline;
+  text-decoration-color: var(--off-white);
 }
 
 .mono {
@@ -93,7 +95,7 @@ function deliveredLine(order) {
 }
 
 .record-meta.bad {
-  color: #c97878;
+  color: var(--danger);
 }
 
 .record-tag {
@@ -105,6 +107,6 @@ function deliveredLine(order) {
 
 .record-tag.bad {
   border-color: rgba(201, 120, 120, 0.6);
-  color: #e09a9a;
+  color: var(--danger);
 }
 </style>
