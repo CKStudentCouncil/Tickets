@@ -5,7 +5,7 @@ import { db, HttpsError } from './common.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
 import { cardMatchesEmail, cleanStudentId, requiresIdCard, requiresStudentCard, ticketTypeMap } from './studentCards.js'
-import { sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
+import { missingSerials, sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
 
 function actionInput(data, field, expectedField) {
   if (typeof data?.orderId !== 'string' || !ORDER_ID_PATTERN.test(data.orderId)) {
@@ -37,7 +37,8 @@ function metadata(order, field, prefix) {
 }
 
 // `serials`: collecting records the paper tickets' numbers staff sent
-// (data.ticketSerials, ticketSerials.js), and a reset forgets them
+// (data.ticketSerials, ticketSerials.js), and a reset forgets them.
+// Collecting needs a number for every paper ticket handed over
 async function changeStatus(data, context, { field, expectedField, prefix, minRole, verify, serials = false }) {
   if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
   const input = actionInput(data, field, expectedField)
@@ -65,6 +66,12 @@ async function changeStatus(data, context, { field, expectedField, prefix, minRo
     const { alsoPaid, ...verification } = verify ? verify({ data, input, order, rank }) : {}
     // the paper tickets handed over; the last read, before the writes
     const recorded = serials && input.value ? serialsInput(data.ticketSerials, order) || [] : []
+    if (serials && input.value) {
+      const missing = missingSerials(order, recorded)
+      if (missing.length) {
+        throw new HttpsError('failed-precondition', `請登記交付的紙本票號：${missing.map((entry) => `${entry.name}還差 ${entry.missing} 張`).join('、')}`)
+      }
+    }
     const duplicates = await serialDuplicates(tx, recorded, input.orderId)
     const forgotten = serials && !input.value ? serialsOf(order) : []
 
@@ -101,15 +108,18 @@ async function changeStatus(data, context, { field, expectedField, prefix, minRo
 }
 
 // Other ways staff may check who is collecting, when the student card can't
-// be scanned (ID_CHECK_METHODS in src/data/pickup.js)
+// be scanned (ID_CHECK_METHODS in src/data/pickup.js). card_seen: staff
+// looked at a student card the camera does not read (LOOK_CHECK_METHODS),
+// for orders whose student card is looked at, not required
 export const ID_CHECK_METHODS = new Set(['kuclass', 'other_id', 'other'])
+export const LOOK_CHECK_METHODS = new Set(['card_seen', ...ID_CHECK_METHODS])
 export const ID_NOTE_MAX = 200
 
 // { idVerification, idNote? } from data.idCheck, or null when none was given
-function idCheckException(data) {
+export function idCheckException(data, methods = ID_CHECK_METHODS) {
   const check = data.idCheck
   if (check === undefined || check === null) return null
-  if (typeof check !== 'object' || !ID_CHECK_METHODS.has(check.method)) {
+  if (typeof check !== 'object' || !methods.has(check.method)) {
     throw new HttpsError('invalid-argument', '查驗方式無效')
   }
   const note = typeof check.note === 'string' ? check.note.trim() : ''
@@ -194,7 +204,8 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   const idCard = idCardCheck({ data, order, override }, ticketTypes)
   const verified = (id = {}) => ({ ...code, ...id, ...idCard, ...paid })
   if (cardOk) return verified({ idVerification: 'student_card', studentId })
-  if (!requiresStudentCard(order, ticketTypes)) return verified()
+  // the student card looked at, not required: kept when staff said how
+  if (!requiresStudentCard(order, ticketTypes)) return verified(idCheckException(data, LOOK_CHECK_METHODS) || {})
   const exception = idCheckException(data)
   if (exception) return verified(exception)
   if (override) return verified({ idVerification: 'admin_override', overrideReason: requireOverrideReason(data) })
@@ -225,7 +236,8 @@ export const updateOrderDelivery = functions.region(REGION).https.onCall(async (
 })
 
 // 改票號: the paper tickets' numbers of an order already collected, when
-// the one recorded was not the one handed over (or none was recorded).
+// the one recorded was not the one handed over (or none was recorded). A
+// number is changed or added, never removed.
 // { orderId, ticketSerials: [{ stack, serials }], expectedSerials } with the
 // numbers the screen showed, so two desks do not overwrite each other. Door
 // staff may correct the orders they collected themselves; admins any.
@@ -256,6 +268,11 @@ export const updateOrderSerials = functions.region(REGION).https.onCall(async (d
     if (!next || !expected) throw new HttpsError('invalid-argument', '請提供目前與新的票號')
     if (!sameSerials(previous, expected)) {
       throw new HttpsError('failed-precondition', '票號已被其他人修改，請重新確認', { ticketSerials: previous })
+    }
+    // every ticket handed over keeps its number: corrected, never taken off
+    const count = (groups, stack) => groups.find((group) => group.stack === stack)?.serials.length || 0
+    if (previous.some((group) => count(next, group.stack) < group.serials.length)) {
+      throw new HttpsError('failed-precondition', '領票登記的票號不能刪除，只能改成正確的號碼', { ticketSerials: previous })
     }
     const duplicates = await serialDuplicates(tx, next, data.orderId)
     if (sameSerials(previous, next)) return { ticketSerials: previous, serialDuplicates: duplicates }

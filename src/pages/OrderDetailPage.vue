@@ -248,6 +248,7 @@
               :busy="savingSerials"
               :error="serialError"
               :warning="serialWarning"
+              required
               empty-hint="還沒記錄；輸入交付的票號"
               @change="saveSerials"
             />
@@ -282,13 +283,24 @@
               原因（會記在訂單）
               <input v-model="deliveryDialog.reason" maxlength="500" required>
             </label>
+            <!-- 紙本票號: every ticket handed over is recorded -->
+            <TicketSerialBox
+              v-if="deliveryDialog.delivered && deliverySerialRows.length"
+              class="dialog-serials"
+              title="交付的紙本票號（必填）"
+              :rows="deliverySerialRows"
+              required
+              :busy="changingStatus"
+              empty-hint="輸入交付給購票人的票號"
+              @change="deliveryDialog.serials = { ...deliveryDialog.serials, [$event.stack]: $event.serials }"
+            />
             <div class="dialog-actions">
               <button type="button" class="dialog-cancel" @click="deliveryDialog.open = false">取消</button>
               <button
                 type="submit"
                 class="dialog-confirm"
                 :class="{ danger: !deliveryDialog.delivered }"
-                :disabled="changingStatus || (deliveryDialog.needsReason && !deliveryDialog.reason.trim()) || loading || loadError"
+                :disabled="changingStatus || (deliveryDialog.needsReason && !deliveryDialog.reason.trim()) || (deliveryDialog.delivered && deliverySerialsMissing.length > 0) || loading || loadError"
               >
                 {{ deliveryDialog.delivered ? '標記已領票' : '標記未領票' }}
               </button>
@@ -427,6 +439,9 @@
         </div>
       </section>
 
+      <!-- ---------- 訂單歷史: every step at the desk and every change ---------- -->
+      <OrderHistoryPanel v-if="isAdminView" :order-id="order.id" :refresh-key="historyKey" />
+
       <!-- ---------- event ---------- -->
       <section v-if="!isAdminView" class="panel">
         <h2>活動資訊</h2>
@@ -486,6 +501,7 @@ import { CANCEL_EMAIL_LABELS, CANCEL_REASONS, REFUND_STATUS_LABELS } from 'src/d
 import { cancelBlockOf, noticeCountsOf } from 'src/utils/cancellations'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
 import OrderDetailsDialog from 'src/components/admin/OrderDetailsDialog.vue'
+import OrderHistoryPanel from 'src/components/admin/OrderHistoryPanel.vue'
 import TicketSerialBox from 'src/components/TicketSerialBox.vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useScanDeskStore } from 'src/stores/scanDesk'
@@ -498,7 +514,8 @@ import { getBuyerTypeLabel } from 'src/utils/buyerIdentity'
 import { escapeHtml } from 'src/utils/text'
 import { downloadElementAsPdf } from 'src/utils/pdf'
 import { renderOrderQr } from 'src/utils/qrcode'
-import { duplicatesText, orderStacks, recordedSerials, savedSerialRows } from 'src/utils/ticketSerials'
+import { duplicatesText, orderStacks, plannedSerials, recordedSerials, savedSerialRows, serialsRequest } from 'src/utils/ticketSerials'
+import { missingSerials } from 'src/utils/pickupChecks'
 
 // Styles for the plain receipt used by both the print window and the PDF,
 // all scoped to .receipt-doc
@@ -703,11 +720,15 @@ const markDeliveredBlock = computed(() => {
 })
 const canMarkDelivered = computed(() => !markDeliveredBlock.value)
 
-const deliveryDialog = reactive({ open: false, delivered: true, needsReason: true, reason: '' })
+// serials: { [stack]: numbers typed } for the paper tickets handed over
+const deliveryDialog = reactive({ open: false, delivered: true, needsReason: true, reason: '', serials: {} })
+const deliverySerialRows = computed(() => (order.value ? plannedSerials(order.value, {}, deliveryDialog.serials) : []))
+const deliverySerialsMissing = computed(() => missingSerials(deliverySerialRows.value))
 function askDelivery(delivered) {
   Object.assign(deliveryDialog, {
     open: true,
     delivered,
+    serials: {},
     // with the right QR code, a ticket is collected like at the scan page
     needsReason: !delivered || !codeMatches.value,
     reason: delivered ? '在訂單頁手動標記已領票' : '在訂單頁改回未領票'
@@ -715,6 +736,16 @@ function askDelivery(delivered) {
 }
 
 const noticeCounts = computed(() => noticeCountsOf(order.value))
+
+// 訂單歷史 is read again when the order changes on this page
+const historyKey = computed(() => {
+  const current = order.value
+  if (!current) return ''
+  return JSON.stringify([
+    current.delivered, current.deliveryUpdatedAt, current.paid, current.paymentUpdatedAt,
+    current.ticketSerials, current.detailsUpdatedAt, current.invalid
+  ])
+})
 
 // 紙本票號 (src/utils/ticketSerials.js): the numbers of the paper tickets
 // handed over, by stack. Door staff correct the orders they collected
@@ -838,6 +869,7 @@ async function markDelivered() {
   if (delivered ? !canMarkDelivered.value : !auth.isAdmin) return
   const reason = deliveryDialog.needsReason ? deliveryDialog.reason.trim() : ''
   if (deliveryDialog.needsReason && !reason) return
+  if (delivered && deliverySerialsMissing.value.length) return
   changingStatus.value = true
   statusError.value = ''
   const id = current.id
@@ -845,7 +877,8 @@ async function markDelivered() {
     const patch = await updateOrderDelivery(id, delivered, {
       expectedDelivered: Boolean(current.delivered),
       ...(delivered && codeMatches.value ? { ticketCode: scannedCode } : {}),
-      ...(reason ? { overrideReason: reason } : {})
+      ...(reason ? { overrideReason: reason } : {}),
+      ...(delivered ? { ticketSerials: serialsRequest(deliverySerialRows.value) } : {})
     })
     if (orderId.value !== id) return
     order.value = { ...order.value, ...patch, delivered }

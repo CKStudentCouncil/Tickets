@@ -1,13 +1,13 @@
 import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { PROJECT_ID, db, fft, isEmulator } from './setup.js'
+import { PROJECT_ID, db, fft, isEmulator, withSerials } from './setup.js'
 import { updateOrderDelivery, updateOrderPayment } from '../../lib/orderActions.js'
 import { findStudentOrders } from '../../lib/studentCards.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
-const deliver = fft.wrap(updateOrderDelivery)
+const deliver = withSerials(fft.wrap(updateOrderDelivery))
 const pay = fft.wrap(updateOrderPayment)
 const findByCard = fft.wrap(findStudentOrders)
 const ORDER_ID = 'CKS20261105ABC234'

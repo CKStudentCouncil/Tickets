@@ -4,14 +4,14 @@
 import { after, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { PROJECT_ID, db, fft, functions, isEmulator } from './setup.js'
+import { PROJECT_ID, db, fft, functions, isEmulator, withSerials } from './setup.js'
 import { createMailQueue } from '../../lib/mailQueueCore.js'
 import { buildMessage } from '../../lib/mailQueue.js'
 
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 
 const sendNotice = fft.wrap(functions.sendScalperNotice)
-const deliver = fft.wrap(functions.updateOrderDelivery)
+const deliver = withSerials(fft.wrap(functions.updateOrderDelivery))
 const setInvalid = fft.wrap(functions.setInvalidOrder)
 
 const ORDER_ID = 'CKS20261105ABC234'
