@@ -1,0 +1,145 @@
+/* 領票確認 (ReceiptCheckPage.vue): the buyer's answer, in the look of the
+   公關票 invite page (guestpage.scss) and the email it was opened from */
+
+.receipt-page {
+  .stub-relation { overflow-wrap: anywhere; }
+
+  .field {
+    > span small { margin-left: 6px; color: rgba(154, 163, 172, .8); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+
+    textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid var(--field-line);
+      border-radius: 0;
+      background: var(--field);
+      color: var(--white);
+      font: inherit;
+      font-size: 16px;
+      line-height: 1.6;
+      resize: vertical;
+
+      &::placeholder { color: rgba(154, 163, 172, .75); }
+      &:focus { outline: none; border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember); }
+    }
+
+    input[type='text'] {
+      font-family: 'SF Mono', SFMono-Regular, Consolas, Menlo, monospace;
+      letter-spacing: .04em;
+
+      &[aria-invalid='true'] { border-color: var(--danger); }
+    }
+  }
+}
+
+.status-card .muted + .answer-choice { margin-top: 26px; }
+
+.answer-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.answer-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  cursor: pointer;
+  transition: border-color .2s ease, background-color .2s ease, color .2s ease;
+
+  &:hover { border-color: var(--ember); }
+  &.active { border-color: var(--ember); background: var(--ember); color: var(--ink); }
+  &:disabled { cursor: progress; }
+}
+
+.status-card .hint,
+.status-card .error { margin-top: 14px; }
+
+.thanks h2 { color: var(--ember); }
+
+.form-lead { margin-top: 12px; }
+
+.saved {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  color: var(--ember);
+  font-size: 14px;
+  line-height: 1.7;
+
+  svg { flex: none; margin-top: 3px; }
+}
+
+/* ---------- photos (as the 報帳 invoices, reimbursepage.scss) ---------- */
+.photo-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 6px 6px 6px 8px;
+    border: 1px solid var(--line-strong);
+    background: var(--field);
+  }
+}
+
+.photo-thumb { flex: none; width: 42px; height: 42px; object-fit: cover; background: #fff; }
+.photo-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.photo-size { flex: none; color: var(--lunar); font-size: 12px; }
+
+.photo-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--lunar);
+  cursor: pointer;
+
+  &:hover { color: var(--danger); }
+}
+
+.photo-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  border: 1px dashed rgba(231, 180, 123, .55);
+  background: rgba(231, 180, 123, .05);
+  color: var(--ember);
+  cursor: pointer;
+  transition: background-color .2s ease, border-color .2s ease;
+
+  span { color: inherit; font-size: 13px; letter-spacing: .06em; }
+  input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  &:hover { border-color: var(--ember); background: rgba(231, 180, 123, .1); }
+  &:focus-within { outline: 2px solid var(--ember); outline-offset: 3px; }
+  &.disabled { opacity: .5; cursor: progress; }
+}
+
+@media (max-width: 480px) {
+  .answer-option { min-height: 58px; font-size: 15px; }
+}

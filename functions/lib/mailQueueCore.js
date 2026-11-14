@@ -75,7 +75,8 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
   // The document whose email fields follow a job: an order's confirmation
   // (email*), a cancelled order's cancellation notice (cancelEmail*), an
   // order's 無效訂單通知 (invalidNotice*, buyerMessages.js), or a 黃牛紀錄's
-  // 黃牛票通知 (notice*, scalperNotices.js). `onAccepted`: what else the
+  // 黃牛票通知 (notice*, scalperNotices.js), or a 領票確認 (email*,
+  // receiptChecks.js). `onAccepted`: what else the
   // document gets once SES accepts the mail; `voidOrder`: the order that
   // then becomes invalid (invalidOrders.js).
   function statusTarget(job) {
@@ -103,6 +104,14 @@ export function createMailQueue({ db, send, buildMessage, now = Date.now,
           invalid: { at: Timestamp.fromMillis(now()), via: 'mail', jobId: id,
             byUid: job.createdBy || '', byName: job.createdByName || '' }
         }
+      }
+    }
+    // 領票確認 (receiptChecks.js): the check counts the emails that went
+    if (job.receiptCheckId) {
+      return {
+        ref: db.doc(`receiptChecks/${job.receiptCheckId}`),
+        prefix: 'email',
+        onAccepted: () => ({ sentCount: FieldValue.increment(1), lastSentAt: Timestamp.fromMillis(now()) })
       }
     }
     if (job.orderId) return { ref: db.doc(`orders/${job.orderId}`), prefix: 'email' }
