@@ -42,7 +42,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Camera, Flashlight } from 'lucide-vue-next'
 import { acquireCamera, closeCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, listCameras } from 'src/utils/qrScanner'
-import { SURE_CONFIDENCE, createReadTracker } from 'src/utils/ticketEntries'
+import { REPEAT_MS, SURE_CONFIDENCE, createReadTracker } from 'src/utils/ticketEntries'
 
 // Reads the red number off a paper ticket with the camera
 // (src/utils/ticketSerialOcr.js), for 入場驗票 and for recording the tickets
@@ -90,7 +90,30 @@ const seen = ref('')
 // where the number is in the picture, in fractions of it
 const box = ref(null)
 
-const liveHint = computed(() => (seen.value ? `讀到 ${seen.value}，請拿穩` : props.hint))
+// the ticket just dealt with, not read again until `until` (skip()): the
+// hint counts down, so staff know why holding it up does nothing
+const skipped = ref(null)
+const now = ref(Date.now())
+let skipTimer = 0
+
+function countDown() {
+  clearTimeout(skipTimer)
+  now.value = Date.now()
+  if (!skipped.value || now.value >= skipped.value.until) {
+    skipped.value = null
+    return
+  }
+  skipTimer = setTimeout(countDown, 200)
+}
+
+const liveHint = computed(() => {
+  if (seen.value) return `讀到 ${seen.value}，請拿穩`
+  if (skipped.value) {
+    const left = Math.max(1, Math.ceil((skipped.value.until - now.value) / 1000))
+    return `剛處理過的 No. ${skipped.value.serial} 在 ${REPEAT_MS / 1000} 秒內不會重複讀取（還剩 ${left} 秒）`
+  }
+  return props.hint
+})
 
 const tracker = createReadTracker({ known: (serial) => (props.known ? props.known(serial) : true) })
 let stream = null
@@ -270,6 +293,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true
   sequence++
+  clearTimeout(skipTimer)
   dropStream()
   holders--
   if (!holders) dropTimer = setTimeout(dropShared, 60000)
@@ -277,7 +301,11 @@ onBeforeUnmount(() => {
 
 defineExpose({
   // the ticket just dealt with is not read again while it is handed back
-  skip: (serial) => tracker.skip(serial),
+  skip: (serial) => {
+    tracker.skip(serial)
+    skipped.value = serial ? { serial, until: Date.now() + REPEAT_MS } : null
+    countDown()
+  },
   restart: () => startCamera()
 })
 </script>
