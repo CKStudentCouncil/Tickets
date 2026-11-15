@@ -565,10 +565,12 @@
   padding-bottom: 0;
 }
 
+/* margin-block only: one straight under the page keeps the column's auto
+   sides (`.survey-admin-page > *`), not stuck to the window's left edge */
 .empty {
-  margin: 0;
+  margin-block: 0;
   color: var(--lunar);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.8;
 }
 
