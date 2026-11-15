@@ -191,6 +191,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -291,7 +292,7 @@ async function load() {
 
 async function saveProgram() {
   if (programForm.value.enabled && !programForm.value.ticketTypeId) {
-    toast.show('開放登記前請先選擇販售票種')
+    toast.error('開放登記前請先選擇販售票種')
     return
   }
 
@@ -303,7 +304,7 @@ async function saveProgram() {
     toast.show('登記設定已儲存')
   } catch (error) {
     console.error('Save street program error:', error)
-    toast.show('儲存失敗，請稍後再試')
+    toast.error('儲存失敗，請稍後再試')
   } finally {
     savingProgram.value = false
   }
@@ -311,7 +312,7 @@ async function saveProgram() {
 
 async function remove(sale) {
   const message = `確定要刪除 ${sale.promoterName || sale.promoterEmail} 登記的 ${quantityOf(sale)} 張（${sale.id}）嗎？票會退回庫存。`
-  if (!window.confirm(message)) return
+  if (!(await askConfirm({ message: message, confirmLabel: '刪除', destructive: true }))) return
 
   busyIds.add(sale.id)
   try {
@@ -321,7 +322,7 @@ async function remove(sale) {
     toast.show('已刪除，票已退回庫存')
   } catch (error) {
     console.error('Delete street sale error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyIds.delete(sale.id)
   }

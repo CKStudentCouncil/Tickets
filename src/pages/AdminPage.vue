@@ -646,6 +646,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -713,7 +714,7 @@ const {
   close: closePurge,
   start: startPurge,
   retry: retryPurge
-} = useOrderPurge({ showToast: toast.show, staffName: () => auth.displayName })
+} = useOrderPurge({ showToast: toast.show, showError: toast.error, staffName: () => auth.displayName })
 
 const DEFAULT_NOTIFY_MESSAGE = '請出示 QR Code 給工作人員，以完成繳費或領票。'
 
@@ -758,6 +759,7 @@ const {
   exportToExcel, calculateDeliveryStats
 } = useAdminOrders({
   showToast: toast.show,
+  showError: toast.error,
   canScript: () => canScript.value,
   ticketTypes: () => notifyTicketTypes.value
 })
@@ -898,10 +900,10 @@ function viewOrderDetail(orderId) {
 // record; deleting is for unpaid mistakes and duplicates, 公關票 and 路宣
 const isDeletable = (order) => order.paid !== true || order.complimentary === true || order.streetSale === true
 
-function confirmDelete(order) {
+async function confirmDelete(order) {
   const hint = order.complimentary || order.streetSale ? '' : '\n刪除只用於重複或誤建的訂單，不會留下紀錄；購票人放棄或逾期請改用「取消訂單」'
-  if (!window.confirm(`確定要刪除此訂單嗎？\nID: ${order.id}${hint}`)) return
-  deleteOrder(order.id).catch(() => toast.show('刪除失敗'))
+  if (!(await askConfirm({ message: `確定要刪除此訂單嗎？\nID: ${order.id}${hint}`, confirmLabel: '刪除訂單', destructive: true }))) return
+  deleteOrder(order.id).catch(() => toast.error('刪除失敗'))
 }
 
 /* ---------- 刪除所有測試票訂單 (functions/lib/testOrders.js) ---------- */
@@ -928,7 +930,7 @@ async function confirmDeleteTestOrders() {
   try {
     const preview = await previewTestOrders()
     if (preview.ticketTypes.length === 0) {
-      toast.show('目前沒有設為測試票的票種')
+      toast.error('目前沒有設為測試票的票種')
       return
     }
     if (preview.orderCount === 0 && preview.cancelledCount === 0) {
@@ -937,7 +939,7 @@ async function confirmDeleteTestOrders() {
         : '目前沒有測試票訂單')
       return
     }
-    if (!window.confirm(testOrdersConfirmText(preview))) return
+    if (!(await askConfirm({ message: testOrdersConfirmText(preview), confirmLabel: '刪除測試票訂單', destructive: true }))) return
 
     testOrdersStep.value = 'deleting'
     const result = await deleteTestOrders()
@@ -947,7 +949,7 @@ async function confirmDeleteTestOrders() {
     toast.show(`已刪除 ${result.deletedCount} 筆測試票訂單${cancelled}`)
   } catch (error) {
     console.error('Delete test orders error:', error)
-    toast.show('刪除測試票訂單失敗，請稍後再試')
+    toast.error('刪除測試票訂單失敗，請稍後再試')
   } finally {
     testOrdersStep.value = ''
   }
@@ -1043,7 +1045,7 @@ function closeNotifyModal() {
 async function confirmSendNotify() {
   if (!canSendNotify.value) {
     if (notifyFilterError.value) toast.show(notifyFilterError.value)
-    else toast.show(notifyForm.value.type === 'custom' ? '請填寫訊息內容' : '請填寫必要的時間與地點')
+    else toast.error(notifyForm.value.type === 'custom' ? '請填寫訊息內容' : '請填寫必要的時間與地點')
     return
   }
 
@@ -1063,19 +1065,17 @@ async function confirmSendNotify() {
     })
   } catch (error) {
     console.error('Prepare notification error:', error)
-    toast.show(error?.message ? `發送失敗：${error.message}` : '發送失敗，請稍後再試')
+    toast.error(error?.message ? `發送失敗：${error.message}` : '發送失敗，請稍後再試')
     return
   }
 
   if (!job.total) {
-    toast.show(`目前沒有符合條件的訂購者（${notifyRecipientLabel.value}）`)
+    toast.error(`目前沒有符合條件的訂購者（${notifyRecipientLabel.value}）`)
     return
   }
 
   if (
-    !window.confirm(
-      `確定要寄送${notifyTypeLabel.value}給 ${job.total} 位訂購者嗎？\n條件：${notifyRecipientLabel.value}\n此動作無法復原。`
-    )
+    !(await askConfirm({ message: `確定要寄送${notifyTypeLabel.value}給 ${job.total} 位訂購者嗎？\n條件：${notifyRecipientLabel.value}\n此動作無法復原。`, confirmLabel: '寄出通知', destructive: true }))
   ) {
     return
   }
@@ -1090,7 +1090,7 @@ async function resendEmail(order) {
   const question = order.emailStatus === 'uncertain'
     ? `上一封確認信可能已被郵件服務接受。確定已查核寄送紀錄，仍要補寄給 ${order.customerEmail} 嗎？`
     : `確定要重新寄送確認信給 ${order.customerEmail} 嗎？`
-  if (!window.confirm(question)) return
+  if (!(await askConfirm({ message: question, confirmLabel: '重寄確認信' }))) return
 
   resendingIds.value = new Set([...resendingIds.value, order.id])
   try {
@@ -1100,7 +1100,7 @@ async function resendEmail(order) {
     patchOrder(order.id, { emailStatus: 'queued', emailError: '' })
     toast.show('確認信已加入寄送佇列')
   } catch (error) {
-    toast.show(error?.message || '確認信佇列狀態尚未確認，請重試。')
+    toast.error(error?.message || '確認信佇列狀態尚未確認，請重試。')
   } finally {
     resendingIds.value = new Set([...resendingIds.value].filter((id) => id !== order.id))
   }
@@ -1197,8 +1197,8 @@ function openMessage(order) {
 }
 
 .status-tabs button.warn .tab-count {
-  border-color: rgba(201, 120, 120, 0.7);
-  background: rgba(201, 120, 120, 0.16);
+  border-color: rgba(228, 104, 104, 0.7);
+  background: rgba(228, 104, 104, 0.16);
   color: #f0b0b0;
 }
 

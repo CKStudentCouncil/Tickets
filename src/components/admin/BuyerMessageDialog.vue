@@ -49,6 +49,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 // 寄信給購票人, from the admin order list (AdminPage), and 無效訂單通知 from
 // 同名同生日 or 姓名異常 (OrderCancelPage, kind 'invalid', which starts from
 // the template for its reason). Open it with v-model and the order to write about.
@@ -144,7 +145,7 @@ async function send() {
     error.value = '請填寫信件內容'
     return
   }
-  if (!window.confirm(`確定要寄送${props.kind === 'invalid' ? '無效訂單通知' : '信件'}給 ${order.customerEmail} 嗎？寄出後無法收回`)) return
+  if (!(await askConfirm({ message: `確定要寄送${props.kind === 'invalid' ? '無效訂單通知' : '信件'}給 ${order.customerEmail} 嗎？寄出後無法收回`, confirmLabel: '寄出', destructive: true }))) return
 
   sending.value = true
   error.value = ''

@@ -1,6 +1,6 @@
 <template>
   <div class="static-page">
-    <main class="content-card">
+    <div class="content-card">
 
       <!-- Page heading -->
       <header class="page-heading">
@@ -210,7 +210,7 @@
         </router-link>
       </div>
 
-    </main>
+    </div>
   </div>
 </template>
 

@@ -6,7 +6,6 @@
         {{ loading ? '載入中…' : '重新整理' }}
       </button>
     </div>
-    <p class="panel-copy">領票時每一個掃描、替代驗證，以及付款、領票、改票號等操作，都記在這裡</p>
 
     <p v-if="error" class="history-error" role="alert">{{ error }}</p>
     <p v-else-if="!loading && loaded && !lines.length" class="panel-copy">還沒有任何紀錄</p>
@@ -98,7 +97,7 @@ defineExpose({ load })
 
 .panel-copy {
   margin: 9px 0 0;
-  color: rgba(242, 240, 233, 0.45);
+  color: var(--text-3);
   font-size: 12.5px;
   line-height: 1.8;
 }

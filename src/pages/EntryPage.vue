@@ -1,6 +1,6 @@
 <template>
   <div class="entry-page">
-    <main class="entry-content">
+    <div class="entry-content">
       <header class="page-heading">
         <div class="title-row">
           <div>
@@ -204,7 +204,7 @@
           </section>
         </section>
       </div>
-    </main>
+    </div>
   </div>
 </template>
 
@@ -575,16 +575,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .entry-page {
-  --void: #050608;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
   --ok: #77bf8b;
   --warn: #e2c35b;
-  --stop: #e07f7f;
-  --line: rgba(242, 240, 233, .14);
-  --line-soft: rgba(242, 240, 233, .08);
+  --stop: #e46868;
 
   min-height: 100vh;
   padding: 96px 16px 80px;
@@ -868,7 +862,7 @@ button:disabled {
 }
 
 .panel.error {
-  border-color: rgba(224, 127, 127, .5);
+  border-color: rgba(228, 104, 104, .5);
 }
 
 .choice-row {
@@ -997,7 +991,7 @@ button:disabled {
 .flag {
   padding: 8px 12px;
   border-left: 3px solid var(--tone);
-  background: rgba(224, 127, 127, .1);
+  background: rgba(228, 104, 104, .1);
   font-size: 15px;
   font-weight: 800;
 }

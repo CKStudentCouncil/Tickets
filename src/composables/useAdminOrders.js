@@ -225,7 +225,8 @@ function storeScript(language, code) {
 //
 // 程式搜尋 (super admins, `canScript()`): code run over the orders the other
 // filters select (useOrderScript); `ticketTypes()` is the types' list.
-export function useAdminOrders({ showToast, canScript = () => false, ticketTypes = () => [] }) {
+// showError: what went wrong, kept on screen (toast.error); showToast fades
+export function useAdminOrders({ showToast, showError = showToast, canScript = () => false, ticketTypes = () => [] }) {
   const route = useRoute()
   const router = useRouter()
   const initial = criteriaFromQuery(route.query)
@@ -602,15 +603,15 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
   async function updatePaymentStatus(orderId, paid) {
     const order = currentOrders.value.find((item) => item.id === orderId)
     if (!order || pendingPaymentIds.value.has(orderId) || Boolean(order.paid) === paid) return
-    if (!window.confirm(`確定將訂單 ${orderId} 標記為${paid ? '已付款' : '未付款'}嗎？`)) return
+    // no question first: it changes back from the same row, and sends nothing
     pendingPaymentIds.value = new Set([...pendingPaymentIds.value, orderId])
     try {
       patchOrder(orderId, await updateOrderPayment(orderId, paid, Boolean(order.paid)))
-      showToast(paid ? '已標記為已付款' : '已標記為未付款')
+      showToast(`訂單 ${orderId} 已標記為${paid ? '已付款' : '未付款'}；可在同一列改回`)
       refreshSummary()
     } catch (error) {
       if (typeof error?.details?.paid === 'boolean') patchOrder(orderId, error.details)
-      showToast(error?.message || '付款狀態更新失敗，請重試。')
+      showError(error?.message || '付款狀態更新失敗，請重試。')
     } finally {
       pendingPaymentIds.value = new Set([...pendingPaymentIds.value].filter((id) => id !== orderId))
     }
@@ -634,7 +635,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
   async function exportToExcel() {
     if (exporting.value) return
     if (scripting.value && script.state.running) {
-      showToast('程式搜尋還在執行，跑完再匯出。')
+      showError('程式搜尋還在執行，跑完再匯出。')
       return
     }
     exporting.value = true
@@ -682,7 +683,7 @@ export function useAdminOrders({ showToast, canScript = () => false, ticketTypes
       showToast('Excel 已匯出')
     } catch (error) {
       console.error(error)
-      showToast('匯出失敗，請重試。')
+      showError('匯出失敗，請重試。')
     } finally {
       exporting.value = false
     }

@@ -216,6 +216,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Camera, X } from 'lucide-vue-next'
 import { useAuthStore } from 'src/stores/auth'
@@ -361,7 +362,7 @@ async function submit() {
     category: form.value.category
   }
   const count = invoices.value.length
-  if (!window.confirm(`確定要以「${claim.name}」申請報帳 NT$ ${claim.amount.toLocaleString()}，附 ${count} 個發票檔案嗎？`)) return
+  if (!(await askConfirm({ message: `確定要以「${claim.name}」申請報帳 NT$ ${claim.amount.toLocaleString()}，附 ${count} 個發票檔案嗎？`, confirmLabel: '送出申請' }))) return
 
   submitting.value = true
   submitError.value = ''
@@ -399,7 +400,7 @@ async function submit() {
 }
 
 async function withdraw(claim) {
-  if (!window.confirm(`確定要撤回「${claim.name}」的報帳 NT$ ${claimAmount(claim).toLocaleString()} 嗎？`)) return
+  if (!(await askConfirm({ message: `確定要撤回「${claim.name}」的報帳 NT$ ${claimAmount(claim).toLocaleString()} 嗎？`, confirmLabel: '撤回報帳', destructive: true }))) return
 
   busyIds.add(claim.id)
   try {
@@ -409,7 +410,7 @@ async function withdraw(claim) {
   } catch (error) {
     console.error('Withdraw reimbursement error:', error)
     // a super admin may have reviewed it in the meantime
-    toast.show('撤回失敗，可能已經審核過了')
+    toast.error('撤回失敗，可能已經審核過了')
     await load()
   } finally {
     busyIds.delete(claim.id)

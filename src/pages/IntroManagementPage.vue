@@ -33,10 +33,6 @@
       <div class="page-heading-row">
         <div>
           <h1>舞會介紹</h1>
-
-          <p class="page-description">
-            管理前台「舞會介紹」頁面所顯示的介紹內容
-          </p>
         </div>
 
         <button
@@ -83,7 +79,7 @@
           class="story-card"
         >
 
-          <div class="story-card-number">
+          <div class="story-card-number" aria-hidden="true">
             {{ String(index + 1).padStart(2, '0') }}
           </div>
 
@@ -188,10 +184,6 @@
           <h2>
             {{ storyForm.title || '介紹內容' }}
           </h2>
-
-          <p class="panel-copy">
-            設定介紹內容及自動公開時間
-          </p>
         </div>
 
         <div class="editor-actions">
@@ -406,7 +398,7 @@
 
           <div class="story-preview">
 
-            <div class="preview-number">
+            <div class="preview-number" aria-hidden="true">
               {{ String(storyForm.order || 1).padStart(2, '0') }}
             </div>
 
@@ -453,6 +445,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { ref, computed, onMounted } from 'vue'
 import { doc, setDoc, deleteDoc } from 'firebase/firestore'
 import { db } from 'src/boot/firebase'
@@ -638,7 +631,7 @@ async function loadStories() {
       error
     )
 
-    toast.show(
+    toast.error(
       '舞會故事載入失敗'
     )
   } finally {
@@ -692,17 +685,17 @@ function cancelEdit() {
 
 async function saveStory() {
   if (!storyForm.value.title.trim()) {
-    toast.show('請填寫故事標題')
+    toast.error('請填寫故事標題')
     return
   }
 
   if (!storyForm.value.content.trim()) {
-    toast.show('請填寫故事內容')
+    toast.error('請填寫故事內容')
     return
   }
 
   if (!storyForm.value.publishAt) {
-    toast.show('請設定公開時間')
+    toast.error('請設定公開時間')
     return
   }
 
@@ -765,7 +758,7 @@ async function saveStory() {
       error
     )
 
-    toast.show(
+    toast.error(
       '舞會介紹儲存失敗'
     )
   } finally {
@@ -777,9 +770,7 @@ async function saveStory() {
 
 async function deleteStory(story) {
   const confirmed =
-    window.confirm(
-      `確定要刪除「${story.title || '未命名故事'}」嗎？\n\n此操作無法復原`
-    )
+    (await askConfirm({ message: `確定要刪除「${story.title || '未命名故事'}」嗎？\n\n此操作無法復原`, confirmLabel: '刪除', destructive: true }))
 
   if (!confirmed) {
     return
@@ -812,7 +803,7 @@ async function deleteStory(story) {
       error
     )
 
-    toast.show(
+    toast.error(
       '舞會介紹刪除失敗'
     )
   }

@@ -412,7 +412,7 @@ onMounted(async () => {
       ...d.data()
     }))
   } catch {
-    toast.show('載入問卷資料失敗')
+    toast.error('載入問卷資料失敗')
   } finally {
     loading.value = false
   }

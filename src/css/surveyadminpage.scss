@@ -1,12 +1,6 @@
 .survey-admin-page {
-  --void: #050608;
   --surface: #0d1015;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
-  --line-soft: rgba(242, 240, 233, .08);
 
   min-height: 100vh;
   padding: 120px 24px 110px;
@@ -143,9 +137,14 @@
   margin-bottom: 72px;
 }
 
+/* All the figures in one row; narrower, a grid in which an odd one out
+   (回收份數) takes the whole first row. The dividers are hairline shadows
+   that the strip clips at its edges, so they follow however it wraps */
 .stats {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  overflow: hidden;
   margin-bottom: 28px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -154,11 +153,7 @@
 .stat-card {
   min-height: 116px;
   padding: 22px 20px;
-  border-right: 1px solid var(--line-soft);
-}
-
-.stat-card:last-child {
-  border-right: 0;
+  box-shadow: 1px 0 0 var(--line-soft), 0 1px 0 var(--line-soft);
 }
 
 .stat-card .num {
@@ -172,7 +167,7 @@
 
 .stat-card span {
   color: var(--lunar);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -181,7 +176,7 @@
 }
 
 .tier-low {
-  color: #c97878 !important;
+  color: #e46868 !important;
 }
 
 .tier-mid {
@@ -192,11 +187,11 @@
   color: #c5d1c5 !important;
 }
 
+/* a box of its own: stacked panels no longer show two lines at each gap */
 .panel {
   margin-bottom: 22px;
   padding: 30px;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line-soft);
+  border: 1px solid var(--line-soft);
   background: rgba(13, 16, 21, .48);
 }
 
@@ -589,15 +584,12 @@
 
 @media (max-width: 900px) {
   .stats {
-    grid-template-columns: repeat(3, 1fr);
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .stat-card:nth-child(3) {
-    border-right: 0;
-  }
-
-  .stat-card:nth-child(n + 4) {
-    border-top: 1px solid var(--line-soft);
+  .stat-card:first-child:nth-last-child(3n + 1) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -618,7 +610,9 @@
     flex: 0 0 auto;
   }
 
+  /* to both edges: width auto, not the column's 100% (it only slid left) */
   .quick-nav {
+    width: auto;
     margin-right: -18px;
     margin-left: -18px;
     padding-left: 8px;
@@ -635,19 +629,15 @@
   }
 
   .stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .stat-card {
-    border-right: 1px solid var(--line-soft);
+  .stat-card:first-child:nth-last-child(3n + 1) {
+    grid-column: auto;
   }
 
-  .stat-card:nth-child(even) {
-    border-right: 0;
-  }
-
-  .stat-card:nth-child(n + 3) {
-    border-top: 1px solid var(--line-soft);
+  .stat-card:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .panel {

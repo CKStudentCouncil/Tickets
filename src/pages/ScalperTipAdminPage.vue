@@ -164,6 +164,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Image as ImageIcon } from 'lucide-vue-next'
 import {
@@ -286,7 +287,7 @@ const deleting = ref(new Set())
 
 async function remove(tip) {
   const what = [tip.platform, tip.seller, formatDateTime(tip.createdAt)].filter(Boolean).join('・')
-  if (!window.confirm(`確定要刪除這筆檢舉嗎？截圖會移到雲端硬碟的垃圾桶，檢舉人也看不到了\n${what}`)) return
+  if (!(await askConfirm({ message: `確定要刪除這筆檢舉嗎？截圖會移到雲端硬碟的垃圾桶，檢舉人也看不到了\n${what}`, confirmLabel: '刪除檢舉', destructive: true }))) return
 
   deleting.value = new Set([...deleting.value, tip.id])
   try {
@@ -295,7 +296,7 @@ async function remove(tip) {
     if (editingId.value === tip.id) cancelEdit()
     toast.show('檢舉已刪除')
   } catch {
-    toast.show('刪除失敗，請重試')
+    toast.error('刪除失敗，請重試')
   } finally {
     const next = new Set(deleting.value)
     next.delete(tip.id)

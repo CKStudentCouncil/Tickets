@@ -176,6 +176,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -280,7 +281,7 @@ async function submit() {
   const due = amount.value
   const changeDue = change.value
   const changeText = changeDue > 0 ? `，找零 NT$ ${changeDue.toLocaleString()}` : ''
-  if (!window.confirm(`確定已收款 NT$ ${due.toLocaleString()}${changeText}，並交付 ${quantity} 張紙本票嗎？`)) return
+  if (!(await askConfirm({ message: `確定已收款 NT$ ${due.toLocaleString()}${changeText}，並交付 ${quantity} 張紙本票嗎？`, confirmLabel: '已收款並交付' }))) return
 
   submitting.value = true
   submitError.value = ''

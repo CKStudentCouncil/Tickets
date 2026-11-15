@@ -54,6 +54,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 // 程式搜尋's editor and what the last run did (useOrderScript). The code is
 // a draft like the other filters: 搜尋 applies it (`run`).
 import { computed, ref } from 'vue'
@@ -103,8 +104,8 @@ const outputText = computed(() => {
   return outputDropped ? `${output.join('\n')}\n…還有 ${outputDropped.toLocaleString()} 行沒有顯示` : output.join('\n')
 })
 
-function resetCode() {
-  if (!window.confirm('要把程式換回預設內容嗎？目前的程式會被取代。')) return
+async function resetCode() {
+  if (!(await askConfirm({ message: '要把程式換回預設內容嗎？目前的程式會被取代。', confirmLabel: '換回預設', destructive: true }))) return
   emit('reset')
 }
 
@@ -274,8 +275,8 @@ function insert(textarea, text) {
 .script-error {
   margin: 8px 0 0;
   padding: 10px 12px;
-  border: 1px solid rgba(201, 120, 120, 0.45);
-  background: rgba(201, 120, 120, 0.08);
+  border: 1px solid rgba(228, 104, 104, 0.45);
+  background: rgba(228, 104, 104, 0.08);
   color: #f0b0b0;
   font-size: 12.5px;
   line-height: 1.7;

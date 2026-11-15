@@ -10,9 +10,9 @@
         </clipPath>
         <!-- so it is redrawn, fading out at both ends like on the poster -->
         <linearGradient id="orders-cosmos-orbit" x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stop-color="#f2eee5" stop-opacity="0" />
-          <stop offset="0.5" stop-color="#f2eee5" stop-opacity="0.85" />
-          <stop offset="1" stop-color="#f2eee5" stop-opacity="0" />
+          <stop offset="0" stop-color="#f2f0e9" stop-opacity="0" />
+          <stop offset="0.5" stop-color="#f2f0e9" stop-opacity="0.85" />
+          <stop offset="1" stop-color="#f2f0e9" stop-opacity="0" />
         </linearGradient>
       </defs>
     </svg>
@@ -20,7 +20,7 @@
     <header class="page-header">
       <div class="header-copy">
         <p class="eyebrow"><span /> CK PARTY NIGHT / MY TICKETS</p>
-        <h1>購票紀錄</h1>
+        <h1>已購門票</h1>
       </div>
 
       <div class="header-side">

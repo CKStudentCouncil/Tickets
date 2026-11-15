@@ -334,11 +334,7 @@ function dropShared() {
 
 <style scoped>
 .serial-scanner {
-  --ember: #e4a468;
   --ok: #77bf8b;
-  --off-white: #f2f0e9;
-  --lunar: #9aa3ac;
-  --line: rgba(242, 240, 233, .14);
 
   display: flex;
   flex-direction: column;

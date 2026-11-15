@@ -11,7 +11,7 @@
     </div>
 
     <!-- ---------- cancelled (functions/lib/orderCancel.js) ---------- -->
-    <main v-else-if="!order && cancelledOrder" class="detail-content">
+    <div v-else-if="!order && cancelledOrder" class="detail-content">
       <header class="page-heading">
         <p class="eyebrow">
           CK PARTY NIGHT · STAFF VIEW
@@ -105,7 +105,7 @@
           </div>
         </dl>
       </section>
-    </main>
+    </div>
 
     <div v-else-if="!order" class="state-screen">
       <p class="eyebrow">CK PARTY NIGHT</p>
@@ -115,7 +115,7 @@
       <button type="button" class="btn" @click="goBack">返回</button>
     </div>
 
-    <main v-else class="detail-content" :aria-busy="loading">
+    <div v-else class="detail-content" :aria-busy="loading">
       <div v-if="loadError" class="qr-check danger" role="alert">
         <span>無法更新訂單，目前顯示上次載入的資料。</span>
         <button type="button" :disabled="loading" @click="loadOrder">重新載入</button>
@@ -388,11 +388,12 @@
         <span>臺北市立建國高級中學班聯會</span>
         <span>CK PARTY NIGHT 2026 · COSMOS</span>
       </footer>
-    </main>
+    </div>
   </div>
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 // An order as staff see it (/admin/orders/:id, managers and above; the
 // router guard): pickup, payment, paper ticket numbers, and for super admins
 // editing, 無效訂單 and cancelling. Door staff scan ticket QR codes into it
@@ -555,14 +556,14 @@ async function removeOrder() {
   const current = order.value
   if (!canDelete.value || deleting.value) return
   const hint = current.complimentary || current.streetSale ? '' : '\n刪除只用於重複或誤建的訂單，不會留下紀錄；購票人放棄或逾期請改用「取消訂單」'
-  if (!window.confirm(`確定要刪除此訂單嗎？\nID: ${current.id}${hint}`)) return
+  if (!(await askConfirm({ message: `確定要刪除此訂單嗎？\nID: ${current.id}${hint}`, confirmLabel: '刪除訂單', destructive: true }))) return
   deleting.value = true
   try {
     await deleteOrder(current.id)
     toast.show('已刪除訂單')
     router.replace({ name: 'admin' })
   } catch {
-    toast.show('刪除失敗')
+    toast.error('刪除失敗')
   } finally {
     deleting.value = false
   }
@@ -638,14 +639,14 @@ async function saveReceipt() {
     await downloadReceipt(order.value)
   } catch (error) {
     console.error('PDF generation failed:', error)
-    toast.show('收據 PDF 產生失敗，請稍後再試')
+    toast.error('收據 PDF 產生失敗，請稍後再試')
   } finally {
     downloadingReceipt.value = false
   }
 }
 
 function openPrint() {
-  if (order.value && !printReceipt(order.value)) toast.show('無法開啟列印視窗，請確認瀏覽器未封鎖彈出視窗')
+  if (order.value && !printReceipt(order.value)) toast.error('無法開啟列印視窗，請確認瀏覽器未封鎖彈出視窗')
 }
 
 function goBack() {

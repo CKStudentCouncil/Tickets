@@ -62,7 +62,7 @@
         <section class="card registration-card" aria-labelledby="form-title">
           <div class="card-heading">
             <p class="section-label">02 / GET YOUR TICKETS</p>
-            <span class="card-index">02</span>
+            <span class="card-index" aria-hidden="true">02</span>
           </div>
           <h2 id="form-title">登記拿票</h2>
 
@@ -108,7 +108,7 @@
         <section class="card guide-card" aria-labelledby="guide-title">
           <div class="card-heading">
             <p class="section-label">03 / MAKE IT COUNT</p>
-            <span class="card-index">03</span>
+            <span class="card-index" aria-hidden="true">03</span>
           </div>
           <h2 id="guide-title">怎麼賣</h2>
           <ol class="steps">
@@ -126,7 +126,7 @@
       <section class="card" aria-labelledby="history-title">
         <div class="card-heading">
           <p class="section-label">04 / YOUR ACTIVITY</p>
-          <span class="card-index">04</span>
+          <span class="card-index" aria-hidden="true">04</span>
         </div>
         <h2 id="history-title">我的登記紀錄</h2>
         <p v-if="registrations.length > 0 || pickups.length > 0 || payments.length > 0" class="mine pickup-summary">
@@ -173,6 +173,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -290,7 +291,7 @@ const REFUSALS = [
 
 async function submit() {
   if (!canSubmit.value || submitting.value) return
-  if (!window.confirm(`確定要登記 ${quantity.value} 張嗎？拿票之後就一定要賣掉，不能退回。`)) return
+  if (!(await askConfirm({ message: `確定要登記 ${quantity.value} 張嗎？拿票之後就一定要賣掉，不能退回。`, confirmLabel: '登記' }))) return
 
   submitting.value = true
   submitError.value = ''

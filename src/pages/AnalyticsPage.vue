@@ -1533,7 +1533,7 @@ async function exportPdf() {
     })
   } catch (error) {
     console.error('PDF export failed:', error)
-    toast.show('PDF 匯出失敗，請再試一次')
+    toast.error('PDF 匯出失敗，請再試一次')
   } finally {
     exporting.value = false
     exportPart.value = null

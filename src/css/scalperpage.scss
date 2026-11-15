@@ -122,8 +122,8 @@
   gap: 14px 24px;
   margin: 20px 0 8px;
   padding: 16px 18px;
-  border: 1px solid rgba(201, 120, 120, 0.4);
-  background: rgba(201, 120, 120, 0.04);
+  border: 1px solid rgba(228, 104, 104, 0.4);
+  background: rgba(228, 104, 104, 0.04);
 }
 
 .notice-bar > div {
@@ -343,7 +343,7 @@
 }
 
 .status-tag.confirmed {
-  border-color: rgba(201, 120, 120, 0.6);
+  border-color: rgba(228, 104, 104, 0.6);
   color: #e09a9a;
 }
 
@@ -400,7 +400,7 @@
   height: 96px;
   padding: 0;
   background: rgba(255, 255, 255, 0.03);
-  color: rgba(242, 240, 233, 0.35);
+  color: var(--text-3);
 }
 
 .photo-chip:hover,

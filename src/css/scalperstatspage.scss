@@ -1,14 +1,10 @@
 // 黃牛列表 (/scalpers): the public count of 抓到的黃牛票, in the colors of
 // the other public pages (sellerpage.scss)
 .stats-page {
-  --void: #07090c;
   --charcoal: #11151a;
-  --lunar: #a4aaaf;
-  --white: #f2eee5;
-  --line: rgba(242, 238, 229, 0.12);
-  --line-strong: rgba(242, 238, 229, 0.22);
-  --ember: #e7b47b;
-  --danger: #e2645a;
+  --white: #f2f0e9;
+  --line: rgba(242, 240, 233, 0.12);
+  --line-strong: rgba(242, 240, 233, 0.22);
 
   width: min(1120px, calc(100% - clamp(32px, 8vw, 120px)));
   margin: 0 auto;
@@ -62,7 +58,7 @@
 // the breakdown below it, as on the numbered tickets handed out at pickup
 .count-card {
   --pad: clamp(28px, 5vw, 56px);
-  --stub-edge: rgba(231, 180, 123, .35);
+  --stub-edge: rgba(228, 164, 104, .35);
 
   margin-bottom: 18px;
   padding: var(--pad);
@@ -252,7 +248,7 @@
   letter-spacing: .06em;
   transition: background-color .2s ease;
 
-  &:hover { background: #f1c897; }
+  &:hover { background: #f0b57e; }
 }
 
 // underlined, so it is told from the ember labels by more than its color;

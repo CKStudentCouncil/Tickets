@@ -40,6 +40,9 @@ export default configure(() => ({
   },
 
   framework: {
+    // sets <html lang="zh-TW">: screen readers pick their voice by it, and
+    // the default pack would say en-US
+    lang: 'zh-TW',
     config: {},
     plugins: ['Notify']
   }

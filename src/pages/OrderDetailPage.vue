@@ -11,9 +11,9 @@
     </div>
 
     <!-- ---------- cancelled (functions/lib/orderCancel.js) ---------- -->
-    <main v-else-if="!order && cancelledOrder" class="detail-content">
+    <div v-else-if="!order && cancelledOrder" class="detail-content">
       <header class="page-heading">
-        <p class="eyebrow">CK PARTY NIGHT · CUSTOMER VIEW</p>
+        <p class="eyebrow">CK PARTY NIGHT</p>
         <h1>訂單已取消</h1>
         <p class="heading-meta" style="margin-bottom: 2ch;">
           ORDER <span class="mono">{{ cancelledOrder.id }}</span>
@@ -66,7 +66,7 @@
           </li>
         </ul>
       </section>
-    </main>
+    </div>
 
     <div v-else-if="!order" class="state-screen">
       <p class="eyebrow">CK PARTY NIGHT</p>
@@ -76,7 +76,7 @@
       <button type="button" class="btn" @click="goBack">返回</button>
     </div>
 
-    <main v-else class="detail-content" :aria-busy="loading">
+    <div v-else class="detail-content" :aria-busy="loading">
       <div v-if="loadError" class="qr-check danger" role="alert">
         <span>無法更新訂單，目前顯示上次載入的資料。</span>
         <button type="button" :disabled="loading" @click="loadOrder">重新載入</button>
@@ -261,7 +261,7 @@
         <span>臺北市立建國高級中學班聯會</span>
         <span>CK PARTY NIGHT 2026 · COSMOS</span>
       </footer>
-    </main>
+    </div>
   </div>
 </template>
 
@@ -314,14 +314,14 @@ async function saveReceipt() {
     await downloadReceipt(order.value)
   } catch (error) {
     console.error('PDF generation failed:', error)
-    toast.show('收據 PDF 產生失敗，請稍後再試')
+    toast.error('收據 PDF 產生失敗，請稍後再試')
   } finally {
     downloadingReceipt.value = false
   }
 }
 
 function openPrint() {
-  if (order.value && !printReceipt(order.value)) toast.show('無法開啟列印視窗，請確認瀏覽器未封鎖彈出視窗')
+  if (order.value && !printReceipt(order.value)) toast.error('無法開啟列印視窗，請確認瀏覽器未封鎖彈出視窗')
 }
 
 function goBack() {

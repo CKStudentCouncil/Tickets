@@ -286,6 +286,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { ref, computed, onMounted } from 'vue'
 
 import {
@@ -402,7 +403,7 @@ async function loadUsers() {
   try {
     users.value = await fetchUsers()
   } catch {
-    toast.show('獲取使用者資料失敗')
+    toast.error('獲取使用者資料失敗')
   } finally {
     loading.value = false
   }
@@ -439,20 +440,20 @@ async function applyRole(userId) {
     }
     toast.show(`角色已更新為${roleLabel(newRole)}`)
   } catch {
-    toast.show('更新權限失敗')
+    toast.error('更新權限失敗')
   }
 }
 
 async function deleteUser(userId) {
   const user = users.value.find((u) => u.id === userId)
-  if (!user || !window.confirm(`確定要刪除${roleLabel(user.role)} ${user.email} 嗎？`)) return
+  if (!user || !(await askConfirm({ message: `確定要刪除${roleLabel(user.role)} ${user.email} 嗎？`, confirmLabel: '刪除帳號', destructive: true }))) return
   try {
     await deleteDoc(accountRef(user))
     users.value = users.value.filter((u) => u.id !== userId)
     closeModal()
     toast.show('使用者已刪除')
   } catch {
-    toast.show('刪除失敗')
+    toast.error('刪除失敗')
   }
 }
 
@@ -527,7 +528,7 @@ async function deleteAllUsers() {
   try {
     users.value = await fetchUsers()
   } catch {
-    toast.show('獲取使用者資料失敗')
+    toast.error('獲取使用者資料失敗')
     deletingAll.value = false
     return
   }

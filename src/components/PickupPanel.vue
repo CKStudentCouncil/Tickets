@@ -369,11 +369,10 @@ defineExpose({
 .pickup-panel {
   --ok: #77bf8b;
   --warn: #e2c35b;
-  --bad: #e07f7f;
+  --bad: #e46868;
   --wait: #e4a468;
   --ink: #f2f0e9;
   --quiet: #9aa3ac;
-  --line: rgba(242, 240, 233, .14);
 
   display: flex;
   flex-direction: column;
@@ -440,7 +439,7 @@ defineExpose({
 
 .banner.bad {
   border: 1px solid var(--bad);
-  background: rgba(224, 127, 127, .1);
+  background: rgba(228, 104, 104, .1);
   color: var(--bad);
 }
 
@@ -572,8 +571,8 @@ defineExpose({
 }
 
 .row.bad {
-  border-color: rgba(224, 127, 127, .65);
-  background: rgba(224, 127, 127, .09);
+  border-color: rgba(228, 104, 104, .65);
+  background: rgba(228, 104, 104, .09);
 }
 
 .row.bad .mark {
@@ -777,7 +776,7 @@ defineExpose({
   align-self: flex-start;
   min-height: 36px;
   padding: 0 12px;
-  border: 1px solid rgba(224, 127, 127, .45);
+  border: 1px solid rgba(228, 104, 104, .45);
   background: transparent;
   color: var(--bad);
   font: inherit;
@@ -786,7 +785,7 @@ defineExpose({
 }
 
 .force-button:hover:not(:disabled) {
-  background: rgba(224, 127, 127, .1);
+  background: rgba(228, 104, 104, .1);
 }
 
 .sr-only {

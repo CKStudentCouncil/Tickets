@@ -393,6 +393,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -567,7 +568,7 @@ async function saveProgram() {
     return
   }
   if (programForm.value.enabled && !programForm.value.ticketTypeId) {
-    toast.show('開放登記前請先選擇要扣除的票種')
+    toast.error('開放登記前請先選擇要扣除的票種')
     return
   }
 
@@ -579,7 +580,7 @@ async function saveProgram() {
     toast.show('登記設定已儲存')
   } catch (error) {
     console.error('Save seller program error:', error)
-    toast.show('儲存失敗，請稍後再試')
+    toast.error('儲存失敗，請稍後再試')
   } finally {
     savingProgram.value = false
   }
@@ -603,7 +604,7 @@ const QUANTITY_REFUSALS = [
 async function saveQuantity(item) {
   const quantity = Number(editQuantity.value)
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_SELLER_TICKETS) {
-    toast.show(`張數必須是 1 到 ${MAX_SELLER_TICKETS} 的整數；要整筆取消請用刪除`)
+    toast.error(`張數必須是 1 到 ${MAX_SELLER_TICKETS} 的整數；要整筆取消請用刪除`)
     return
   }
   if (quantity === item.quantity) {
@@ -613,7 +614,7 @@ async function saveQuantity(item) {
 
   const delta = quantity - item.quantity
   const change = delta > 0 ? `多扣 ${delta} 張庫存` : `退回 ${-delta} 張到庫存`
-  if (!window.confirm(`確定把 ${item.sellerName} 這筆登記從 ${item.quantity} 張改成 ${quantity} 張嗎？會${change}。`)) return
+  if (!(await askConfirm({ message: `確定把 ${item.sellerName} 這筆登記從 ${item.quantity} 張改成 ${quantity} 張嗎？會${change}。`, confirmLabel: '修改張數' }))) return
 
   busyIds.add(item.id)
   try {
@@ -632,7 +633,7 @@ async function saveQuantity(item) {
       item.quantity = saved
       editQuantity.value = saved
     }
-    toast.show(QUANTITY_REFUSALS.includes(error?.code) && error.message ? error.message : '修改失敗，請重新整理後確認張數')
+    toast.error(QUANTITY_REFUSALS.includes(error?.code) && error.message ? error.message : '修改失敗，請重新整理後確認張數')
   } finally {
     busyIds.delete(item.id)
   }
@@ -651,7 +652,7 @@ async function recordPickup(row) {
   }
   const remaining = row.quantity - row.pickedUp
   if (quantity > remaining &&
-    !window.confirm(`${row.name} 只剩 ${Math.max(0, remaining)} 張待領，這次記 ${quantity} 張會超過登記張數，確定嗎？`)) return
+    !(await askConfirm({ message: `${row.name} 只剩 ${Math.max(0, remaining)} 張待領，這次記 ${quantity} 張會超過登記張數，確定嗎？`, confirmLabel: '仍要記錄' }))) return
 
   busyPickups.add(row.email)
   try {
@@ -661,7 +662,7 @@ async function recordPickup(row) {
     toast.show(`已記錄 ${row.name} 領 ${quantity} 張，共領 ${row.pickedUp + quantity} 張`)
   } catch (error) {
     console.error('Record seller pickup error:', error)
-    toast.show('記錄失敗，請稍後再試')
+    toast.error('記錄失敗，請稍後再試')
   } finally {
     busyPickups.delete(row.email)
   }
@@ -675,7 +676,7 @@ async function recordPayment(row) {
   }
   const remaining = row.amount - row.paidAmount
   if (amount > remaining &&
-    !window.confirm(`${row.name} 只剩 NT$ ${Math.max(0, remaining).toLocaleString()} 未交，這次記 NT$ ${amount.toLocaleString()} 會超過應交金額，確定嗎？`)) return
+    !(await askConfirm({ message: `${row.name} 只剩 NT$ ${Math.max(0, remaining).toLocaleString()} 未交，這次記 NT$ ${amount.toLocaleString()} 會超過應交金額，確定嗎？`, confirmLabel: '仍要記錄' }))) return
 
   busyPayments.add(row.email)
   try {
@@ -685,14 +686,14 @@ async function recordPayment(row) {
     toast.show(`已記錄 ${row.name} 繳 NT$ ${amount.toLocaleString()}，共繳 NT$ ${(row.paidAmount + amount).toLocaleString()}`)
   } catch (error) {
     console.error('Record seller payment error:', error)
-    toast.show('記錄失敗，請稍後再試')
+    toast.error('記錄失敗，請稍後再試')
   } finally {
     busyPayments.delete(row.email)
   }
 }
 
 async function removePayment(row, payment) {
-  if (!window.confirm(`確定要刪除 ${row.name} 在 ${formatDateTime(payment.createdAt)} 繳 NT$ ${payment.amount.toLocaleString()} 的紀錄嗎？`)) return
+  if (!(await askConfirm({ message: `確定要刪除 ${row.name} 在 ${formatDateTime(payment.createdAt)} 繳 NT$ ${payment.amount.toLocaleString()} 的紀錄嗎？`, confirmLabel: '刪除紀錄', destructive: true }))) return
 
   busyPayments.add(payment.id)
   try {
@@ -701,14 +702,14 @@ async function removePayment(row, payment) {
     toast.show('已刪除繳費紀錄')
   } catch (error) {
     console.error('Delete seller payment error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyPayments.delete(payment.id)
   }
 }
 
 async function removePickup(row, pickup) {
-  if (!window.confirm(`確定要刪除 ${row.name} 在 ${formatDateTime(pickup.createdAt)} 領 ${pickup.quantity} 張的紀錄嗎？`)) return
+  if (!(await askConfirm({ message: `確定要刪除 ${row.name} 在 ${formatDateTime(pickup.createdAt)} 領 ${pickup.quantity} 張的紀錄嗎？`, confirmLabel: '刪除紀錄', destructive: true }))) return
 
   busyPickups.add(pickup.id)
   try {
@@ -717,14 +718,14 @@ async function removePickup(row, pickup) {
     toast.show('已刪除領票紀錄')
   } catch (error) {
     console.error('Delete seller pickup error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyPickups.delete(pickup.id)
   }
 }
 
 async function remove(item) {
-  if (!window.confirm(`確定要刪除 ${item.sellerName} 登記的 ${item.quantity} 張嗎？這些票會退回庫存。`)) return
+  if (!(await askConfirm({ message: `確定要刪除 ${item.sellerName} 登記的 ${item.quantity} 張嗎？這些票會退回庫存。`, confirmLabel: '刪除登記', destructive: true }))) return
 
   busyIds.add(item.id)
   try {
@@ -735,7 +736,7 @@ async function remove(item) {
     toast.show('已刪除登記，票已退回庫存')
   } catch (error) {
     console.error('Delete seller registration error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyIds.delete(item.id)
   }
@@ -787,7 +788,7 @@ async function submitSellers() {
 }
 
 async function dropSeller(seller) {
-  if (!window.confirm(`確定要把 ${seller.email} 移出名單嗎？已登記的紀錄會保留。`)) return
+  if (!(await askConfirm({ message: `確定要把 ${seller.email} 移出名單嗎？已登記的紀錄會保留。`, confirmLabel: '移出名單', destructive: true }))) return
 
   try {
     await removeSeller(seller.email)
@@ -795,7 +796,7 @@ async function dropSeller(seller) {
     toast.show('已移出名單')
   } catch (error) {
     console.error('Remove seller error:', error)
-    toast.show('移出失敗，請稍後再試')
+    toast.error('移出失敗，請稍後再試')
   }
 }
 

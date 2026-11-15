@@ -45,7 +45,7 @@
 
           <div class="story-heading">
 
-            <span class="story-number">
+            <span class="story-number" aria-hidden="true">
               {{ String(index + 1).padStart(2, '0') }}
             </span>
 

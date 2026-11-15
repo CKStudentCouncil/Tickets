@@ -122,7 +122,6 @@
 
           <div v-if="lowest.length" class="panel">
             <h2>評分最低的項目</h2>
-            <p class="panel-note">所有評分題中平均分數最低的三項，明年可以優先檢討</p>
             <ol class="lowest-list">
               <li v-for="row in lowest" :key="`${row.question}-${row.id}`">
                 <span>{{ row.text }}</span>
@@ -203,6 +202,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import PartySurveyEditor from 'src/components/PartySurveyEditor.vue'
@@ -278,7 +278,7 @@ onMounted(async () => {
     await loadYear(year.value)
   } catch (error) {
     console.error('Party survey admin load error:', error)
-    toast.show('載入問卷資料失敗')
+    toast.error('載入問卷資料失敗')
   } finally {
     loading.value = false
   }
@@ -294,7 +294,7 @@ async function loadYear(selected) {
     responses.value = loaded
   } catch (error) {
     console.error('Party survey responses error:', error)
-    toast.show(`${selected} 年的回覆載入失敗`)
+    toast.error(`${selected} 年的回覆載入失敗`)
   } finally {
     if (year.value === selected) responsesLoading.value = false
   }
@@ -314,7 +314,7 @@ watch(compareYear, async (selected) => {
     if (compareYear.value === selected) compareResponses.value = loaded
   } catch (error) {
     console.error('Party survey compare error:', error)
-    toast.show(`${selected} 年的回覆載入失敗`)
+    toast.error(`${selected} 年的回覆載入失敗`)
   }
 })
 
@@ -329,7 +329,7 @@ async function save(changes, message) {
     toast.show(message)
   } catch (error) {
     console.error('Party survey save error:', error)
-    toast.show('儲存失敗，請再試一次')
+    toast.error('儲存失敗，請再試一次')
   } finally {
     busy.value = false
   }
@@ -350,7 +350,7 @@ async function copyFrom(source) {
     toast.show(`已帶入 ${source} 年的題目，修改後記得儲存`)
   } catch (error) {
     console.error('Party survey copy error:', error)
-    toast.show(`${source} 年的題目載入失敗`)
+    toast.error(`${source} 年的題目載入失敗`)
   }
 }
 
@@ -359,7 +359,7 @@ async function copyLink() {
     await navigator.clipboard.writeText(SURVEY_URL)
     toast.show('已複製問卷連結')
   } catch {
-    toast.show('無法複製，請手動選取連結')
+    toast.error('無法複製，請手動選取連結')
   }
 }
 
@@ -383,15 +383,15 @@ async function sendToBuyers() {
     job = await prepareNotification({ type: 'survey', school: 'all', year: PARTY_YEAR })
   } catch (error) {
     console.error('Prepare survey email error:', error)
-    toast.show(error?.message ? `寄送失敗：${error.message}` : '寄送失敗，請稍後再試')
+    toast.error(error?.message ? `寄送失敗：${error.message}` : '寄送失敗，請稍後再試')
     return
   }
 
   if (!job.total) {
-    toast.show('目前沒有可寄送的購票者')
+    toast.error('目前沒有可寄送的購票者')
     return
   }
-  if (!window.confirm(`確定要寄送 ${PARTY_YEAR} 年舞會滿意度調查給 ${job.total} 位購票者嗎？此動作無法復原`)) return
+  if (!(await askConfirm({ message: `確定要寄送 ${PARTY_YEAR} 年舞會滿意度調查給 ${job.total} 位購票者嗎？此動作無法復原`, confirmLabel: '寄出調查', destructive: true }))) return
 
   await runNotificationJob(job)
 }
@@ -600,7 +600,7 @@ function tierClass(average) {
 }
 
 .bar-fill.tier-low {
-  background: #c97878;
+  background: #e46868;
 }
 
 /* the tier colours as legend dots */
@@ -613,7 +613,7 @@ function tierClass(average) {
 }
 
 .tier-low-dot {
-  background: #c97878;
+  background: #e46868;
 }
 
 @media (max-width: 680px) {

@@ -14,13 +14,15 @@
       </router-link>
 
       <div class="header-actions">
-        <router-link to="/about" class="about-link" aria-label="關於我們">
+        <!-- named by their visible words, so Voice Control's "tap Lineup"
+             finds them; the menu pairs each with its Chinese name -->
+        <router-link to="/about" class="about-link" lang="en">
           About
         </router-link>
-        <router-link to="/intro" class="intro-link" aria-label="舞會故事">
+        <router-link to="/intro" class="intro-link" lang="en">
           Intro
         </router-link>
-        <router-link to="/performer" class="order-link" aria-label="演出陣容">
+        <router-link to="/performer" class="order-link" lang="en">
           Lineup
         </router-link>
 
@@ -55,7 +57,7 @@
           <nav
             id="site-menu"
             class="primary-nav"
-            :class="{ open: menuOpen, 'show-art': menuOpened }"
+            :class="{ open: menuOpen, 'show-art': menuOpened, 'has-staff': staffSections.length > 0 }"
             aria-label="主要導覽"
           >
             <div class="nav-head">
@@ -98,32 +100,56 @@
               />
             </svg>
 
-            <div
-              v-for="(group, groupIndex) in navGroups"
-              :key="group.key"
-              class="nav-group"
-              :class="{ compact: group.compact }"
-              :style="{ '--g': groupIndex }"
-            >
-              <p class="nav-caption">
-                <span>{{ String(groupIndex + 1).padStart(2, '0') }}</span>
-                {{ group.caption }}
-              </p>
-              <div class="nav-links">
-                <router-link
-                  v-for="link in group.links"
-                  :key="link.to"
-                  :to="link.to"
-                  exact-active-class="is-active"
-                  @click="closeMenu()"
+            <!-- desktop: the staff tools are a second column (mainlayout.scss) -->
+            <div class="nav-columns">
+              <div class="nav-public">
+                <div
+                  v-for="(group, groupIndex) in navGroups"
+                  :key="group.key"
+                  class="nav-group"
+                  :style="{ '--g': groupIndex }"
                 >
-                  <span class="nav-label">{{ link.label }}</span>
-                  <span v-if="link.en" class="nav-en">{{ link.en }}</span>
-                </router-link>
+                  <p class="nav-caption">{{ group.caption }}</p>
+                  <div class="nav-links">
+                    <router-link
+                      v-for="link in group.links"
+                      :key="link.to"
+                      :to="link.to"
+                      exact-active-class="is-active"
+                      @click="closeMenu()"
+                    >
+                      <span class="nav-label">{{ link.label }}</span>
+                      <span v-if="link.en" class="nav-en" lang="en">{{ link.en }}</span>
+                    </router-link>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="staffSections.length" class="nav-group nav-staff" :style="{ '--g': navGroups.length }">
+                <p class="nav-caption">STAFF</p>
+                <section
+                  v-for="section in staffSections"
+                  :key="section.label"
+                  class="nav-section"
+                  :aria-label="section.label"
+                >
+                  <p class="nav-section-label" aria-hidden="true">{{ section.label }}</p>
+                  <div class="nav-links">
+                    <router-link
+                      v-for="link in section.links"
+                      :key="link.to"
+                      :to="link.to"
+                      exact-active-class="is-active"
+                      @click="closeMenu()"
+                    >
+                      <span class="nav-label">{{ link.label }}</span>
+                    </router-link>
+                  </div>
+                </section>
               </div>
             </div>
 
-            <div class="nav-account" :style="{ '--g': navGroups.length }">
+            <div class="nav-account" :style="{ '--g': navGroups.length + 1 }">
               <template v-if="auth.isLoggedIn">
                 <button type="button" class="nav-signout" @click="handleSignOut">
                   <span>登出</span>
@@ -309,36 +335,78 @@ const navGroups = computed(() => {
     }
   ]
 
-  const staff = [
-    auth.isManager && { to: '/admin/scan', label: '領票掃描' },
-    auth.isManager && { to: '/admin/entry', label: '入場驗票' },
-    auth.isSuperAdmin && { to: '/super_admin/analytics', label: '銷售報表' },
-    auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
-    //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
-    auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
-    auth.isSuperAdmin && { to: '/super_admin/trace', label: '截圖追查' },
-    auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' },
-    auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
-    auth.isAdmin && { to: '/admin', label: '後台管理' },
-    auth.isSuperAdmin && { to: '/admin/management', label: '票務管理' },
-    auth.isSuperAdmin && { to: '/super_admin/serialstock', label: '票號清點' },
-    auth.isSuperAdmin && { to: '/super_admin/receipt-check', label: '領票確認' },
-    auth.isSuperAdmin && { to: '/admin/account', label: '帳號管理' },
-    //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
-    auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' },
-    auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI資料連線' },
-    auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
-    auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛注記管理' },
-    auth.isSuperAdmin && { to: '/super_admin/scalper-tips', label: '黃牛檢舉管理' },
-    auth.isSuperAdmin && { to: '/super_admin/survey', label: '系統問卷管理' },
-    auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' },
-    auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },
-    auth.isSuperAdmin && { to: '/admin/performer', label: '社團與藝人管理' },
-    auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' },
-  ].filter(Boolean)
-
-  if (staff.length) groups.push({ key: 'staff', caption: 'STAFF', links: staff, compact: true })
   return groups
+})
+
+// Staff tools, grouped by the job they're for; a section shows when the
+// account can open at least one of its pages
+const staffSections = computed(() => {
+  const sections = [
+    {
+      label: '現場',
+      links: [
+        auth.isManager && { to: '/admin/scan', label: '領票掃描' },
+        auth.isManager && { to: '/admin/entry', label: '入場驗票' }
+      ]
+    },
+    {
+      label: '訂單',
+      links: [
+        auth.isManager && !auth.isAdmin && { to: '/admin', label: '通知管理' },
+        auth.isAdmin && { to: '/admin', label: '後台管理' },
+        auth.isSuperAdmin && { to: '/super_admin/receipt-check', label: '領票確認' },
+        auth.isSuperAdmin && { to: '/super_admin/serialstock', label: '票號清點' },
+        auth.isSuperAdmin && { to: '/admin/cancel', label: '取消與退款' }
+      ]
+    },
+    {
+      label: '票務',
+      links: [
+        auth.isSuperAdmin && { to: '/admin/management', label: '票務管理' },
+        auth.isSuperAdmin && { to: '/super_admin/guests', label: '公關票管理' },
+        auth.isAdmin && { to: '/admin/sellers', label: '學弟賣票管理' }
+        //auth.isAdmin && { to: '/admin/street', label: '路宣登記' },
+        //auth.isSuperAdmin && { to: '/super_admin/street', label: '路宣管理' },
+      ]
+    },
+    {
+      label: '財務',
+      links: [
+        auth.isSuperAdmin && { to: '/super_admin/analytics', label: '銷售報表' },
+        auth.isSuperAdmin && { to: '/super_admin/history', label: '歷年資料' },
+        auth.isAdmin && { to: '/admin/reimburse', label: '報帳申請' },
+        auth.isSuperAdmin && { to: '/super_admin/reimbursements', label: '報帳管理' }
+      ]
+    },
+    {
+      label: '黃牛',
+      links: [
+        auth.isSuperAdmin && { to: '/super_admin/trace', label: '截圖追查' },
+        auth.isSuperAdmin && { to: '/super_admin/scalpers', label: '黃牛注記管理' },
+        auth.isSuperAdmin && { to: '/super_admin/scalper-tips', label: '黃牛檢舉管理' }
+      ]
+    },
+    {
+      label: '內容',
+      links: [
+        auth.isSuperAdmin && { to: '/admin/intromanagement', label: '舞會介紹管理' },
+        auth.isSuperAdmin && { to: '/super_admin/survey', label: '系統問卷管理' },
+        auth.isSuperAdmin && { to: '/admin/performer', label: '社團與藝人管理' },
+        auth.isSuperAdmin && { to: '/admin/party-survey', label: '舞會滿意度調查' }
+      ]
+    },
+    {
+      label: '系統',
+      links: [
+        auth.isSuperAdmin && { to: '/admin/account', label: '帳號管理' },
+        auth.isSuperAdmin && { to: '/super_admin/mcp', label: 'AI資料連線' }
+      ]
+    }
+  ]
+
+  return sections
+    .map((section) => ({ ...section, links: section.links.filter(Boolean) }))
+    .filter((section) => section.links.length)
 })
 
 // 購票教學 opens by itself on a device's first visit to the shop side
@@ -391,7 +459,10 @@ watch(menuOpen, (open) => {
   if (open) menuOpened.value = true
 })
 
-watch(() => route.fullPath, () => closeMenu())
+watch(() => route.fullPath, () => {
+  closeMenu()
+  toast.leavePage()
+})
 
 onMounted(() => {
   // the first page is ready: take away the loading screen of index.html

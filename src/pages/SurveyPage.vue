@@ -188,11 +188,11 @@ function validate() {
 async function handleSubmit() {
   const error = validate()
   if (error) {
-    toast.show(error)
+    toast.error(error)
     return
   }
   if (TURNSTILE_SITE_KEY && !turnstileToken.value) {
-    toast.show('請先完成人機驗證，再送出問卷')
+    toast.error('請先完成人機驗證，再送出問卷')
     return
   }
 
@@ -214,7 +214,7 @@ async function handleSubmit() {
     submitted.value = true
   } catch (error) {
     console.error('Survey submit error:', error)
-    toast.show(KNOWN_ERRORS.includes(error?.code) ? error.message : '送出失敗，請再試一次。')
+    toast.error(KNOWN_ERRORS.includes(error?.code) ? error.message : '送出失敗，請再試一次。')
     // a sent token is used up; solve a new one before trying again
     turnstile.value?.reset()
   } finally {

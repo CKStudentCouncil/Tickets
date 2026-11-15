@@ -785,6 +785,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -1126,7 +1127,7 @@ async function loadGuests(showLoading = false) {
   } catch (error) {
     console.error('Load guests error:', error)
     if (showLoading) loadError.value = true
-    else toast.show('重新整理失敗，請稍後再試')
+    else toast.error('重新整理失敗，請稍後再試')
   }
 }
 
@@ -1169,7 +1170,7 @@ async function showSignupsOf(link) {
     signupLinkFilter.value = link.id
   } catch (error) {
     console.error('Load link sign-ups error:', error)
-    toast.show('載入失敗，請稍後再試')
+    toast.error('載入失敗，請稍後再試')
   } finally {
     linkBusyIds.delete(link.id)
   }
@@ -1230,7 +1231,7 @@ async function saveOfficer(item) {
 async function removeOfficer(item) {
   const held = heldBy(item.email)
   const note = `已寄出的公關票仍然有效${held ? `；未領取的 ${held} 張連結會失效` : ''}`
-  if (!window.confirm(`確定要把 ${item.name || item.email} 移出幹部名單嗎？${note}`)) return
+  if (!(await askConfirm({ message: `確定要把 ${item.name || item.email} 移出幹部名單嗎？${note}`, confirmLabel: '移出名單', destructive: true }))) return
 
   busyIds.add(item.id)
   try {
@@ -1240,7 +1241,7 @@ async function removeOfficer(item) {
     toast.show('已移出幹部名單')
   } catch (error) {
     console.error('Delete officer error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyIds.delete(item.id)
   }
@@ -1329,7 +1330,7 @@ async function createInvite() {
 async function revoke(invite) {
   const owner = invite.officerEmail ? `${invite.officerName || invite.officerEmail} 的` : '班聯會的'
   const refund = invite.officerEmail ? '，張數會退回該幹部的額度' : ''
-  if (!window.confirm(`確定要撤銷${owner} ${invite.quantity} 張連結嗎？撤銷後連結就不能用了${refund}`)) return
+  if (!(await askConfirm({ message: `確定要撤銷${owner} ${invite.quantity} 張連結嗎？撤銷後連結就不能用了${refund}`, confirmLabel: '撤銷連結', destructive: true }))) return
 
   revokingIds.add(invite.id)
   try {
@@ -1338,7 +1339,7 @@ async function revoke(invite) {
     toast.show('已撤銷連結')
   } catch (error) {
     console.error('Revoke invite error:', error)
-    toast.show(REFUSALS.includes(error?.code) ? error.message : '撤銷失敗，請稍後再試')
+    toast.error(REFUSALS.includes(error?.code) ? error.message : '撤銷失敗，請稍後再試')
   } finally {
     revokingIds.delete(invite.id)
     await loadGuests()
@@ -1384,7 +1385,7 @@ async function toggleSignupLink(item) {
     toast.show(open ? `已重新開放「${item.title}」登記` : `已停止「${item.title}」登記，已登記的人仍可審核與寄出`)
   } catch (error) {
     console.error('Toggle sign-up link error:', error)
-    toast.show('更新失敗，請稍後再試')
+    toast.error('更新失敗，請稍後再試')
   } finally {
     linkBusyIds.delete(item.id)
   }
@@ -1412,7 +1413,7 @@ async function review(items, status) {
     // the rules refuse a sign-up sent, or changed by its guest, meanwhile
     const done = doneBefore(error)
     const reason = '登記可能剛被修改或寄出，已重新整理'
-    toast.show(done ? `已更新 ${done} 位；其餘 ${items.length - done} 位更新失敗：${reason}` : `更新失敗：${reason}`, 6000)
+    toast.error(done ? `已更新 ${done} 位；其餘 ${items.length - done} 位更新失敗：${reason}` : `更新失敗：${reason}`)
     await loadSignups()
   } finally {
     items.forEach((item) => signupBusy.delete(item.key))
@@ -1424,7 +1425,7 @@ async function approveAll() {
   if (items.length === 0 || batchBusy.value) return
   const reopened = items.filter((item) => item.deletedOrderId).length
   const note = reopened ? `其中 ${reopened} 位的公關票曾被刪除` : ''
-  if (!window.confirm(`確定要核准全部 ${items.length} 位待審核的登記嗎？${note}`)) return
+  if (!(await askConfirm({ message: `確定要核准全部 ${items.length} 位待審核的登記嗎？${note}`, confirmLabel: '全部核准' }))) return
 
   batchAction.value = 'approve'
   try {
@@ -1439,7 +1440,7 @@ async function approveAll() {
 async function removeSignups(items) {
   if (items.length === 0 || batchBusy.value || items.some((item) => signupBusy.has(item.key))) return
   const who = items.length > 1 ? `這 ${items.length} 位未通過的登記` : `${items[0].name} 的登記`
-  if (!window.confirm(`確定要刪除${who}嗎？刪除後無法復原；連結還在登記中的話，對方可以再登記`)) return
+  if (!(await askConfirm({ message: `確定要刪除${who}嗎？刪除後無法復原；連結還在登記中的話，對方可以再登記`, confirmLabel: '刪除', destructive: true }))) return
 
   if (items.length > 1) batchAction.value = 'delete'
   items.forEach((item) => signupBusy.add(item.key))
@@ -1451,7 +1452,7 @@ async function removeSignups(items) {
   } catch (error) {
     console.error('Delete sign-ups error:', error)
     const done = doneBefore(error)
-    toast.show(done ? `已刪除 ${done} 位；其餘 ${items.length - done} 位刪除失敗，已重新整理` : '刪除失敗：登記可能剛被改變，已重新整理', 6000)
+    toast.error(done ? `已刪除 ${done} 位；其餘 ${items.length - done} 位刪除失敗，已重新整理` : '刪除失敗：登記可能剛被改變，已重新整理')
     await loadSignups()
   } finally {
     items.forEach((item) => signupBusy.delete(item.key))
@@ -1509,7 +1510,7 @@ async function sendSignups(items) {
   let { sent, failures } = first
   let skipped = 0
   if (first.duplicates.length) {
-    if (window.confirm(`${namesOf(first.duplicates)} 的 Email 已經收過公關票，仍要再寄一份嗎？`)) {
+    if ((await askConfirm({ message: `${namesOf(first.duplicates)} 的 Email 已經收過公關票，仍要再寄一份嗎？`, confirmLabel: '再寄一份', cancelLabel: '不用' }))) {
       const again = await sendEach(first.duplicates, true)
       sent += again.sent
       failures = [...failures, ...again.failures]
@@ -1534,17 +1535,17 @@ async function sendSignups(items) {
   await Promise.all([loadTickets(), failures.length ? loadSignups() : null])
 }
 
-function sendOne(item) {
+async function sendOne(item) {
   if (batchBusy.value || signupBusy.has(item.key)) return
   const quantity = Number(linkById.value[item.linkId]?.quantity) || 0
-  if (!window.confirm(`確定要寄出 ${quantity} 張公關票給 ${item.name}（${item.email}）嗎？`)) return
+  if (!(await askConfirm({ message: `確定要寄出 ${quantity} 張公關票給 ${item.name}（${item.email}）嗎？`, confirmLabel: '寄出' }))) return
   sendSignups([item])
 }
 
-function sendApproved() {
+async function sendApproved() {
   const items = [...linkApproved.value]
   if (items.length === 0 || batchBusy.value) return
-  if (!window.confirm(`確定要寄出公關票給 ${items.length} 位已核准的登記者嗎？共 ${ticketsFor(items)} 張，邀請信會寄到他們登記的 Email`)) return
+  if (!(await askConfirm({ message: `確定要寄出公關票給 ${items.length} 位已核准的登記者嗎？共 ${ticketsFor(items)} 張，邀請信會寄到他們登記的 Email`, confirmLabel: '全部寄出' }))) return
   sendSignups(items)
 }
 
@@ -1718,7 +1719,7 @@ async function copyText(text, message) {
     await navigator.clipboard.writeText(text)
     toast.show(message)
   } catch {
-    toast.show('無法複製，請手動複製連結')
+    toast.error('無法複製，請手動複製連結')
   }
 }
 

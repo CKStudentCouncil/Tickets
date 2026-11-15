@@ -358,6 +358,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Image as ImageIcon, ImagePlus } from 'lucide-vue-next'
@@ -711,7 +712,7 @@ async function remove(report) {
     .filter(Boolean)
     .join('・')
   const photos = report.photos?.length ? `\n它的 ${report.photos.length} 張截圖會移到雲端硬碟的垃圾桶` : ''
-  if (!window.confirm(`確定要刪除這筆黃牛紀錄嗎？\n${what}${photos}`)) return
+  if (!(await askConfirm({ message: `確定要刪除這筆黃牛紀錄嗎？\n${what}${photos}`, confirmLabel: '刪除紀錄', destructive: true }))) return
 
   deleting.value = new Set([...deleting.value, report.id])
   try {
@@ -720,7 +721,7 @@ async function remove(report) {
     if (editingId.value === report.id) resetForm()
     toast.show('紀錄已刪除')
   } catch {
-    toast.show('刪除失敗，請重試')
+    toast.error('刪除失敗，請重試')
   } finally {
     const next = new Set(deleting.value)
     next.delete(report.id)
@@ -932,11 +933,11 @@ async function startFromTip(id) {
   try {
     tip = await fetchScalperTip(id)
   } catch {
-    toast.show('檢舉載入失敗，請重新整理')
+    toast.error('檢舉載入失敗，請重新整理')
     return
   }
   if (!tip) {
-    toast.show('找不到這筆檢舉，可能已被刪除')
+    toast.error('找不到這筆檢舉，可能已被刪除')
     return
   }
 

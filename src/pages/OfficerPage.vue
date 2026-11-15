@@ -63,7 +63,7 @@
         <section class="card registration-card" aria-labelledby="direct-title">
           <div class="card-heading">
             <p class="section-label">02 / SEND BY EMAIL</p>
-            <span class="card-index">02</span>
+            <span class="card-index" aria-hidden="true">02</span>
           </div>
           <h2 id="direct-title">直接寄送</h2>
 
@@ -113,7 +113,7 @@
         <section class="card guide-card" aria-labelledby="invite-title">
           <div class="card-heading">
             <p class="section-label">03 / INVITE LINK</p>
-            <span class="card-index">03</span>
+            <span class="card-index" aria-hidden="true">03</span>
           </div>
           <h2 id="invite-title">邀請連結</h2>
           <p class="muted">把連結傳給對方，對方用 Google 帳號登入、填上姓名就能領票，票會寄到他登入的 Email；每個連結只能用一次</p>
@@ -160,7 +160,7 @@
       <section class="card" aria-labelledby="links-title">
         <div class="card-heading">
           <p class="section-label">04 / OPEN LINKS</p>
-          <span class="card-index">04</span>
+          <span class="card-index" aria-hidden="true">04</span>
         </div>
         <h2 id="links-title">還沒被領取的連結</h2>
         <p v-if="openInvites.length === 0" class="muted">沒有未領取的連結</p>
@@ -189,7 +189,7 @@
       <section class="card" aria-labelledby="sent-title">
         <div class="card-heading">
           <p class="section-label">05 / SENT</p>
-          <span class="card-index">05</span>
+          <span class="card-index" aria-hidden="true">05</span>
         </div>
         <h2 id="sent-title">已發出的公關票</h2>
         <p v-if="tickets.length === 0" class="muted">還沒有發出公關票</p>
@@ -216,6 +216,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -397,7 +398,7 @@ async function createInvite() {
 }
 
 async function revoke(invite) {
-  if (!window.confirm(`確定要撤銷這個 ${invite.quantity} 張的連結嗎？撤銷後連結就不能用了，額度會退回`)) return
+  if (!(await askConfirm({ message: `確定要撤銷這個 ${invite.quantity} 張的連結嗎？撤銷後連結就不能用了，額度會退回`, confirmLabel: '撤銷連結', destructive: true }))) return
 
   revokingIds.add(invite.id)
   try {
@@ -406,7 +407,7 @@ async function revoke(invite) {
     toast.show('已撤銷連結，額度已退回')
   } catch (error) {
     console.error('Revoke officer invite error:', error)
-    toast.show(REFUSALS.includes(error?.code) ? error.message : '撤銷失敗，請稍後再試')
+    toast.error(REFUSALS.includes(error?.code) ? error.message : '撤銷失敗，請稍後再試')
   } finally {
     revokingIds.delete(invite.id)
     await load()
@@ -418,7 +419,7 @@ async function copyLink(id) {
     await navigator.clipboard.writeText(inviteUrl(id))
     toast.show('已複製連結')
   } catch {
-    toast.show('無法複製，請手動複製連結')
+    toast.error('無法複製，請手動複製連結')
   }
 }
 

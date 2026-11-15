@@ -18,7 +18,7 @@
       <section class="card registration-card" aria-labelledby="form-title">
         <div class="card-heading">
           <p class="section-label">01 / NEW REPORT</p>
-          <span class="card-index">01</span>
+          <span class="card-index" aria-hidden="true">01</span>
         </div>
         <h2 id="form-title">填寫檢舉</h2>
 
@@ -231,7 +231,7 @@
       <section class="card guide-card" aria-labelledby="guide-title">
         <div class="card-heading">
           <p class="section-label">02 / HOW IT WORKS</p>
-          <span class="card-index">02</span>
+          <span class="card-index" aria-hidden="true">02</span>
         </div>
         <h2 id="guide-title">怎麼檢舉</h2>
         <ol class="steps">
@@ -248,7 +248,7 @@
     <section class="card" aria-labelledby="history-title">
       <div class="card-heading">
         <p class="section-label">03 / YOUR REPORTS</p>
-        <span class="card-index">03</span>
+        <span class="card-index" aria-hidden="true">03</span>
       </div>
       <h2 id="history-title">我的檢舉</h2>
 
@@ -286,6 +286,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ImagePlus, Plus, X } from 'lucide-vue-next'
 import { useAuthStore } from 'src/stores/auth'
@@ -456,7 +457,7 @@ function evidenceText(tip) {
 }
 
 async function withdraw(tip) {
-  if (!window.confirm(`確定要撤回這筆檢舉嗎？\n${tip.platform}${tip.seller ? `・${tip.seller}` : ''}`)) return
+  if (!(await askConfirm({ message: `確定要撤回這筆檢舉嗎？\n${tip.platform}${tip.seller ? `・${tip.seller}` : ''}`, confirmLabel: '撤回檢舉', destructive: true }))) return
 
   busyIds.add(tip.id)
   try {
@@ -466,7 +467,7 @@ async function withdraw(tip) {
   } catch (error) {
     console.error('Withdraw scalper tip error:', error)
     // a super admin may have handled it in the meantime
-    toast.show('撤回失敗，可能已經在處理了')
+    toast.error('撤回失敗，可能已經在處理了')
     await load()
   } finally {
     busyIds.delete(tip.id)

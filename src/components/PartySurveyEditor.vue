@@ -99,6 +99,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, ref, watch } from 'vue'
 import { LIMITS, QUESTION_TYPES, defaultSections } from 'src/data/partySurveyQuestions.js'
 import { linesOf, newQuestion, newSection, problemOf, rowsFromLines } from 'src/utils/partySurvey'
@@ -164,8 +165,8 @@ function move(list, i, step) {
   list.splice(i + step, 0, item)
 }
 
-function remove(list, i, what) {
-  if (window.confirm(`確定要刪除${what}嗎？`)) list.splice(i, 1)
+async function remove(list, i, what) {
+  if ((await askConfirm({ message: `確定要刪除${what}嗎？`, confirmLabel: '刪除', destructive: true }))) list.splice(i, 1)
 }
 
 function save() {

@@ -65,6 +65,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { onMounted, ref } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
@@ -87,7 +88,7 @@ async function copyUrl() {
     copied.value = true
     setTimeout(() => { copied.value = false }, 2000)
   } catch {
-    toast.show('無法複製，請手動選取網址')
+    toast.error('無法複製，請手動選取網址')
   }
 }
 
@@ -102,7 +103,7 @@ async function load() {
 }
 
 async function revoke() {
-  if (revoking.value || !window.confirm('撤銷後，所有 AI 工具都要重新連線授權。確定撤銷？')) return
+  if (revoking.value || !(await askConfirm({ message: '撤銷後，所有 AI 工具都要重新連線授權。確定撤銷？', confirmLabel: '撤銷', destructive: true }))) return
   revoking.value = true
   try {
     await revokeMcpGrants(auth.user.uid, auth.user.uid)
@@ -110,7 +111,7 @@ async function revoke() {
     await load()
   } catch (error) {
     console.error('Revoke MCP grants error:', error)
-    toast.show('撤銷失敗，請稍後再試')
+    toast.error('撤銷失敗，請稍後再試')
   } finally {
     revoking.value = false
   }

@@ -43,7 +43,7 @@
 
   &.status-approved,
   &.status-paid { border-color: rgba(228, 164, 104, .5); color: var(--ember); }
-  &.status-rejected { border-color: rgba(226, 100, 90, .5); color: var(--danger); }
+  &.status-rejected { border-color: rgba(228, 104, 104, .5); color: var(--danger); }
   &:disabled { opacity: .5; }
 }
 

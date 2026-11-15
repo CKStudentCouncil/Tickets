@@ -32,7 +32,7 @@
 
   &.active {
     border-color: var(--ember);
-    background: rgba(231, 180, 123, .12);
+    background: rgba(228, 164, 104, .12);
 
     .board-price { color: var(--ember); }
   }
@@ -73,7 +73,7 @@
   strong { color: var(--white); font-size: 24px; font-weight: 600; }
 
   &.ok strong { color: var(--ember); }
-  &.short { border-color: rgba(226, 100, 90, .6); }
+  &.short { border-color: rgba(228, 104, 104, .6); }
   &.short strong { color: var(--danger); }
 }
 

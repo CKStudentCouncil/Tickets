@@ -61,7 +61,7 @@
   gap: 4px;
 
   input { flex: 1; min-width: 0; }
-  input[aria-invalid='true'] { border-color: rgba(226, 100, 90, .6); }
+  input[aria-invalid='true'] { border-color: rgba(228, 104, 104, .6); }
 }
 
 .add-link {
@@ -106,7 +106,7 @@
   margin: 10px 0 0;
   padding: 10px 14px;
   border-left: 2px solid var(--ember);
-  background: rgba(231, 180, 123, .06);
+  background: rgba(228, 164, 104, .06);
   color: var(--white);
   font-size: 13.5px;
   line-height: 1.7;
@@ -124,7 +124,7 @@
 }
 
 .badge.status-reviewing { border-color: rgba(228, 164, 104, .5); color: var(--ember); }
-.badge.status-confirmed { border-color: rgba(226, 100, 90, .5); background: rgba(226, 100, 90, .1); color: var(--danger); }
+.badge.status-confirmed { border-color: rgba(228, 104, 104, .5); background: rgba(228, 104, 104, .1); color: var(--danger); }
 .badge.status-dismissed { color: rgba(164, 170, 175, .85); }
 
 .guide-card .text-link { margin-top: 4px; }

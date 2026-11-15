@@ -168,6 +168,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Check, ScanLine } from 'lucide-vue-next'
 import PickupPanel from 'src/components/PickupPanel.vue'
@@ -305,8 +306,8 @@ function remember(row) {
   }
 }
 
-function clearRecent() {
-  if (!window.confirm('確定要清除這台裝置的最近掃描紀錄嗎？')) return
+async function clearRecent() {
+  if (!(await askConfirm({ message: '確定要清除這台裝置的最近掃描紀錄嗎？', confirmLabel: '清除紀錄', destructive: true }))) return
   recent.value = []
   recentShown.value = RECENT_SHOWN
   try {
@@ -1277,11 +1278,10 @@ defineExpose({ receive, search, load, clear, current })
 <style scoped>
 .station {
   --ok: #77bf8b;
-  --bad: #e07f7f;
+  --bad: #e46868;
   --wait: #e4a468;
   --ink: #f2f0e9;
   --quiet: #9aa3ac;
-  --line: rgba(242, 240, 233, .14);
 
   display: grid;
   gap: 20px;
@@ -1326,7 +1326,7 @@ defineExpose({ receive, search, load, clear, current })
   margin: 0;
   padding: 12px 14px;
   border-left: 3px solid var(--bad);
-  background: rgba(224, 127, 127, .09);
+  background: rgba(228, 104, 104, .09);
   color: var(--ink);
   font-size: 15px;
   line-height: 1.6;

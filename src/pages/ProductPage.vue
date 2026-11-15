@@ -1,12 +1,8 @@
 <template>
   <div class="product-page">
-    <router-link 
-      to="/"
-      class="back-button"
-      aria-label="回到票種列表"
-      style="margin-top: 4ch">
-        <ArrowLeft class="icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
-    </router-link><br />
+    <router-link to="/" class="back-button" aria-label="回到票種列表">
+      <ArrowLeft class="icon" :size="18" :stroke-width="1.75" aria-hidden="true" />
+    </router-link>
 
     <div v-if="loading" class="ticket-state">
       <p><span class="loading-dot" />載入中…</p>
@@ -27,43 +23,33 @@
     </div>
 
     <div v-else class="product-detail">
-      <section class="purchase-card" style="min-width: 100%;">
-        <p class="eyebrow">CK PARTY NIGHT</p>
-        <div style="margin-bottom: 2ch;"></div>
-        <h1>{{ ticketType.name }} {{ ticketType.price ? ` - NT$ ${ticketType.price.toLocaleString()}` : '' }}</h1>
-        <div style="margin-bottom: 2ch;"></div>
-
-
-        <p
-          v-if="purchaseLimit"
-          class="ticket-limit"
-        >
-          每人限購 {{ purchaseLimit }} 張
+      <section class="purchase-card">
+        <h1>{{ ticketType.name }}</h1>
+        <p v-if="ticketType.price != null" class="ticket-price">
+          <span>NT$</span> <strong>{{ ticketType.price.toLocaleString() }}</strong>
         </p>
 
-        <p v-if="excludedNames.length" class="ticket-limit">
-          已購買{{ excludedNames.join('、') }}者不得購買此票種
-        </p>
-
-        <p v-if="isTestTicket" class="ticket-limit">
-          測試票：只有管理員看得到、也只有管理員能購買，一般使用者不會看到這個票種
-        </p>
+        <!-- what decides whether, and how, this ticket can be bought -->
+        <ul class="ticket-rules">
+          <li v-if="purchaseLimit">每人限購 {{ purchaseLimit }} 張</li>
+          <li v-if="ticketType.requireIdCard">
+            領票時須出示購票人的身分證或健保卡，核對姓名與生日；證件與訂單不符者不得領票
+          </li>
+          <li v-if="excludedNames.length">已購買{{ excludedNames.join('、') }}者不得購買此票種</li>
+          <li v-if="isStudentPhase">
+            目前僅開放學校帳號（Email 結尾為 edu.tw）購買，{{ formatDateTime(studentOnlyUntil) }} 起開放所有人
+          </li>
+          <li v-if="isTestTicket">測試票：只有管理員看得到、也只有管理員能購買，一般使用者不會看到這個票種</li>
+        </ul>
 
         <p v-if="notice" class="ticket-limit ticket-notice">{{ notice }}</p>
 
-        <p v-if="ticketType.requireIdCard" class="ticket-limit">
-          領票時須出示購票人的身分證或健保卡，核對姓名與生日；證件與訂單不符者不得領票
-        </p>
-
-        <template v-if="studentOnlyUntil">
-          <p v-if="isStudentPhase" class="ticket-limit">
-            目前僅開放學生以學校帳號（Email 結尾為 edu.tw）登入購買，{{ formatDateTime(studentOnlyUntil) }} 起開放所有人
-          </p>
-
-          <p class="ticket-limit">
+        <details v-if="studentOnlyUntil" class="purchase-notes">
+          <summary>學生資格說明</summary>
+          <p>
             以學校帳號（Email 結尾為 edu.tw）購買或填寫學生切結者，須確認為在學學生，領票時須出示學生證，資格不符者不得領票；其他以一般帳號（如 Gmail）購買者不需要
           </p>
-        </template>
+        </details>
 
         <div class="divider" />
 
@@ -137,12 +123,12 @@
           <p class="eyebrow">填寫訂購資訊</p>
 
           <div class="order-form">
-            <label>
-              數量
-              <input type="number" v-model.number="quantity" min="1" :max="maxQuantity"
-                :aria-invalid="validationAttempted && !!fieldErrors.quantity" aria-describedby="quantity-error" required>
-              <span id="quantity-error" v-if="validationAttempted && fieldErrors.quantity" class="field-error">{{ fieldErrors.quantity }}</span>
-            </label>
+            <!-- not a <label>: a click on its text would press the − button -->
+            <div class="quantity-field">
+              <span aria-hidden="true">數量</span>
+              <QuantityStepper v-model="quantity" :max="maxQuantity" label="數量" />
+              <span v-if="validationAttempted && fieldErrors.quantity" class="field-error" role="alert">{{ fieldErrors.quantity }}</span>
+            </div>
 
             <label>
               學校 / 身分
@@ -208,7 +194,7 @@
 
           <p class="order-summary">
             <span>應付金額</span>
-            <strong>NT$ {{ (ticketType.price || 0) * quantity }}</strong>
+            <strong>NT$ {{ Number.isInteger(quantity) ? ((ticketType.price || 0) * quantity).toLocaleString() : '—' }}</strong>
           </p>
 
           <label class="terms-consent">
@@ -278,6 +264,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useToastStore } from 'src/stores/toast'
 import { getPendingCheckout, submitOrder } from 'src/services/orderService'
 import TurnstileWidget from 'src/components/TurnstileWidget.vue'
+import QuantityStepper from 'src/components/QuantityStepper.vue'
 import StudentDeclarationDialog from 'src/components/StudentDeclarationDialog.vue'
 import { TURNSTILE_SITE_KEY } from 'src/config/app'
 import {

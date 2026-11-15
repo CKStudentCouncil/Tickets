@@ -86,7 +86,6 @@
     <!-- ---------- 查票號 ---------- -->
     <section class="panel first-panel" aria-labelledby="lookup-title">
       <h2 id="lookup-title">查票號</h2>
-      <p class="panel-copy">輸入一張票上的號碼，看它記在哪一筆訂單</p>
       <label class="field lookup-field">
         <span>票號</span>
         <input
@@ -333,6 +332,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ChevronRight, TriangleAlert } from 'lucide-vue-next'
@@ -485,7 +485,7 @@ const loadAnnouncement = computed(() => {
 
 // typed ranges are not lost by leaving the page
 const leaveMessage = '票號範圍還沒存檔，確定離開？'
-onBeforeRouteLeave(() => !dirty.value || window.confirm(leaveMessage))
+onBeforeRouteLeave(async () => !dirty.value || (await askConfirm({ message: leaveMessage, confirmLabel: '離開', destructive: true, cancelLabel: '留在這頁' })))
 function warnUnsaved(event) {
   if (!dirty.value) return
   event.preventDefault()
@@ -551,7 +551,7 @@ async function copyLeft(section) {
     await navigator.clipboard.writeText(`${sectionName(section)} 未發出：${numbersText(section.left)}`)
     toast.show('已複製未發出的票號')
   } catch {
-    toast.show('複製失敗，請直接選取文字')
+    toast.error('複製失敗，請直接選取文字')
   }
 }
 

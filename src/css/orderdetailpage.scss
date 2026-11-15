@@ -4,15 +4,8 @@
    ========================================================= */
 
 .detail-page {
-  --void: #050608;
   --surface: #0d1015;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, 0.14);
-  --line-soft: rgba(242, 240, 233, 0.08);
-  --danger: #c97878;
 
   min-height: 100vh;
   padding: 120px clamp(20px, 5vw, 64px) 100px;
@@ -65,7 +58,7 @@
 .heading-meta {
   margin: 10px 0 0;
 
-  color: rgba(242, 240, 233, 0.45);
+  color: var(--text-3);
   font-size: 12.5px;
   line-height: 1.8;
 }
@@ -184,7 +177,7 @@
 .panel-copy {
   margin: 9px 0 0;
 
-  color: rgba(242, 240, 233, 0.45);
+  color: var(--text-3);
   font-size: 12.5px;
   line-height: 1.8;
 }
@@ -266,8 +259,8 @@
 }
 
 .qr-check.danger {
-  border-color: rgba(201, 120, 120, .38);
-  background: rgba(201, 120, 120, .07);
+  border-color: rgba(228, 104, 104, .38);
+  background: rgba(228, 104, 104, .07);
   color: #e0a0a0;
 }
 
@@ -337,14 +330,14 @@
 }
 
 .btn-sm.danger {
-  border-color: rgba(201, 120, 120, .45);
+  border-color: rgba(228, 104, 104, .45);
   color: var(--danger);
 }
 
 .btn-sm.danger:hover:not(:disabled) {
   border-color: var(--danger);
   color: var(--danger);
-  background: rgba(201, 120, 120, .1);
+  background: rgba(228, 104, 104, .1);
 }
 
 /* 領票 and 付款 side by side, also on a phone */
@@ -436,14 +429,14 @@
 .btn-outline.cancel-action {
   min-height: 44px;
   padding: 10px 16px;
-  border-color: rgba(201, 120, 120, .45);
+  border-color: rgba(228, 104, 104, .45);
   color: var(--danger);
 }
 
 .btn-outline.cancel-action:hover:not(:disabled) {
   border-color: var(--danger);
   color: #e0a0a0;
-  background: rgba(201, 120, 120, .06);
+  background: rgba(228, 104, 104, .06);
 }
 
 .cancelled-alert {
@@ -582,7 +575,7 @@
 
   margin-top: 22px;
 
-  color: rgba(242, 240, 233, 0.48);
+  color: var(--text-3);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: .04em;
@@ -608,7 +601,7 @@
 }
 
 .manual-reason input::placeholder {
-  color: rgba(242, 240, 233, 0.3);
+  color: var(--text-3);
 }
 
 .manual-reason input:focus {
@@ -619,7 +612,7 @@
 .check-meta {
   margin: 12px 0 0;
 
-  color: rgba(242, 240, 233, 0.45);
+  color: var(--text-3);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -695,7 +688,7 @@
 }
 
 .info-list dt {
-  color: rgba(242, 240, 233, 0.48);
+  color: var(--text-3);
   font-size: 12px;
 }
 
@@ -736,6 +729,13 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* the next section's own line closes a ruled list; its last row drawing one
+   too left two lines with nothing between */
+.info-list > div:last-child,
+.product-stats li:last-child {
+  border-bottom: 0;
+}
+
 .product-stats .item-meta {
   display: flex;
   align-items: center;
@@ -768,7 +768,7 @@
 .stat {
   min-width: 110px;
 
-  color: rgba(242, 240, 233, 0.42);
+  color: var(--text-3);
   font-size: 11px;
 }
 
@@ -910,8 +910,8 @@
 /* ---------- 無效訂單 (buyer view): in place of the QR code ---------- */
 
 .order-qr-card.invalid-card {
-  border-color: rgba(201, 120, 120, .38);
-  background: rgba(201, 120, 120, .07);
+  border-color: rgba(228, 104, 104, .38);
+  background: rgba(228, 104, 104, .07);
   text-align: center;
 }
 

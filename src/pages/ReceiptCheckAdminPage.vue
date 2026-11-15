@@ -251,6 +251,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Image as ImageIcon } from 'lucide-vue-next'
 import { SCHOOLS } from 'src/data/schools'
@@ -514,7 +515,7 @@ async function toggleReviewed(check) {
     await load()
   } catch (error) {
     console.error('Mark reviewed error:', error)
-    toast.show('儲存失敗，請重試')
+    toast.error('儲存失敗，請重試')
   } finally {
     setBusy(check.id, false)
   }
@@ -530,7 +531,7 @@ async function apply(check) {
     ...check.answerSerials.map(({ stack, serials }) => ({ stack, serials }))
   ]
   const was = recordedSerialsText(order) || '沒有'
-  if (!window.confirm(`把訂單 ${check.id} 的票號改成購票人回報的 ${groupsText(check.answerSerials)}？\n目前登記：${was}`)) return
+  if (!(await askConfirm({ message: `把訂單 ${check.id} 的票號改成購票人回報的 ${groupsText(check.answerSerials)}？\n目前登記：${was}`, confirmLabel: '改成回報的票號' }))) return
   setBusy(check.id, true)
   try {
     const result = await updateOrderSerials(check.id, next, recorded)
@@ -540,7 +541,7 @@ async function apply(check) {
     await load()
   } catch (error) {
     console.error('Apply serials error:', error)
-    toast.show(error?.message || '套用失敗，請重試')
+    toast.error(error?.message || '套用失敗，請重試')
     delete orders[check.id]
   } finally {
     setBusy(check.id, false)

@@ -44,10 +44,6 @@
             社團與藝人
           </h1>
 
-          <p class="page-description">
-            管理前台「社團與藝人介紹」頁面所顯示的演出單位與藝人資料
-          </p>
-
         </div>
 
         <button
@@ -123,14 +119,6 @@
                 : '藝人介紹'
             }}
           </h2>
-
-          <p class="panel-copy">
-            {{
-              activeTab === 'club'
-                ? '管理本次舞會參與演出的校內外社團'
-                : '管理本次舞會邀請的藝人'
-            }}
-          </p>
 
           <p
             v-if="currentItems.length > 1"
@@ -327,10 +315,6 @@
                 : '編輯介紹'
             }}
           </h2>
-
-          <p class="panel-copy">
-            此內容將依照設定的公開時間自動顯示於前台
-          </p>
 
         </div>
 
@@ -901,6 +885,7 @@
 
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import {
   collection,
   deleteDoc,
@@ -1657,12 +1642,10 @@ async function saveItem() {
 
 async function removeItem(item) {
   const confirmed =
-    window.confirm(
-      `確定要刪除「${
+    (await askConfirm({ message: `確定要刪除「${
         item.title ||
         item.name
-      }」嗎？\n\n此操作會同時刪除 Storage 上的圖片，且無法復原。`
-    )
+      }」嗎？\n\n此操作會同時刪除 Storage 上的圖片，且無法復原。`, confirmLabel: '刪除', destructive: true }))
 
   if (!confirmed) {
     return

@@ -1,6 +1,6 @@
 <template>
   <div class="scan-page" :class="{ paired: !!remoteLink }">
-    <main class="scan-content">
+    <div class="scan-content">
       <header class="page-heading">
         <div class="title-row">
           <div>
@@ -99,7 +99,7 @@
           <router-link :to="{ name: 'admin-scan-desk' }" class="desk-entry-link">這台是電腦：開啟電腦領票 →</router-link>
         </section>
       </template>
-    </main>
+    </div>
 
     <GuideDialog v-model="guideOpen" :steps="remoteLink ? PHONE_GUIDE : GUIDE_STEPS" finish-label="開始" @hide="onGuideHide" />
   </div>
@@ -467,14 +467,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .scan-page {
-  --void: #050608;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
-  --line-soft: rgba(242, 240, 233, .08);
-  --danger: #e07f7f;
 
   min-height: 100vh;
   padding: 96px 16px 80px;

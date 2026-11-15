@@ -259,7 +259,7 @@ async function download(year) {
     toast.show(`${year === null ? '全部年份' : `${year} 年`}的資料已下載`)
   } catch (error) {
     console.error('History download error:', error)
-    toast.show('下載失敗，請稍後再試')
+    toast.error('下載失敗，請稍後再試')
   } finally {
     downloading.value = null
     progress.value = ''

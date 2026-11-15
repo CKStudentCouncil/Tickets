@@ -22,7 +22,7 @@
 
   <div
     v-else
-    class="admin-page"
+    class="admin-page management-page"
   >
     <div class="page-heading">
       <br />
@@ -122,10 +122,6 @@
           </button>
         </div>
       </div>
-
-      <p class="panel-copy">
-        可分類設定票種名稱、購買資格、販售時段、票價、總量與每人限購量
-      </p>
 
       <br>
 
@@ -521,6 +517,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { ref, computed, onMounted, watch } from 'vue'
 import CountdownText from 'src/components/CountdownText.vue'
 import { useAuthStore } from 'src/stores/auth'
@@ -580,7 +577,7 @@ watch(
     if (!shopOpenEdited.value) {
       shopOpenInput.value = saved
     } else if (saved !== shopOpenInput.value) {
-      toast.show(`開賣時間已被更新為 ${formatDateTime(shop.openAt)}，你尚未儲存的修改可能會覆蓋它`, 6000)
+      toast.error(`開賣時間已被更新為 ${formatDateTime(shop.openAt)}，你尚未儲存的修改可能會覆蓋它`)
     }
   },
   { immediate: true }
@@ -597,24 +594,24 @@ async function storeShopOpenAt(openAt, message) {
     toast.show(message)
   } catch (error) {
     console.error('Save shop opening time error:', error)
-    toast.show('開賣時間儲存失敗，請稍後再試')
+    toast.error('開賣時間儲存失敗，請稍後再試')
   } finally {
     savingShopOpenAt.value = false
   }
 }
 
-function saveShopOpenTime() {
+async function saveShopOpenTime() {
   const openAt = parseDate(shopOpenInput.value)
 
   if (!openAt) {
-    toast.show('請填寫開賣日期與時間')
+    toast.error('請填寫開賣日期與時間')
     return
   }
 
   // a past time (or a mistyped year) opens the site at once
   if (
     openAt <= new Date() &&
-    !window.confirm(`${formatDateTime(openAt)} 已經過去，儲存後所有訪客將立即可以進入首頁與購票頁面。確定要儲存嗎？`)
+    !(await askConfirm({ message: `${formatDateTime(openAt)} 已經過去，儲存後所有訪客將立即可以進入首頁與購票頁面。確定要儲存嗎？`, confirmLabel: '儲存並開放' }))
   ) {
     return
   }
@@ -622,8 +619,8 @@ function saveShopOpenTime() {
   storeShopOpenAt(openAt, '開賣時間已儲存')
 }
 
-function openShopNow() {
-  if (!window.confirm('確定要立即開賣嗎？所有訪客將可立即進入首頁與購票頁面（實際可下單時間仍依各票種的販售時段）。')) return
+async function openShopNow() {
+  if (!(await askConfirm({ message: '確定要立即開賣嗎？所有訪客將可立即進入首頁與購票頁面（實際可下單時間仍依各票種的販售時段）。', confirmLabel: '立即開賣' }))) return
 
   // replaces any unsaved edit; the server's clock is used, so a wrong clock
   // on this device can't delay the opening
@@ -745,7 +742,7 @@ function addTicketType() {
   )
 }
 
-function removeTicketType(id) {
+async function removeTicketType(id) {
   if (
     ticketTypeForm.value.length <= 1
   ) {
@@ -753,9 +750,7 @@ function removeTicketType(id) {
   }
 
   if (
-    !window.confirm(
-      '確定要刪除此票種嗎？此動作無法復原。'
-    )
+    !(await askConfirm({ message: '確定要刪除此票種嗎？此動作無法復原。', confirmLabel: '刪除票種', destructive: true }))
   ) {
     return
   }
@@ -793,18 +788,18 @@ async function loadTicketTypeSettings() {
       : [createEmptyTicketType()]
   } catch (error) {
     console.error('Load ticket type settings error:', error)
-    toast.show('票種設定載入失敗，請重新整理後再試')
+    toast.error('票種設定載入失敗，請重新整理後再試')
     ticketTypeForm.value = [createEmptyTicketType()]
   } finally {
     loadingTicketTypes.value = false
   }
 }
 
-function validateTicketTypeForm() {
+async function validateTicketTypeForm() {
   if (
     !ticketTypeForm.value.length
   ) {
-    toast.show(
+    toast.error(
       '請至少新增一種票種'
     )
 
@@ -822,7 +817,7 @@ function validateTicketTypeForm() {
     if (
       !ticketType.name.trim()
     ) {
-      toast.show(
+      toast.error(
         '請填寫每個票種的名稱'
       )
 
@@ -833,7 +828,7 @@ function validateTicketTypeForm() {
       !ticketType.salesStartTime ||
       !ticketType.salesEndTime
     ) {
-      toast.show(
+      toast.error(
         `請填寫「${label}」的販售起訖時間`
       )
 
@@ -844,7 +839,7 @@ function validateTicketTypeForm() {
       parseDate(ticketType.salesEndTime) <=
       parseDate(ticketType.salesStartTime)
     ) {
-      toast.show(
+      toast.error(
         `「${label}」的販售結束時間必須晚於開始時間`
       )
 
@@ -863,7 +858,7 @@ function validateTicketTypeForm() {
     if (
       Number(ticketType.price) < 0
     ) {
-      toast.show(
+      toast.error(
         `「${label}」的票價不可為負數`
       )
 
@@ -873,7 +868,7 @@ function validateTicketTypeForm() {
     // a missing price would otherwise sell tickets for NT$ 0
     if (
       !Number(ticketType.price) &&
-      !window.confirm(`「${label}」的票價為 0，確定要免費販售嗎？`)
+      !(await askConfirm({ message: `「${label}」的票價為 0，確定要免費販售嗎？`, confirmLabel: '免費販售' }))
     ) {
       return false
     }
@@ -913,7 +908,7 @@ function validateTicketTypeForm() {
 
 async function saveTicketTypeSettings() {
   if (
-    !validateTicketTypeForm()
+    !(await validateTicketTypeForm())
   ) {
     return
   }

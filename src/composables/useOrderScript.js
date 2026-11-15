@@ -9,6 +9,7 @@
 // page is open (重新讀取 reads it again).
 import { onScopeDispose, reactive, shallowRef, toRaw, triggerRef, watch } from 'vue'
 import { fetchOrderHistory } from 'src/services/orderAdminService'
+import { askConfirm } from 'src/stores/confirm'
 import {
   HISTORY_CONFIRM_AT, OUTPUT_LINE_LIMIT, SCRIPT_IDLE_LIMIT_MS, sandboxDocument, toPlain
 } from 'src/utils/orderScript'
@@ -193,7 +194,8 @@ export function useOrderScript({ code, language = ref('javascript'), orders, tic
   const state = reactive(emptyState())
   const historyCache = new Map()
   let run = null
-  let askedHistory = false
+  // the one question about reading on, shared by every read waiting on it
+  let historyAnswer = null
   // an error or a stop: nothing runs again until the next 搜尋
   let blocked = false
 
@@ -212,17 +214,27 @@ export function useOrderScript({ code, language = ref('javascript'), orders, tic
     state.outputDropped += Math.max(0, lines.length - room)
   }
 
-  function getHistory(orderId) {
+  async function getHistory(orderId) {
     if (historyCache.has(orderId)) return historyCache.get(orderId)
-    if (!askedHistory && state.historyOrders >= HISTORY_CONFIRM_AT) {
-      askedHistory = true
-      const go = window.confirm(
-        `這次搜尋已經讀了 ${state.historyOrders} 筆訂單的 history（約 ${state.historyReads} 次 Firestore 讀取），` +
-        '還有訂單要讀。要繼續嗎？')
+    if (!historyAnswer && state.historyOrders >= HISTORY_CONFIRM_AT) {
+      historyAnswer = askConfirm({
+        message:
+          `這次搜尋已經讀了 ${state.historyOrders} 筆訂單的 history（約 ${state.historyReads} 次 Firestore 讀取），` +
+          '還有訂單要讀。要繼續嗎？',
+        confirmLabel: '繼續讀取',
+        cancelLabel: '停止'
+      })
+    }
+    const answer = historyAnswer
+    if (answer) {
+      const go = await answer
+      // a run started again meanwhile asks its own question
+      if (answer !== historyAnswer) return new Promise(() => {})
       if (!go) {
         stop()
         return new Promise(() => {})
       }
+      if (historyCache.has(orderId)) return historyCache.get(orderId)
     }
     state.historyOrders += 1
     const request = fetchOrderHistory(orderId).then(({ events, reads }) => {
@@ -292,7 +304,7 @@ export function useOrderScript({ code, language = ref('javascript'), orders, tic
     cancelRun()
     results.value = new Map()
     Object.assign(state, emptyState())
-    askedHistory = false
+    historyAnswer = null
     blocked = false
     schedule()
   }

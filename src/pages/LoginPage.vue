@@ -3,7 +3,6 @@
     <section class="login-card">
       <p class="eyebrow">CK Tickets · Sign in</p>
       <h1>登入</h1>
-      <p class="lead">購票、查看訂單與入場 QR Code 都需要先登入 Google 帳號</p>
 
       <div v-if="inAppBrowser" class="notice" role="alert">
         <p class="notice-title">{{ inAppBrowser }} 內建瀏覽器無法使用 Google 登入</p>
@@ -355,7 +354,7 @@ async function copyLink() {
     await navigator.clipboard.writeText(window.location.href)
     toast.show('已複製連結，請貼到 Safari 或 Chrome 開啟')
   } catch {
-    toast.show('無法自動複製，請手動複製網址列的連結')
+    toast.error('無法自動複製，請手動複製網址列的連結')
   }
 }
 
@@ -375,15 +374,15 @@ async function afterLogin(user, mode, school) {
   }
 
   if (authStore.inviteError?.code === 'permission-denied') {
-    toast.show('幹部帳號授權資料無法驗證，請聯繫舞會總副召')
+    toast.error('幹部帳號授權資料無法驗證，請聯繫舞會總副召')
   } else if (mode === 'school' && !isSchoolAccount(user.email)) {
-    toast.show(`${user.email} 不是 @${SCHOOL_ACCOUNT_DOMAIN} 帳號，無法購買本校學生票`)
+    toast.error(`${user.email} 不是 @${SCHOOL_ACCOUNT_DOMAIN} 帳號，無法購買本校學生票`)
   } else if (mode === 'friend' && accountSchoolOf(user.email) !== school) {
-    toast.show(`${user.email} 不是${school}帳號（@${FRIEND_SCHOOL_DOMAINS[school]}）`)
+    toast.error(`${user.email} 不是${school}帳號（@${FRIEND_SCHOOL_DOMAINS[school]}）`)
   } else if (wantsFriendAccount && !accountSchoolOf(user.email)) {
-    toast.show(`${user.email} 不是建中或友校帳號，無法購買限建中及友校學生的票種`)
+    toast.error(`${user.email} 不是建中或友校帳號，無法購買限建中及友校學生的票種`)
   } else if (wantsEduAccount && !isEduAccount(user.email)) {
-    toast.show(`${user.email} 不是學校帳號（edu.tw），學生優先購買期間須在票券頁填寫學生切結才能購買`)
+    toast.error(`${user.email} 不是學校帳號（edu.tw），學生優先購買期間須在票券頁填寫學生切結才能購買`)
   } else {
     toast.show(isStaff ? '登入成功，歡迎回來' : '登入成功')
   }
@@ -396,7 +395,7 @@ async function signIn(mode, school = '') {
   if (loadingMode.value) return
 
   if (!agree.value) {
-    toast.show('請先閱讀並同意使用者條款')
+    toast.error('請先閱讀並同意使用者條款')
     return
   }
 
@@ -425,12 +424,12 @@ async function signIn(mode, school = '') {
     } else if (error.code === 'auth/popup-closed-by-user') {
       toast.show('Google 登入已取消')
     } else if (error.code === 'auth/popup-blocked') {
-      toast.show('彈出視窗被阻擋，請允許彈出視窗後重試')
+      toast.error('彈出視窗被阻擋，請允許彈出視窗後重試')
     } else if (error.code === 'auth/account-exists-with-different-credential') {
-      toast.show('此帳號已使用學校信箱驗證碼登入過，請改用驗證碼登入')
+      toast.error('此帳號已使用學校信箱驗證碼登入過，請改用驗證碼登入')
       openCodeLogin()
     } else if (error.code !== 'auth/cancelled-popup-request') {
-      toast.show('Google 登入失敗，請重試')
+      toast.error('Google 登入失敗，請重試')
     }
   } finally {
     loadingMode.value = ''
@@ -545,7 +544,7 @@ function codeErrorMessage(error, fallback) {
 async function sendCode() {
   if (codeBusy.value || !canSubmitCode.value) return
   if (!agree.value) {
-    toast.show('請先閱讀並同意使用者條款')
+    toast.error('請先閱讀並同意使用者條款')
     return
   }
 
@@ -566,7 +565,7 @@ async function sendCode() {
     codeDigitsInput.value?.focus()
   } catch (error) {
     console.error('Login code send error:', error)
-    toast.show(codeErrorMessage(error, '驗證碼寄送失敗，請稍後再試'))
+    toast.error(codeErrorMessage(error, '驗證碼寄送失敗，請稍後再試'))
   } finally {
     codeBusy.value = ''
     // Turnstile tokens are single-use
@@ -577,7 +576,7 @@ async function sendCode() {
 async function verifyCode() {
   if (codeBusy.value || !canSubmitCode.value) return
   if (!agree.value) {
-    toast.show('請先閱讀並同意使用者條款')
+    toast.error('請先閱讀並同意使用者條款')
     return
   }
 

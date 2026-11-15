@@ -36,16 +36,9 @@
 
 /* ---------- admin shell ---------- */
 .admin-page {
-  --void: #050608;
   --charcoal: #14171c;
   --panel: #14171c;
   --field: #0d0f13;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --danger: #e2645a;
-  --line: rgba(242, 240, 233, 0.14);
-  --line-soft: rgba(242, 240, 233, 0.08);
 
   min-height: 100vh;
   padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 48px) 80px;
@@ -113,14 +106,14 @@
 
 .panel-copy {
   margin: 0 0 28px;
-  font-size: 13px;
-  color: rgba(242, 240, 233, 0.5);
-  line-height: 1.6;
+  font-size: 13.5px;
+  color: var(--text-3);
+  line-height: 1.7;
 }
 
 .empty {
   font-size: 13.5px;
-  color: rgba(242, 240, 233, 0.5);
+  color: var(--text-3);
   padding: 24px 0;
 }
 
@@ -155,10 +148,10 @@
   &:disabled { opacity: 0.4; cursor: not-allowed; }
 
   &.danger {
-    border-color: rgba(226, 100, 90, 0.4);
+    border-color: rgba(228, 104, 104, 0.4);
     color: var(--danger);
 
-    &:hover { border-color: var(--danger); background: rgba(226, 100, 90, 0.08); }
+    &:hover { border-color: var(--danger); background: rgba(228, 104, 104, 0.08); }
   }
 }
 
@@ -191,12 +184,13 @@
   gap: 8px;
   min-width: 0;
 
+  /* field labels: read at a glance, not squinted at */
   > span:first-child,
   > label:first-child {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--lunar);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-2);
   }
 
   input[type='text'],
@@ -275,10 +269,10 @@
 }
 
 .time-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--lunar);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-2);
 }
 
 .time-inputs {
@@ -310,7 +304,7 @@
   border: 1px solid var(--line);
   background: transparent;
   color: rgba(242, 240, 233, 0.7);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
   cursor: pointer;
   transition: border-color .2s ease, color .2s ease;
@@ -320,7 +314,8 @@
 
 .time-summary {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--lunar);
 
   &.ok { color: var(--ember); }
@@ -332,8 +327,8 @@
   align-items: center;
   gap: 8px;
   margin-top: 10px;
-  font-size: 12.5px;
-  color: rgba(242, 240, 233, 0.7);
+  font-size: 13.5px;
+  color: rgba(242, 240, 233, 0.78);
   cursor: pointer;
 
   input[type='checkbox'] {
@@ -349,14 +344,23 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
-    font-size: 12.5px;
-    color: rgba(242, 240, 233, 0.7);
+    font-size: 13.5px;
+    color: rgba(242, 240, 233, 0.78);
 
     input[type='checkbox'] {
       width: 15px;
       height: 15px;
       accent-color: var(--ember);
     }
+  }
+}
+
+/* 票務管理: a form reads best in a column, not across a 1400px window */
+.management-page {
+  .page-heading,
+  .panel {
+    max-width: 1040px;
+    margin-inline: auto;
   }
 }
 

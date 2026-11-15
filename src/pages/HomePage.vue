@@ -37,7 +37,7 @@
         <dl class="event-details">
           <div class="event-detail">
             <dt>DATE <span>日期</span></dt>
-            <dd style="font-size: large; "><time :datetime="EVENT_DATE.replaceAll('/', '-')">{{ EVENT_DATE.replaceAll('/', '.') }}</time></dd>
+            <dd><time :datetime="EVENT_DATE.replaceAll('/', '-')">{{ EVENT_DATE.replaceAll('/', '.') }}</time></dd>
           </div>
             <div class="event-detail" style="margin-left: -5ch; ">
               <dt>LOCATION <span>地點</span></dt>

@@ -110,7 +110,7 @@
           </label>
 
           <p class="cancel-hint">
-            訂單會移到「違規、取消與退款」頁，票券與每人購買額度退回；購票人在購票紀錄會看到已取消{{ paidOrders.length ? '與退款金額' : '' }}，QR Code 失效
+            訂單會移到「違規、取消與退款」頁，票券與每人購買額度退回；購票人在「已購門票」會看到已取消{{ paidOrders.length ? '與退款金額' : '' }}，QR Code 失效
           </p>
           <p v-if="busy && !single" class="cancel-hint" role="status">正在取消… {{ progress }} / {{ eligible.length }}</p>
           <p v-if="error" class="cancel-error" role="alert">{{ error }}</p>
@@ -258,11 +258,6 @@ async function submit() {
 
 <style scoped>
 .cancel-modal {
-  --off-white: #f2f0e9;
-  --lunar: #9aa3ac;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
-  --danger: #c97878;
 
   width: min(100%, 560px);
   max-height: calc(100vh - 48px);
@@ -397,7 +392,7 @@ async function submit() {
 .cancel-error {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border: 1px solid rgba(201, 120, 120, .45);
+  border: 1px solid rgba(228, 104, 104, .45);
   color: var(--danger);
   font-size: 13px;
   line-height: 1.6;

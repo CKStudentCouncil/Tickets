@@ -209,19 +209,19 @@ function show(question) {
 async function handleSubmit() {
   const blankOther = questionsOf(sections.value).find((q) => isPicked(q, OTHER) && !(others[q.id] || '').trim())
   if (blankOther) {
-    toast.show(`請填寫「${blankOther.title}」的其他內容`)
+    toast.error(`請填寫「${blankOther.title}」的其他內容`)
     show(blankOther)
     return
   }
   const result = sheet()
   const missing = firstMissing(sections.value, result)
   if (missing) {
-    toast.show(`尚未回答「${missing.question.title || missing.section.title}」`)
+    toast.error(`尚未回答「${missing.question.title || missing.section.title}」`)
     show(missing.question)
     return
   }
   if (TURNSTILE_SITE_KEY && !turnstileToken.value) {
-    toast.show('請先完成人機驗證，再送出問卷')
+    toast.error('請先完成人機驗證，再送出問卷')
     return
   }
 
@@ -238,7 +238,7 @@ async function handleSubmit() {
   } catch (error) {
     console.error('Party survey submit error:', error)
     // the function names what it refused (e.g. 問卷目前沒有開放, 人機驗證失敗)
-    toast.show(KNOWN_ERRORS.includes(error?.code) ? error.message : '送出失敗，請再試一次')
+    toast.error(KNOWN_ERRORS.includes(error?.code) ? error.message : '送出失敗，請再試一次')
     // a sent token is used up; solve a new one before trying again
     turnstile.value?.reset()
   } finally {

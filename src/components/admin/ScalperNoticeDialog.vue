@@ -50,6 +50,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 // 黃牛票通知, from a 疑似黃牛 or 確認黃牛 row on 黃牛紀錄 (ScalperPage): open
 // it with v-model and the record to write to. One letter at a time, so each
 // is read before it goes; it starts from the template for the record's
@@ -116,7 +117,7 @@ async function send() {
   const to = noticeAddress(report)
   const voids = report.orderId ? `\n訂單 ${report.orderId} 會成為無效訂單，無法領票` : ''
   const again = wasNotified(report) ? '\n這位已寄過或正在寄送，會再收到一封' : ''
-  if (!window.confirm(`確定要寄送黃牛票通知給 ${to} 嗎？寄出後無法收回${voids}${again}`)) return
+  if (!(await askConfirm({ message: `確定要寄送黃牛票通知給 ${to} 嗎？寄出後無法收回${voids}${again}`, confirmLabel: '寄出通知', destructive: true }))) return
 
   sending.value = true
   error.value = ''

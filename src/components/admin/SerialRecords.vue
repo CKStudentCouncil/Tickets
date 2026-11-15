@@ -106,7 +106,7 @@ function deliveredLine(order) {
 }
 
 .record-tag.bad {
-  border-color: rgba(201, 120, 120, 0.6);
+  border-color: rgba(228, 104, 104, 0.6);
   color: var(--danger);
 }
 </style>

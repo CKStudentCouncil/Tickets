@@ -1,14 +1,39 @@
+/* The site's one palette, taken from the poster. Pages and dialogs use these
+   names; a page defines its own only where it really differs (a lighter
+   surface, a print document on paper). */
 :root {
+  /* page edges and iOS overscroll show it, so it matches the theme-color
+     meta instead of flashing white */
+  --void: #050608;
+  --midnight: #0d131f;
+  --surface: #0d1015;
+  --lunar: #9aa3ac;
+  --off-white: #f2f0e9;
+  --ember: #e4a468;
+  --line: rgba(242, 240, 233, 0.14);
+  --line-soft: rgba(242, 240, 233, 0.08);
+  /* errors, refusals, destructive buttons: 5.5:1 or more on every dark
+     surface here (#050608 to #14171c) */
+  --danger: #e46868;
+
+  /* Text on the dark surfaces, by importance. Nothing dimmer than --text-3
+     for text: it is 6.0:1 on the lightest surface (#14171c), and off-white
+     under 49% falls below 4.5:1 */
+  --text-1: #f2f0e9;
+  --text-2: rgba(242, 240, 233, 0.72);
+  --text-3: rgba(242, 240, 233, 0.58);
+
+  /* dark text on amber, and the ink of print documents on paper */
   --ink: #1d1d1f;
   --muted: #6e6e73;
-  /* page edges and iOS overscroll show this, so it matches the dark site
-     (and the theme-color meta) instead of flashing white */
-  --canvas: #050608;
-  --surface: #ffffff;
-  --line: #e5e5e7;
-  --link: #06c;
-  --success: #19703a;
-  --danger: #a12622;
+}
+
+/* Increase Contrast: the dimmest text steps up a level */
+@media (prefers-contrast: more) {
+  :root {
+    --text-3: var(--text-2);
+    --line: rgba(242, 240, 233, 0.32);
+  }
 }
 
 * {
@@ -16,13 +41,15 @@
 }
 
 html {
-  background: var(--canvas);
+  background: var(--void);
   scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
-  background: var(--canvas);
+  background: var(--void);
+  /* dark: what inherits it (print documents, plain dialogs) sets its own
+     surface; every page sets off-white on its own root */
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro TC", "PingFang TC",
     "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -74,6 +101,26 @@ textarea:focus-visible {
   ) {
     font-size: 16px !important;
   }
+}
+
+/* Date and time fields, everywhere. iOS Safari keeps the native ones at
+   content-box, even against box-sizing: border-box, so width: 100% plus
+   their padding and border ran past the box around them (通知管理's 訂購日期,
+   Nov 2026). Without the native look they size like every other field, and
+   a tap still opens the system picker. The value pseudo keeps an empty
+   field from collapsing and its text from centring on iOS. */
+:where(input[type='date'], input[type='time'], input[type='datetime-local']) {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  color-scheme: dark;
+}
+
+:where(input[type='date'], input[type='time'], input[type='datetime-local'])::-webkit-date-and-time-value {
+  min-height: 1.5em;
+  text-align: left;
 }
 
 /* phones: the page behind the open menu drawer stays put (MainLayout) */

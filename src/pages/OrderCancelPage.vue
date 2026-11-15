@@ -325,6 +325,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CancelOrderDialog from 'src/components/CancelOrderDialog.vue'
@@ -604,7 +605,7 @@ async function setRefunded(order, refunded) {
   } catch (error) {
     console.error(error)
     if (error?.details?.refundStatus) Object.assign(order, error.details)
-    toast.show(error?.message || '退款狀態更新失敗，請重試')
+    toast.error(error?.message || '退款狀態更新失敗，請重試')
   } finally {
     refundBusy.delete(order.id)
   }
@@ -628,7 +629,7 @@ async function sendCancelNotice(order) {
     : order.cancelEmailStatus === 'accepted'
       ? `取消通知已寄出過。確定要再寄一次給 ${order.customerEmail} 嗎？`
       : `確定要寄送取消通知給 ${order.customerEmail} 嗎？`
-  if (!window.confirm(question)) return
+  if (!(await askConfirm({ message: question, confirmLabel: '寄出通知' }))) return
 
   noticeBusy.add(order.id)
   try {
@@ -640,7 +641,7 @@ async function sendCancelNotice(order) {
   } catch (error) {
     console.error(error)
     const refused = ['functions/permission-denied', 'functions/not-found', 'functions/failed-precondition', 'functions/invalid-argument']
-    toast.show(refused.includes(error?.code) && error.message ? error.message : '寄送狀態尚未確認，請再按一次（不會重複寄送）')
+    toast.error(refused.includes(error?.code) && error.message ? error.message : '寄送狀態尚未確認，請再按一次（不會重複寄送）')
   } finally {
     noticeBusy.delete(order.id)
   }

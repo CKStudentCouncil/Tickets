@@ -341,6 +341,7 @@
 </template>
 
 <script setup>
+import { askConfirm } from 'src/stores/confirm'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from 'src/stores/auth'
@@ -447,7 +448,7 @@ async function exportExcel() {
     saveAs(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), exportName('xlsx'))
   } catch (error) {
     console.error('Export statement Excel error:', error)
-    toast.show('Excel 下載失敗，請稍後再試')
+    toast.error('Excel 下載失敗，請稍後再試')
   } finally {
     exporting.value = false
   }
@@ -460,7 +461,7 @@ async function exportPdf() {
     await downloadElementAsPdf(statementSheet.value, exportName('pdf'))
   } catch (error) {
     console.error('Export statement PDF error:', error)
-    toast.show('PDF 下載失敗，請稍後再試')
+    toast.error('PDF 下載失敗，請稍後再試')
   } finally {
     exporting.value = false
   }
@@ -521,7 +522,7 @@ async function changeStatus(claim, select) {
   } catch (error) {
     console.error('Update reimbursement status error:', error)
     select.value = claim.status
-    toast.show('更新失敗，請稍後再試')
+    toast.error('更新失敗，請稍後再試')
   } finally {
     busyIds.delete(claim.id)
   }
@@ -538,7 +539,7 @@ async function changeCategory(claim, select) {
   } catch (error) {
     console.error('Update reimbursement category error:', error)
     select.value = REIMBURSEMENT_CATEGORIES.includes(claim.category) ? claim.category : ''
-    toast.show('更新失敗，請稍後再試')
+    toast.error('更新失敗，請稍後再試')
   } finally {
     busyIds.delete(claim.id)
   }
@@ -546,7 +547,7 @@ async function changeCategory(claim, select) {
 
 async function remove(claim) {
   const message = `確定要刪除「${claim.name}」的報帳 NT$ ${claimAmount(claim).toLocaleString()} 嗎？刪除後無法復原`
-  if (!window.confirm(message)) return
+  if (!(await askConfirm({ message: message, confirmLabel: '刪除報帳', destructive: true }))) return
 
   busyIds.add(claim.id)
   try {
@@ -555,7 +556,7 @@ async function remove(claim) {
     toast.show('已刪除')
   } catch (error) {
     console.error('Delete reimbursement error:', error)
-    toast.show('刪除失敗，請稍後再試')
+    toast.error('刪除失敗，請稍後再試')
   } finally {
     busyIds.delete(claim.id)
   }

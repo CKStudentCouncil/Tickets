@@ -5,6 +5,7 @@ import { ref } from 'vue'
 import { setInvalidOrder } from 'src/services/orderAdminService'
 import { useToastStore } from 'src/stores/toast'
 import { INVALID_NOTICE_FIELDS, INVALID_NOTICE_IN_FLIGHT } from 'src/utils/invalidOrders'
+import { askConfirm, askText } from 'src/stores/confirm'
 
 const NOTE_MAX = 200
 // the server's own words for what it refused
@@ -20,17 +21,19 @@ export function useInvalidOrder(patch) {
     const who = [order.id, order.customerName].filter(Boolean).join('・')
     let note = ''
     if (invalid) {
-      const answer = window.prompt(
-        `把 ${who} 標記為無效訂單？\n標記後這筆訂單不能領票，QR Code 會停用；請確認已另外寄出無效訂單通知\n\n備註（選填，例如怎麼寄出通知）：`,
-        ''
-      )
+      const answer = await askText({
+        message: `把 ${who} 標記為無效訂單？\n標記後這筆訂單不能領票，QR Code 會停用；請確認已另外寄出無效訂單通知`,
+        confirmLabel: '標記為無效',
+        destructive: true,
+        input: { label: '備註（選填，例如怎麼寄出通知）', maxlength: NOTE_MAX }
+      })
       if (answer === null) return
       note = answer.replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX)
     } else {
       const sending = INVALID_NOTICE_IN_FLIGHT.includes(order.invalidNoticeStatus)
         ? '；還沒寄出的無效訂單通知會一併取消（正在寄出的那一刻除外），也不會再讓訂單無效'
         : ''
-      if (!window.confirm(`解除 ${who} 的無效標記？\n解除後這筆訂單可以正常領票${sending}`)) return
+      if (!(await askConfirm({ message: `解除 ${who} 的無效標記？\n解除後這筆訂單可以正常領票${sending}`, confirmLabel: '解除無效' }))) return
     }
 
     busy.value = new Set([...busy.value, order.id])
@@ -41,7 +44,7 @@ export function useInvalidOrder(patch) {
       toast.show(invalid ? `${order.id} 已標記為無效訂單，不能領票` : `${order.id} 已解除無效，可以領票`)
     } catch (error) {
       console.error(error)
-      toast.show(REFUSED.includes(error?.code) && error.message ? error.message : '更新失敗，請檢查網路後重試')
+      toast.error(REFUSED.includes(error?.code) && error.message ? error.message : '更新失敗，請檢查網路後重試')
     } finally {
       busy.value = new Set([...busy.value].filter((id) => id !== order.id))
     }

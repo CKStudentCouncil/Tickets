@@ -381,11 +381,10 @@ defineExpose({
 .serial-box {
   --ok: #77bf8b;
   --warn: #e2c35b;
-  --bad: #e07f7f;
+  --bad: #e46868;
   --wait: #e4a468;
   --ink: #f2f0e9;
   --quiet: #9aa3ac;
-  --line: rgba(242, 240, 233, .14);
 
   display: flex;
   flex-direction: column;

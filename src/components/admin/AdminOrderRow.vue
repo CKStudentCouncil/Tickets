@@ -381,8 +381,8 @@ function onRowClick() {
 }
 
 .pill.alert {
-  border-color: rgba(201, 120, 120, 0.6);
-  background: rgba(201, 120, 120, 0.14);
+  border-color: rgba(228, 104, 104, 0.6);
+  background: rgba(228, 104, 104, 0.14);
   color: #e39a9a;
 }
 
@@ -482,7 +482,7 @@ function onRowClick() {
 }
 
 .detail-grid dt {
-  color: rgba(242, 240, 233, 0.45);
+  color: var(--text-3);
 }
 
 .detail-grid dd {

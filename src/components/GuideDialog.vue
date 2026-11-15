@@ -55,10 +55,6 @@ function next() {
 .guide {
   --surface: #0d1015;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
 
   width: min(100vw - 32px, 440px);
   padding: 28px 24px 24px;

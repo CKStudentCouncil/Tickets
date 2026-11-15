@@ -52,12 +52,12 @@
 
 .btn-outline.danger {
   color: var(--danger);
-  border-color: rgba(201, 120, 120, 0.3);
+  border-color: rgba(228, 104, 104, 0.3);
 }
 
 .btn-outline.danger:hover:not(:disabled) {
   border-color: var(--danger);
-  background: rgba(201, 120, 120, 0.06);
+  background: rgba(228, 104, 104, 0.06);
 }
 
 .btn:disabled,

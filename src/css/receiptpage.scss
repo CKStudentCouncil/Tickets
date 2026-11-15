@@ -127,15 +127,15 @@
   justify-content: center;
   gap: 10px;
   min-height: 56px;
-  border: 1px dashed rgba(231, 180, 123, .55);
-  background: rgba(231, 180, 123, .05);
+  border: 1px dashed rgba(228, 164, 104, .55);
+  background: rgba(228, 164, 104, .05);
   color: var(--ember);
   cursor: pointer;
   transition: background-color .2s ease, border-color .2s ease;
 
   span { color: inherit; font-size: 13px; letter-spacing: .06em; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  &:hover { border-color: var(--ember); background: rgba(231, 180, 123, .1); }
+  &:hover { border-color: var(--ember); background: rgba(228, 164, 104, .1); }
   &:focus-within { outline: 2px solid var(--ember); outline-offset: 3px; }
   &.disabled { opacity: .5; cursor: progress; }
 }

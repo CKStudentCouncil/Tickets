@@ -165,7 +165,7 @@ export function useSalesAnalytics({ year = null } = {}) {
       if (load === rowsLoad) previousRows.value = loaded
     } catch (error) {
       console.error('Sales report archive error:', error)
-      if (load === rowsLoad) toast.show(`${year} 年的資料載入失敗`)
+      if (load === rowsLoad) toast.error(`${year} 年的資料載入失敗`)
     } finally {
       if (load === rowsLoad) archiveLoading.value = false
     }
@@ -195,7 +195,7 @@ export function useSalesAnalytics({ year = null } = {}) {
       else compareYear.value = compared
     } catch (error) {
       console.error('Sales report archives error:', error)
-      toast.show('往年資料載入失敗')
+      toast.error('往年資料載入失敗')
     }
   }
 
@@ -317,7 +317,7 @@ export function useSalesAnalytics({ year = null } = {}) {
       return true
     } catch (error) {
       console.error('Sales import error:', error)
-      toast.show(error?.message || '匯入失敗，請再試一次')
+      toast.error(error?.message || '匯入失敗，請再試一次')
       return false
     } finally {
       importing.value = false

@@ -78,3 +78,10 @@ curl -s -o /dev/null -w '%{http_code}\n' https://tickets.cksc.tw/assets/admin/1/
 ```
 
 (The file names are in `dist/spa/_worker.js/staffFiles.js` after `yarn build`.)
+
+Every Pages deployment also stays at its own `<hash>.tickets.pages.dev`
+address, and those made before this worker (2026-11-14) serve the staff
+chunks as plain static files. Keep **Settings → General → Enable access
+policy** on in the Pages project, which puts those addresses behind
+Cloudflare Access, or delete the old deployments
+(`wrangler pages deployment delete`).

@@ -1,12 +1,6 @@
 .survey-page {
-  --void: #050608;
   --surface: #0d1015;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
-  --line-soft: rgba(242, 240, 233, .08);
 
   min-height: 100vh;
   padding: 120px 24px 110px;
@@ -234,7 +228,7 @@ textarea:focus {
 }
 
 textarea::placeholder {
-  color: rgba(154, 163, 172, .5);
+  color: var(--text-3);
 }
 
 .primary-button {

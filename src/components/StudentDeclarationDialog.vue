@@ -128,10 +128,6 @@ function agree() {
 .declaration {
   --surface: #0d1015;
   --surface-soft: #161b22;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
-  --line: rgba(242, 240, 233, .14);
 
   width: min(100vw - 32px, 520px);
   max-height: 90vh;

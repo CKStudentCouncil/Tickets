@@ -3,18 +3,14 @@
    (functions/templates/guestInvitation.js): the stub previews that ticket */
 
 .guest-page {
-  --void: #050608;
   --charcoal: #11151a;
   --field: #0b0e12;
-  --lunar: #9aa3ac;
   --white: #f2f0e9;
   --ink: #16110a;
   --line: rgba(242, 240, 233, 0.12);
   --line-strong: rgba(242, 240, 233, 0.22);
   // input outlines: 3.25:1 on --field
   --field-line: rgba(242, 240, 233, 0.38);
-  --ember: #e4a468;
-  --danger: #e2645a;
 
   width: min(1040px, calc(100% - clamp(32px, 8vw, 120px)));
   margin: 0 auto;

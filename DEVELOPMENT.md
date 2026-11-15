@@ -265,7 +265,7 @@ firebase deploy --project <project-id> --only firestore:rules,functions
 firebase deploy --project <project-id> --only firestore:indexes
 ```
 
-`firebase.json` also contains Firebase Hosting configuration for `dist/spa`, but the checked-in frontend publishing workflow uses Cloudflare Pages. Firebase Hosting has no worker, so the staff pages would not load there. Choose explicit deployment targets for the change being released.
+**Never deploy the site to Firebase Hosting.** It has no worker, so the staff pages' code would be public there. `firebase.json` points Hosting at `hosting-redirect/` instead: `cksc-ticket.web.app` and `cksc-ticket.firebaseapp.com` only redirect to `tickets.cksc.tw`. Hosting can't be turned off, since sign-in uses `cksc-ticket.firebaseapp.com/__/auth/`, which Firebase serves before the redirect. After changing it, check that Google sign-in on the site still works. Static response headers (HSTS, framing) are in [public/_headers](public/_headers).
 
 ## Troubleshooting
 

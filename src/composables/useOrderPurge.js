@@ -45,7 +45,7 @@ async function downloadBackup(orders, others, exportedBy) {
 // records (which stay), then purgeOrders archives exactly those orders to
 // salesArchives, deletes them with their stock release and writes
 // systemLogs. Nothing is deleted unless the backup and the archive succeed.
-export function useOrderPurge({ showToast, staffName }) {
+export function useOrderPurge({ showToast, showError = showToast, staffName }) {
   const open = ref(false)
   const phase = ref('confirm') // confirm | running | done | failed
   const typed = ref('')
@@ -213,7 +213,7 @@ export function useOrderPurge({ showToast, staffName }) {
     phase.value = 'failed'
     waiting.value = false
     error.value = message || '清除失敗，請重試'
-    showToast(error.value)
+    showError(error.value)
   }
 
   async function callServer({ orderIds } = {}) {

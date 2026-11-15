@@ -1,63 +1,4 @@
-:root {
-  --ink: #1d1d1f;
-  --muted: #6e6e73;
-  --canvas: #f5f5f7;
-  --surface: #ffffff;
-  --line: #e5e5e7;
-  --link: #06c;
-  --success: #19703a;
-  --danger: #a12622;
-}
-
-/* =========================================================
-   GLOBAL
-   ========================================================= */
-
-* {
-  box-sizing: border-box;
-}
-
-html {
-  background: #050608;
-  scroll-behavior: smooth;
-}
-
-body {
-  margin: 0;
-  background: #050608;
-  color: #f2f0e9;
-  font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    "SF Pro TC",
-    "PingFang TC",
-    "Noto Sans TC",
-    "Microsoft JhengHei",
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 3px solid rgba(228, 164, 104, 0.28);
-  outline-offset: 3px;
-}
-
-::selection {
-  background: rgba(228, 164, 104, 0.18);
-}
-
+/* Account page; the site-wide reset, palette and focus ring are in app.scss */
 
 /* =========================================================
    ACCOUNT PAGE
@@ -72,7 +13,7 @@ textarea:focus-visible {
   --account-ember: #e4a468;
   --account-line: rgba(242, 240, 233, 0.14);
   --account-line-soft: rgba(242, 240, 233, 0.08);
-  --account-danger: #c97878;
+  --account-danger: #e46868;
 
   min-height: 100vh;
 
@@ -125,9 +66,8 @@ textarea:focus-visible {
 
   gap: 32px;
 
-  padding-bottom: 34px;
-
-  border-bottom: 1px solid var(--account-line);
+  /* no line under the heading: the stats strip below draws its own */
+  padding-bottom: 0;
 }
 
 .account-page .header-row h1 {
@@ -270,13 +210,13 @@ textarea:focus-visible {
    ========================================================= */
 
 .account-page .btn-outline.danger-outline {
-  border-color: rgba(201, 120, 120, 0.28);
+  border-color: rgba(228, 104, 104, 0.28);
   color: var(--account-danger);
 }
 
 .account-page .btn-outline.danger-outline:hover {
-  border-color: rgba(201, 120, 120, 0.65);
-  background: rgba(201, 120, 120, 0.04);
+  border-color: rgba(228, 104, 104, 0.65);
+  background: rgba(228, 104, 104, 0.04);
 }
 
 
@@ -293,6 +233,7 @@ textarea:focus-visible {
 
   margin-top: 42px;
 
+  /* a framed strip: its dividers run from the top line to the bottom one */
   border-top: 1px solid var(--account-line-soft);
   border-bottom: 1px solid var(--account-line-soft);
 }
@@ -344,11 +285,7 @@ textarea:focus-visible {
    ========================================================= */
 
 .account-page .panel {
-  margin-top: 52px;
-
-  padding-top: 30px;
-
-  border-top: 1px solid var(--account-line-soft);
+  margin-top: 44px;
 }
 
 
@@ -883,9 +820,6 @@ textarea:focus-visible {
       72px;
   }
 
-  .account-page .header-row {
-    padding-bottom: 26px;
-  }
 
   .account-page .header-row h1 {
     font-size: 2rem;
@@ -932,7 +866,10 @@ textarea:focus-visible {
     font-size: 25px;
   }
 
+  /* to the screen's edges on both sides: width auto, not the column's
+     100%, or the negative margins only slide it left */
   .account-page .table-wrap {
+    width: auto;
     margin-right: -18px;
     margin-left: -18px;
 

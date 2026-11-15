@@ -1,6 +1,6 @@
 <template>
   <div class="desk-page">
-    <main class="desk-content">
+    <div class="desk-content">
       <header class="page-heading">
         <div class="heading-topline">
           <p class="eyebrow">領票服務 <span>／ CHECK-IN DESK</span></p>
@@ -85,7 +85,7 @@
       </div>
 
       <router-link :to="{ name: 'admin-scan' }" class="desk-link">改用這台裝置的相機領票 →</router-link>
-    </main>
+    </div>
   </div>
 </template>
 
@@ -236,15 +236,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .desk-page {
-  --void: #050608;
   --surface-soft: #11151b;
-  --lunar: #9aa3ac;
-  --off-white: #f2f0e9;
-  --ember: #e4a468;
   --ok: #77bf8b;
-  --line: rgba(242, 240, 233, .14);
-  --line-soft: rgba(242, 240, 233, .08);
-  --danger: #c97878;
 
   min-height: 100vh;
   padding: 104px 16px 100px;
@@ -489,7 +482,7 @@ onBeforeUnmount(() => {
 
 .recent-empty {
   margin: 0 4px;
-  color: rgba(242, 240, 233, .35);
+  color: var(--text-3);
   font-size: 13px;
 }
 
