@@ -345,6 +345,13 @@
     1px solid var(--line-soft);
 }
 
+/* its own bottom line is enough: the actions below don't draw a second */
+.empty-state + .actions {
+  margin-top: 40px;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .empty-state h2 {
   margin: 0 0 14px;
 

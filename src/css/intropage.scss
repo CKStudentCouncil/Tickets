@@ -212,6 +212,13 @@ h1 {
   font-size: 13px;
 }
 
+/* its own bottom line is enough: the actions below don't draw a second */
+.story-state + .actions {
+  margin-top: 40px;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .story-state.empty {
   flex-direction: column;
 

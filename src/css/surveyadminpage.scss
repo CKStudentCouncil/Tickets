@@ -610,11 +610,12 @@
     flex: 0 0 auto;
   }
 
-  /* to both edges: width auto, not the column's 100% (it only slid left) */
+  /* to both edges: width auto, not the column's 100% (it only slid left),
+     pulled out by exactly the page's side padding */
   .quick-nav {
     width: auto;
-    margin-right: -18px;
-    margin-left: -18px;
+    margin-right: calc(-1 * var(--gutter, 18px));
+    margin-left: calc(-1 * var(--gutter, 18px));
     padding-left: 8px;
   }
 
@@ -707,6 +708,7 @@
 
 @media (max-width: 430px) {
   .survey-admin-page {
+    --gutter: 14px;
     padding-right: 14px;
     padding-left: 14px;
   }
