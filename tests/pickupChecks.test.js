@@ -191,6 +191,19 @@ test('unpaid, with the QR code and the card: paid at the desk and collected, by 
   assert.equal(other.request.markPaid, undefined)
 })
 
+test('unpaid, no card scanned but checked another way: staff are told to call an admin', () => {
+  const unpaid = { ...early, paid: false, finalTotal: 800 }
+  const staff = check(unpaid, { scans: { code: 'code-1' }, exceptions: { id: { method: 'kuclass', note: '' } } })
+  assert.equal(states(staff).id, 'excepted')
+  assert.equal(staff.canCollect, false)
+  assert.equal(staff.label, '沒掃到學生證，需管理員收款並領票')
+  assert.match(staff.rows[0].text, /請管理員收款 NT\$ 800並領票/)
+  // a 友校 student whose card is looked at, confirmed on 酷課雲
+  const other = check({ ...priorityOther, customerEmail: 'd11431601@gapps.fg.tp.edu.tw', school: '北一女中', paid: false, finalTotal: 800 }, { scans: { code: 'code-1' }, exceptions: { id: { method: 'kuclass', note: '' } } })
+  assert.equal(other.canCollect, false)
+  assert.equal(other.label, '沒掃到學生證，需管理員收款並領票')
+})
+
 test('unpaid, collected by an admin: one button takes the money and collects', () => {
   const unpaid = { ...early, paid: false, finalTotal: 700 }
   // no student card: another check, then 收款，領票 in one press

@@ -94,6 +94,11 @@ export const BUYER_TYPES = { STUDENT: 'student', PUBLIC: 'public' }
 // super_admin can. Keep in sync with src/data/roles.js and firestore.rules
 export const ROLE_RANK = { manager: 1, admin: 2, super_admin: 3, developer: 4 }
 
+// 領票的例外 (收款／標記付款、沒帶 QR Code、強制領票、撤銷領票): 友校幹部 do
+// them as well as 建班幹部, as door staff are often 友校幹部 alone. Keep in
+// sync with PICKUP_OVERRIDE_ROLE in src/data/roles.js
+export const PICKUP_OVERRIDE_RANK = ROLE_RANK.manager
+
 // 學弟登記賣票: tickets one registration may take (a seller sold 120 last
 // year), and one pickup may record (sellerPickups). Keep in sync with
 // src/data/sellerGuide.js and firestore.rules

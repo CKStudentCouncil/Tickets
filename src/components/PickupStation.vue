@@ -57,7 +57,7 @@
         :order="current.order"
         :checks="checks"
         :scans="current.scans"
-        :is-admin="auth.isAdmin"
+        :is-admin="auth.canOverridePickup"
         :busy="busy"
         :error="panelError"
         :clearable="!fixed"
@@ -454,7 +454,7 @@ const checks = computed(() => current.value && pickupChecks(current.value.order,
   ticketTypes: ticketTypes.value,
   scans: current.value.scans,
   exceptions: current.value.exceptions,
-  isAdmin: auth.isAdmin,
+  isAdmin: auth.canOverridePickup,
   idCardCamera: props.camera && readsAnyIdCard.value,
   serials: current.value.order.delivered ? null : panelSerialRows.value
 }))

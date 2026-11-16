@@ -118,11 +118,12 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
     // collecting money here is part of the job, not a problem
     const pay = { key: 'paid', title: '付款', state: 'pay' }
     if (autoPay) pay.text = `收款${money}；按領票時會一併標記已付款`
-    else {
-      pay.text = cardPossible
-        ? `尚未付款：QR Code 和學生證都掃到後，收款${money}就會一併標記付款並領票；其他情況請管理員處理`
-        : `尚未付款：請管理員登入，收款${money}後按「收款，領票」`
-    }
+    else if (!cardPossible) pay.text = `尚未付款：請管理員登入，收款${money}後按「收款，領票」`
+    // no card scanned but checked another way (酷課雲 etc.): only an admin
+    // takes the money, so say so instead of waiting for a card that is not here
+    else if (idException) {
+      pay.text = `尚未付款，又沒掃到學生證：請管理員收款${money}並領票（或請對方出示學生證掃描，就能自己收款領票）`
+    } else pay.text = `尚未付款：QR Code 和學生證都掃到後，收款${money}就會一併標記付款並領票；其他情況請管理員處理`
     rows.push(pay)
   }
 
@@ -210,7 +211,7 @@ export function pickupChecks(order, { ticketTypes = [], scans = {}, exceptions =
   if (order.delivered) label = '已領票'
   else if (waitingPay && !cardPossible) label = '等待收款'
   else if (!qrOk) label = qr.state === 'bad' && code ? 'QR Code 不符，不能領票' : '等待掃描 QR Code'
-  else if (waitingPay) label = cardOk ? '等待收款' : '等待掃描學生證'
+  else if (waitingPay) label = cardOk ? '等待收款' : idRow?.state === 'excepted' ? '沒掃到學生證，需管理員收款並領票' : '等待掃描學生證'
   else if (!idOk) label = idRow.state === 'look' ? '請確認學生證' : '等待掃描學生證'
   else if (!idCardOk) label = '等待核對身分證或健保卡'
   else if (serialsMissing.length) label = '請登記紙本票號'
