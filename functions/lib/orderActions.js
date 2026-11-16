@@ -2,7 +2,7 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
-import { REGION, ROLE_RANK } from './constants.js'
+import { PICKUP_OVERRIDE_RANK, REGION, ROLE_RANK } from './constants.js'
 import { ORDER_ID_PATTERN, isInvalidOrder } from './orderValidation.js'
 import { cardMatchesEmail, cleanStudentId, requiresIdCard, requiresStudentCard, ticketTypeMap } from './studentCards.js'
 import { missingSerials, sameSerials, serialDuplicates, serialKeysOf, serialsInput, serialsOf } from './ticketSerials.js'
@@ -157,7 +157,7 @@ function idCardCheck({ data, order, override }, ticketTypes) {
 // (idCardCheck). Either may come first at the desk; all arrive together here.
 function verifyDelivery({ data, input, order, rank }, ticketTypes) {
   if (!input.value) {
-    if (rank < ROLE_RANK.admin) throw new HttpsError('permission-denied', '只有管理員可以重設領票狀態')
+    if (rank < PICKUP_OVERRIDE_RANK) throw new HttpsError('permission-denied', '權限不足，無法重設領票狀態')
     return { codeVerification: 'not_required', overrideReason: requireOverrideReason(data) }
   }
   // 無效訂單 (invalidOrders.js): no QR code, card or admin override collects
@@ -167,7 +167,8 @@ function verifyDelivery({ data, input, order, rank }, ticketTypes) {
     throw new HttpsError('failed-precondition', `此訂單為無效訂單（已寄出${notice}），不得領票；如已確認可以領票，請總召解除無效`)
   }
 
-  const isAdmin = rank >= ROLE_RANK.admin
+  // 友校幹部 too (PICKUP_OVERRIDE_RANK)
+  const isAdmin = rank >= PICKUP_OVERRIDE_RANK
   const studentId = cleanStudentId(data.studentId)
   const cardOk = data.studentCardChecked === true && cardMatchesEmail(order.customerEmail, studentId)
   const codeOk = typeof data.ticketCode === 'string' && typeof order.ticketCode === 'string' && !!order.ticketCode && data.ticketCode === order.ticketCode
@@ -294,6 +295,7 @@ export const updateOrderSerials = functions.region(REGION).https.onCall(async (d
 
 export const updateOrderPayment = functions.region(REGION).https.onCall((data, context) =>
   changeStatus(data, context, {
-    field: 'paid', expectedField: 'expectedPaid', prefix: 'payment', minRole: 'admin'
+    // 友校幹部 too (PICKUP_OVERRIDE_RANK)
+    field: 'paid', expectedField: 'expectedPaid', prefix: 'payment', minRole: 'manager'
   })
 )

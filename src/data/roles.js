@@ -13,6 +13,10 @@ export const STAFF_ROLES = [
   { value: 'developer', label: '開發者', rank: 4 }
 ]
 
+// 領票的例外 (收款／標記付款、沒帶 QR Code、強制領票、撤銷領票): 友校幹部 do
+// them as well as 建班幹部. PICKUP_OVERRIDE_RANK in functions/lib/constants.js
+export const PICKUP_OVERRIDE_ROLE = 'manager'
+
 export const ROLE_RANK = Object.fromEntries(STAFF_ROLES.map((r) => [r.value, r.rank]))
 
 export function isStaffRole(role) {

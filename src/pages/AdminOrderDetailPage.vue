@@ -222,8 +222,8 @@
             v-else
             type="button"
             class="btn-sm muted"
-            :disabled="!auth.isAdmin || changingStatus || loading || loadError"
-            :title="auth.isAdmin ? '' : '需管理員'"
+            :disabled="!auth.canOverridePickup || changingStatus || loading || loadError"
+            :title="auth.canOverridePickup ? '' : '需管理員'"
             @click="askDelivery(false)"
           >
             標記未領票
@@ -253,7 +253,7 @@
           <p v-if="order.paymentUpdatedByName" class="status-note">
             {{ order.paymentUpdatedByName }}<template v-if="order.paymentUpdatedAt">・{{ formatDateTime(order.paymentUpdatedAt) }}</template>
           </p>
-          <template v-if="auth.isAdmin && !order.complimentary">
+          <template v-if="auth.canOverridePickup && !order.complimentary">
             <button v-if="!order.paid" type="button" class="btn-sm" :disabled="changingStatus || loading || loadError" @click="setPaid(true)">
               標記已付款
             </button>
@@ -472,7 +472,7 @@ const markDeliveredBlock = computed(() => {
   // updateOrderDelivery refuses it too
   if (isInvalidOrder(current)) return '無效訂單，不得領票'
   if (current.paid !== true && current.complimentary !== true) return '要先標記已付款'
-  if (!auth.isAdmin && !codeMatches.value) return '需管理員，或用手機相機掃這張票的 QR Code 開啟這頁'
+  if (!auth.canOverridePickup && !codeMatches.value) return '需管理員，或用手機相機掃這張票的 QR Code 開啟這頁'
   return ''
 })
 const canMarkDelivered = computed(() => !markDeliveredBlock.value)
@@ -584,7 +584,7 @@ async function markDelivered() {
   const current = order.value
   const delivered = deliveryDialog.delivered
   if (!current || changingStatus.value || loading.value || loadError.value || Boolean(current.delivered) === delivered) return
-  if (delivered ? !canMarkDelivered.value : !auth.isAdmin) return
+  if (delivered ? !canMarkDelivered.value : !auth.canOverridePickup) return
   const reason = deliveryDialog.needsReason ? deliveryDialog.reason.trim() : ''
   if (deliveryDialog.needsReason && !reason) return
   if (delivered && deliverySerialsMissing.value.length) return
@@ -614,7 +614,7 @@ async function markDelivered() {
 }
 
 async function setPaid(paid) {
-  if (!auth.isAdmin || !order.value || changingStatus.value || loading.value || loadError.value || Boolean(order.value.paid) === paid) return
+  if (!auth.canOverridePickup || !order.value || changingStatus.value || loading.value || loadError.value || Boolean(order.value.paid) === paid) return
   changingStatus.value = true
   statusError.value = ''
   const id = order.value.id
