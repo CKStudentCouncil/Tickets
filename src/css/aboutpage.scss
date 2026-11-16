@@ -47,11 +47,12 @@ h1 {
   color: var(--off-white);
 }
 
-.content-card > p {
+// :not(.eyebrow): this selector outranks .eyebrow and was overriding its size and colour
+.content-card > p:not(.eyebrow) {
   margin: 0 0 16px;
   font-size: 14.5px;
   line-height: 1.8;
-  color: rgba(242, 240, 233, 0.65);
+  color: var(--text-2);
   max-width: 56ch;
 }
 
@@ -63,17 +64,13 @@ h1 {
 }
 
 h2 {
-  margin: 0 0 12px;
+  margin: 0 0 20px;
   font-family: 'Noto Sans TC', 'Manrope', sans-serif;
   font-size: 1.15rem;
+  // set here: Quasar's global h2 line-height is 60px
+  line-height: 1.4;
   font-weight: 700;
   color: var(--off-white);
-}
-
-.contact-section > p {
-  margin: 0 0 20px;
-  font-size: 13.5px;
-  color: rgba(242, 240, 233, 0.55);
 }
 
 .contact-section ul,
@@ -88,7 +85,7 @@ h2 {
 
 .contact-section li {
   font-size: 13.5px;
-  color: rgba(242, 240, 233, 0.7);
+  color: var(--text-2);
 }
 
 .mono {
@@ -96,12 +93,15 @@ h2 {
   font-size: 12.5px;
   color: var(--ember);
   letter-spacing: 0.01em;
+  text-decoration: none;
+  text-underline-offset: 3px;
 }
+a.mono:hover { text-decoration: underline; }
 
 .team-member {
   margin-top: 24px;
 
-  &:first-child { margin-top: 0; }
+  h2 + & { margin-top: 0; }
 }
 
 .member-name {
@@ -113,7 +113,41 @@ h2 {
 
 .team-member li {
   font-size: 13px;
-  color: rgba(242, 240, 233, 0.55);
+  color: var(--text-3);
+}
+
+/* Maintainers: one centered line of names, dot-separated, wrapping between people */
+.maintainers {
+  text-align: center;
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+  }
+
+  li {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+
+  li:not(:last-child)::after {
+    content: '·';
+    margin: 0 10px;
+    color: var(--text-3);
+  }
+}
+
+.cohort {
+  margin-right: 6px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .actions {
@@ -126,12 +160,14 @@ h2 {
   border-top: 1px solid var(--line-soft);
 }
 
+/* Both button styles: same line-height and a 1px border, so they line up at one height */
 .primary-button {
   padding: 13px 24px;
-  border: none;
+  border: 1px solid transparent;
   background: var(--ember);
   color: #16110a;
   font: 700 13px 'Manrope', sans-serif;
+  line-height: 20px;
   letter-spacing: 0.04em;
   cursor: pointer;
   transition: background .3s ease;
@@ -148,6 +184,7 @@ h2 {
   color: var(--off-white);
   font-size: 12.5px;
   font-weight: 600;
+  line-height: 20px;
   letter-spacing: 0.02em;
   text-decoration: none;
   transition: border-color .3s ease, background .3s ease;
