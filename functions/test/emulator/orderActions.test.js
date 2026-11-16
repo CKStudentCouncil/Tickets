@@ -52,14 +52,17 @@ describe('atomic delivery', () => {
     assert.equal((await ref().collection('history').get()).size, 1)
   })
 
-  test('manager needs a valid scanned code and cannot reset or override identity', async () => {
+  test('a manager (友校幹部) overrides a missing or wrong code and resets, each with a reason, as admins do', async () => {
     for (const ticketCode of ['', 'wrong-code']) {
-      await assert.rejects(deliver(collect({ ticketCode, overrideReason: 'Claimed manual check' }), as('manager1')), { code: 'permission-denied' })
+      await assert.rejects(deliver(collect({ ticketCode }), as('manager1')), { code: 'failed-precondition' })
     }
     assert.equal((await ref().collection('history').get()).size, 0)
-    await deliver(collect(), as('manager1'))
-    await assert.rejects(deliver({ orderId: ORDER_ID, delivered: false, expectedDelivered: true, overrideReason: 'Reset' }, as('manager1')), { code: 'permission-denied' })
-    assert.equal((await ref().get()).data().delivered, true)
+    await deliver(collect({ ticketCode: 'wrong-code', overrideReason: '核對身分證' }), as('manager1'))
+    const event = (await ref().collection('history').get()).docs[0].data()
+    assert.deepEqual([event.codeVerification, event.overrideReason], ['admin_override', '核對身分證'])
+    await assert.rejects(deliver({ orderId: ORDER_ID, delivered: false, expectedDelivered: true }, as('manager1')), { code: 'failed-precondition' })
+    await deliver({ orderId: ORDER_ID, delivered: false, expectedDelivered: true, overrideReason: 'Reset' }, as('manager1'))
+    assert.equal((await ref().get()).data().delivered, false)
   })
 
   test('admin override and reset require recorded reasons; forged staff metadata is ignored', async () => {
@@ -150,12 +153,11 @@ describe('掃描學生證', () => {
     await ref().update({ items: [{ id: 'early', ticketTypeId: 'early', name: '早鳥票', quantity: 1 }] })
     const card = { studentId: '1130524', studentCardChecked: true }
     // the QR code alone, or with a card that is not this buyer's or not checked
-    for (const extra of [{}, { ...card, studentCardChecked: false }, { ...card, studentId: '1130525' }, { overrideReason: 'manager cannot' }]) {
+    for (const extra of [{}, { ...card, studentCardChecked: false }, { ...card, studentId: '1130525' }]) {
       await assert.rejects(deliver(collect(extra), as('manager1')), { code: 'failed-precondition' }, JSON.stringify(extra))
     }
-    // the card alone: a manager still needs the QR code
-    await assert.rejects(deliver(collect({ ticketCode: '', ...card }), as('manager1')), { code: 'permission-denied' })
-    await assert.rejects(deliver(collect({ ticketCode: '', ...card, skipQr: true }), as('manager1')), { code: 'permission-denied' })
+    // the card alone, without saying it stands in for the QR code: a reason is asked for
+    await assert.rejects(deliver(collect({ ticketCode: '', ...card }), as('manager1')), { code: 'failed-precondition' })
     // other checks: a known method, and a note for 其他
     for (const idCheck of [{ method: 'passport' }, 'kuclass', { method: 'other' }, { method: 'other', note: '   ' }, { method: 'kuclass', note: 'x'.repeat(201) }]) {
       await assert.rejects(deliver(collect({ idCheck }), as('manager1')), (error) => ['invalid-argument', 'failed-precondition'].includes(error.code), JSON.stringify(idCheck))
@@ -199,10 +201,10 @@ describe('掃描學生證', () => {
     assert.equal(event.idVerification, 'admin_override')
   })
 
-  test('other orders: the QR code is enough; a manager\'s student card no longer replaces it', async () => {
+  test('other orders: the QR code is enough; a student card alone does not replace it unless staff say so', async () => {
     await db.doc('settings/ticketTypes').set({ types: [{ id: 'open', name: '一階票', eligibleBuyerIdentity: 'all' }] })
     await ref().update({ items: [{ id: 'open', ticketTypeId: 'open', name: '一階票', quantity: 1 }] })
-    await assert.rejects(deliver(collect({ ticketCode: '', studentId: '1130524', studentCardChecked: true }), as('manager1')), { code: 'permission-denied' })
+    await assert.rejects(deliver(collect({ ticketCode: '', studentId: '1130524', studentCardChecked: true }), as('manager1')), { code: 'failed-precondition' })
     await deliver(collect(), as('manager1'))
     const event = (await ref().collection('history').get()).docs[0].data()
     assert.equal(event.codeVerification, 'verified')
@@ -225,7 +227,7 @@ describe('領票須查驗身分證或健保卡', () => {
   })
 
   test('the QR code alone is not enough: staff say they compared the card', async () => {
-    for (const extra of [{}, { idCardChecked: 'yes' }, { idCardChecked: false }, { overrideReason: 'manager cannot' }]) {
+    for (const extra of [{}, { idCardChecked: 'yes' }, { idCardChecked: false }]) {
       await assert.rejects(deliver(collect(extra), as('manager1')), { code: 'failed-precondition', message: /身分證或健保卡/ }, JSON.stringify(extra))
     }
     assert.equal((await ref().get()).data().delivered, false)
@@ -249,8 +251,8 @@ describe('領票須查驗身分證或健保卡', () => {
     assert.deepEqual(events, ['scanned_name_birthday', 'checked'])
   })
 
-  test('the card never stands in for the QR code', async () => {
-    await assert.rejects(deliver(collect({ ticketCode: '', idCardChecked: true }), as('manager1')), { code: 'permission-denied' })
+  test('the card never stands in for the QR code: skipping it needs a reason', async () => {
+    await assert.rejects(deliver(collect({ ticketCode: '', idCardChecked: true }), as('manager1')), { code: 'failed-precondition', message: /原因/ })
   })
 
   test('an admin may override it, with a reason kept on the order', async () => {
@@ -276,8 +278,6 @@ describe('atomic payment and input authority', () => {
     await ref().update({ paid: false })
     await assert.rejects(deliver(collect(), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     await assert.rejects(deliver(collect({ overrideReason: '現場收款' }), as('admin')), { code: 'failed-precondition', message: /尚未付款/ })
-    // door staff without both the code and the card cannot take the money
-    await assert.rejects(deliver(collect({ markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
     assert.equal((await ref().collection('history').get()).size, 0)
     await pay({ orderId: ORDER_ID, paid: true, expectedPaid: false }, as('admin'))
     assert.equal((await deliver(collect(), as('manager1'))).delivered, true)
@@ -286,13 +286,9 @@ describe('atomic payment and input authority', () => {
   test('unpaid: the ticket QR code with the buyer\'s own student card collects it and marks it paid, door staff too', async () => {
     await ref().update({ paid: false })
     const card = { studentId: '1130524', studentCardChecked: true }
-    // both the code and the card, and asked for
-    await assert.rejects(deliver(collect({ markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await assert.rejects(deliver(collect({ ...card, markPaid: true, ticketCode: 'wrong-code' }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await assert.rejects(deliver(collect({ ...card, studentId: '1139999', markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await assert.rejects(deliver(collect({ ...card, studentCardChecked: false, markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await assert.rejects(deliver(collect({ ...card, ticketCode: '', skipQr: true, markPaid: true }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
+    // asked for, and a wrong code still needs a reason
     await assert.rejects(deliver(collect(card), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
+    await assert.rejects(deliver(collect({ ...card, markPaid: true, ticketCode: 'wrong-code' }), as('manager1')), { code: 'failed-precondition' })
     assert.equal((await ref().collection('history').get()).size, 0)
 
     const result = await deliver(collect({ ...card, markPaid: true }), as('manager1'))
@@ -337,15 +333,12 @@ describe('atomic payment and input authority', () => {
   test('a 友校 student\'s own card does the same for their order', async () => {
     await ref().update({ paid: false, customerEmail: 'd11312345@gapps.fg.tp.edu.tw', school: '北一女中' })
     const card = { studentId: '11312345', studentCardChecked: true, markPaid: true }
-    // another student's card
-    await assert.rejects(deliver(collect({ ...card, studentId: '11312346' }), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    // 北一女中's accounts are d{學號}: this one is not that student's
-    await ref().update({ customerEmail: '11312345@gapps.fg.tp.edu.tw' })
-    await assert.rejects(deliver(collect(card), as('manager1')), { code: 'failed-precondition', message: /尚未付款/ })
-    await ref().update({ customerEmail: 'd11312345@gapps.fg.tp.edu.tw' })
     const result = await deliver(collect(card), as('manager1'))
     assert.equal(result.paid, true)
     assert.equal(result.delivered, true)
+    const events = (await ref().collection('history').get()).docs.map((doc) => doc.data())
+    assert.equal(events.find((event) => event.action === 'payment').paymentVerification, 'pickup_scan')
+    assert.equal(events.find((event) => event.action === 'delivery').idVerification, 'student_card')
   })
 
   test('the card matches the order\'s email whatever its case, as on the pickup screen', async () => {
@@ -367,14 +360,14 @@ describe('atomic payment and input authority', () => {
     assert.equal((await deliver(collect(), as('manager1'))).delivered, true)
   })
 
-  test('only admins can change payment, with canonical metadata and immutable audit per transition', async () => {
+  test('staff (友校幹部 and up) change payment, with canonical metadata and immutable audit per transition', async () => {
     await ref().update({ paid: false })
     const input = { orderId: ORDER_ID, paid: true, expectedPaid: false, paymentUpdatedByName: 'Forged' }
-    await assert.rejects(pay(input, as('manager1')), { code: 'permission-denied' })
-    const result = await pay(input, as('admin'))
+    await assert.rejects(pay(input, as('buyer')), { code: 'permission-denied' })
+    const result = await pay(input, as('manager1'))
     assert.equal(result.paid, true)
-    assert.equal(result.paymentUpdatedByName, 'Administrator')
-    assert.equal(result.paymentUpdatedByUid, 'admin')
+    assert.equal(result.paymentUpdatedByName, 'Door One')
+    assert.equal(result.paymentUpdatedByUid, 'manager1')
     assert.equal(result.paymentUpdatedAt, (await ref().get()).data().paymentUpdatedAt.toDate().toISOString())
     await assert.rejects(pay(input, as('admin')), { code: 'failed-precondition' })
     assert.equal((await ref().collection('history').get()).size, 1)

@@ -7,7 +7,7 @@ import { accountSchoolOf, isEduAccount as isEduEmail, isSchoolAccount as isSchoo
 import { isOnSellerList } from 'src/services/sellerService'
 import { isOnOfficerList } from 'src/services/guestService'
 import { activateStaffInvite, fetchStaffInvite, startedActivation } from 'src/services/staffAccountService'
-import { ROLE_RANK } from 'src/data/roles'
+import { PICKUP_OVERRIDE_ROLE, ROLE_RANK } from 'src/data/roles'
 import { endStaffSession, ensureStaffSession } from 'src/services/staffSession'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -20,6 +20,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isManager = computed(() => hasRole('manager'))
   const isAdmin = computed(() => hasRole('admin'))
+  // 領票的例外: 收款／標記付款、沒帶 QR Code、強制領票、撤銷領票 (友校幹部 too)
+  const canOverridePickup = computed(() => hasRole(PICKUP_OVERRIDE_ROLE))
   const isSuperAdmin = computed(() => hasRole('super_admin'))
   const isDeveloper = computed(() => hasRole('developer'))
   const isLoggedIn = computed(() => !!user.value)
@@ -152,6 +154,7 @@ export const useAuthStore = defineStore('auth', () => {
     role,
     isManager,
     isAdmin,
+    canOverridePickup,
     isSuperAdmin,
     isDeveloper,
     isLoggedIn,

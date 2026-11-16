@@ -31,7 +31,7 @@ const ID_CARD_VERIFICATION = {
   scanned_name: '掃描身分證／健保卡（姓名）',
   admin_override: '管理員略過身分證／健保卡'
 }
-const PAYMENT_VERIFICATION = { pickup_scan: '領票時現場收款', pickup_admin: '管理員領票時現場收款' }
+const PAYMENT_VERIFICATION = { pickup_scan: '領票時現場收款', pickup_admin: '領票時現場收款（例外處理）' }
 
 // 一售票 No. 0124–0125、二售票 No. 0031
 export function serialGroupsText(groups) {
