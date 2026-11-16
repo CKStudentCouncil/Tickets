@@ -127,7 +127,7 @@ import { CARD_ID_CORNER, CARD_ID_PATTERN, cleanStudentId, repairCardId } from 's
 import { acquireCamera, releaseCamera } from 'src/utils/camera'
 import { cameraErrorMessage, createDecoder, listCameras } from 'src/utils/qrScanner'
 import { createStudentIdReader } from 'src/utils/studentIdOcr'
-import { createIdCardReader, framedCard, idCardRead, nameCanBeRead } from 'src/utils/idCardOcr'
+import { createIdCardReader, framedCard, idCardRead, idCardSeen, nameCanBeRead } from 'src/utils/idCardOcr'
 
 // The check-in camera: reads 建中 student cards (`card`), ticket QR codes
 // (`qr`), or both at once, so staff can scan either first. While the order
@@ -328,10 +328,14 @@ function snapshot() {
 // idle | loading | ready | failed: its reader, loaded when an order first needs it
 let idEngine = 'idle'
 let idReader = null
-// what the frames so far had of the order's name and birthday, and what was
-// last handed over for it
+// what the frames so far had of the order's name and birthday (idCardSeen:
+// the name's letters are gathered over the frames, as a reflection hides
+// one here and another there), and what was last handed over for it
 let idSeen = { name: false, birthday: false }
 let idSent = ''
+// the last frame's card was held in a reflection and not all was read
+let idGlare = false
+const GLARE_HINT = '證件反光，請稍微傾斜'
 const idKey = () => (props.idCard ? `${props.idCard.name}|${props.idCard.birthday}` : '')
 
 function loadIdReader() {
@@ -362,8 +366,11 @@ async function checkIdCard(frame, card, run) {
     return false
   }
   if (run !== sequence || unmounted || key !== idKey()) return false
-  idSeen = { name: idSeen.name || found.name, birthday: idSeen.birthday || found.birthday }
+  idSeen = idCardSeen(idSeen, found, props.idCard)
   const worth = idCardRead(idSeen, props.idCard)
+  // more to read off a card in a reflection: its name, or all of it
+  const canName = nameCanBeRead(props.idCard.name)
+  idGlare = found.glare && (!worth || (worth === 'birthday' && canName))
   if (worth && worth !== idSent) {
     idSent = worth
     navigator.vibrate?.(60)
@@ -371,8 +378,8 @@ async function checkIdCard(frame, card, run) {
   }
   if (!found.name && !found.birthday) return false
   // a name of letters the reader cannot read (睿, 宥, 喆…) will not be found: say so
-  const nameHint = nameCanBeRead(props.idCard.name) ? '證件生日相符，讀取姓名中…' : '證件生日相符，姓名請目視核對'
-  hint.value = worth === 'birthday' ? nameHint : worth ? '證件與訂單相符' : '找到證件，核對中…'
+  const nameHint = canName ? '證件生日相符，讀取姓名中…' : '證件生日相符，姓名請目視核對'
+  hint.value = idGlare ? GLARE_HINT : worth === 'birthday' ? nameHint : worth ? '證件與訂單相符' : '找到證件，核對中…'
   return true
 }
 
@@ -390,9 +397,11 @@ async function findIdCard(frame, card, run) {
     console.error('ID card OCR failed', error)
     return false
   }
-  if (run !== sequence || unmounted || props.idCard || !seen.dates.length) return false
+  if (run !== sequence || unmounted || props.idCard) return false
+  idGlare = seen.glare && !seen.dates.length
+  if (!seen.dates.length) return false
   hint.value = '讀到身分證或健保卡，查詢訂單中…'
-  emit('id-card-found', seen)
+  emit('id-card-found', { lines: seen.lines, dates: seen.dates })
   return true
 }
 
@@ -423,6 +432,7 @@ async function loop(run) {
         const wantsIdCard = !!props.idCard
         const readsStudentCard = props.studentCards && (!wantsIdCard || !!props.expect)
         let idWork = null
+        idGlare = false
         const read = await reader.recognize(frame, {
           quick: true,
           cardOnly: !readsStudentCard,
@@ -471,10 +481,14 @@ async function loop(run) {
           hint.value = `讀到 ${read.id}，確認中…`
           continue
         }
-        hint.value = wantsIdCard && read.cardFound
-          ? '核對證件中…讀不到就目視核對'
-          : cardSeen.value ? (props.anyCard || props.idCards ? '找到證件，讀取中…' : '找到學生證，讀取學號中…')
-            : !props.studentCards && read.cardFound ? '找到證件，讀取中…' : idleHint()
+        // a card whose outline was found, held in a reflection: tilting it
+        // moves the reflection off the print
+        hint.value = idGlare && read.cardFound
+          ? (wantsIdCard ? `${GLARE_HINT}；讀不到就目視核對` : GLARE_HINT)
+          : wantsIdCard && read.cardFound
+            ? '核對證件中…讀不到就目視核對'
+            : cardSeen.value ? (props.anyCard || props.idCards ? '找到證件，讀取中…' : '找到學生證，讀取學號中…')
+              : !props.studentCards && read.cardFound ? '找到證件，讀取中…' : idleHint()
       }
       await new Promise((resolve) => setTimeout(resolve, FRAME_GAP_MS))
     }
@@ -678,6 +692,7 @@ watch(() => (props.idCards || !!props.idCard) && props.card, (wanted) => {
 watch(idKey, () => {
   idSeen = { name: false, birthday: false }
   idSent = ''
+  idGlare = false
   if (phase.value === 'scanning') hint.value = idleHint()
 })
 

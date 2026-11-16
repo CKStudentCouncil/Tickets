@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { birthdayParts, cardStrips, createIdCardReader, datesIn, idCardRead, lineHasBirthday, lineHasName, matchIdCard, nameAndLines, nameCanBeRead, printOf, rowsOfPrint, shearOf } from '../src/utils/idCardOcr.js'
+import { GLARE_SHARE, birthdayParts, cardPrint, cardStrips, createIdCardReader, datesIn, glareOf, idCardRead, idCardSeen, lettersMakeName, lineHasBirthday, lineHasName, matchIdCard, nameAndLines, nameCanBeRead, nameLetters, nameLettersIn, printGrey, printOf, rowsOfPrint, shearOf } from '../src/utils/idCardOcr.js'
 import { READABLE_LETTERS } from '../src/utils/ocrLetters.js'
 
 // what the reader gave for the two sample cards (chi_tra, sparse text)
@@ -127,6 +127,130 @@ test('the letters the reader can read: each once, the common ones among them', (
   for (const letter of '睿宥蓁龔喆堃峯') assert.ok(!letters.includes(letter), letter)
 })
 
+test('the letters of a name a line has in their places', () => {
+  assert.deepEqual(nameLettersIn('4 陳 筱 玲', '陳筱玲'), [true, true, true])
+  // one misread, or lost under a reflection
+  assert.deepEqual(nameLettersIn('陳 莜 玲', '陳筱玲'), [true, false, true])
+  assert.deepEqual(nameLettersIn('陳 玲', '陳筱玲'), [true, false, true])
+  assert.deepEqual(nameLettersIn('姓名 陳 筱 .', '陳筱玲'), [true, true, false])
+  assert.deepEqual(nameLettersIn('筱 玲 1!', '陳筱玲'), [false, true, true])
+  // one letter alone, letters out of order, or too far apart, say nothing
+  assert.deepEqual(nameLettersIn('陳 小 明', '陳筱玲'), [false, false, false])
+  assert.deepEqual(nameLettersIn('玲 筱 陳', '陳筱玲'), [false, false, false])
+  assert.deepEqual(nameLettersIn('陳 大 小 玲', '陳筱玲'), [false, false, false])
+  assert.deepEqual(nameLettersIn('陳 x 筱', '陳筱玲'), [false, false, false])
+  // 民國 is on every 身分證: it is not the start of 王民國's name being there
+  assert.deepEqual(nameLettersIn('民國 57 年 6 月 5 日', '王民國'), [false, true, true])
+  assert.equal(lettersMakeName(nameLetters(['民國 57 年 6 月 5 日', '國 民 身 分 證'], '王民國'), '王民國'), false)
+  // four letters, the longest run of them
+  assert.deepEqual(nameLettersIn('張 簡 x 玲', '張簡筱玲'), [true, true, false, true])
+  // names of two letters and names in other scripts are found whole or not at all
+  assert.deepEqual(nameLettersIn('陳 玲', '陳玲'), [false, false])
+  assert.deepEqual(nameLettersIn('JOHN SMITH', 'John Smith'), new Array(9).fill(false))
+  // over the lines of a card (its name is read at two sizes)
+  assert.deepEqual(nameLetters(['陳 莜 玲', { text: '陳 筱 珍' }], '陳筱玲'), [true, true, true])
+  assert.deepEqual(nameLetters([], '陳筱玲'), [false, false, false])
+})
+
+test('the letters gathered over the frames make the name', () => {
+  assert.equal(lettersMakeName([true, true, true], '陳筱玲'), true)
+  assert.equal(lettersMakeName([true, false, true], '陳筱玲'), false)
+  assert.equal(lettersMakeName(undefined, '陳筱玲'), false)
+  assert.equal(lettersMakeName([true, true], '陳玲'), false)
+  // a letter the reader cannot read need not be seen, with two that it can
+  assert.equal(lettersMakeName([true, false, true], '顏睿謙'), true)
+  assert.equal(lettersMakeName([true, false, false], '顏睿謙'), false)
+  assert.equal(lettersMakeName([true, false, false], '陳宥蓁'), false)
+  // as lineHasName has it: the letters it can read in their places
+  assert.equal(lettersMakeName(nameLettersIn('顏 窒 審 謙', '顏睿謙'), '顏睿謙'), false)
+  assert.equal(lettersMakeName(nameLettersIn('顏 窒 謙', '顏睿謙'), '顏睿謙'), true)
+
+  const order = { name: '陳筱玲', birthday: '057/06/05' }
+  const frame = (lines) => ({ ...matchIdCard(lines, order), letters: nameLetters(lines, order.name) })
+  // a reflection over the last letter, then over the first
+  let seen = idCardSeen({ name: false, birthday: false }, frame(['陳 筱 .', '民國 57 年 6 月 5 日']), order)
+  assert.deepEqual(seen, { name: false, birthday: true, letters: [true, true, false] })
+  assert.equal(idCardRead(seen, order), 'birthday')
+  seen = idCardSeen(seen, frame(['筱 玲']), order)
+  assert.deepEqual(seen, { name: true, birthday: true, letters: [true, true, true] })
+  assert.equal(idCardRead(seen, order), 'name_birthday')
+  // what was seen stays seen
+  assert.deepEqual(idCardSeen(seen, frame([]), order), seen)
+  // 陳筱琳's card never has the last letter
+  seen = idCardSeen(undefined, frame(['陳 筱 琳', '民國 57 年 6 月 5 日']), order)
+  seen = idCardSeen(seen, frame(['陳 筱 琳']), order)
+  assert.equal(seen.name, false)
+  // an order that goes by the name alone needs it on one line
+  const old = { name: '陳筱玲', birthday: '' }
+  seen = idCardSeen(idCardSeen(undefined, frame(['陳 筱 .']), old), frame(['筱 玲']), old)
+  assert.deepEqual(seen, { name: false, birthday: false, letters: [true, true, true] })
+  assert.equal(idCardSeen(seen, frame(['陳 筱 玲']), old).name, true)
+})
+
+test('print under a coloured sheen is still print; coloured print is not', () => {
+  // black print and paper go by their brightest colour, as before
+  assert.equal(printGrey(30, 28, 32), 32)
+  assert.equal(printGrey(232, 230, 224), 232)
+  // the red seal and 樣本, the photo's skin, the gold chip: never print
+  assert.equal(printGrey(200, 170, 80), -1)
+  assert.equal(printGrey(215, 40, 45), -1)
+  assert.equal(printGrey(150, 30, 30), -1)
+  assert.equal(printGrey(200, 150, 120), -1)
+  assert.equal(printGrey(140, 90, 70), -1)
+  // black print (30) with a green, a blue, a violet sheen over it: by its darkest colour
+  assert.equal(printGrey(50, 150, 60), 50)
+  assert.equal(printGrey(45, 60, 170), 45)
+  assert.equal(printGrey(150, 40, 170), 40)
+  // the edge of a stroke under a sheen, and the paper beside it
+  assert.equal(printGrey(150, 255, 160), 150)
+  assert.equal(printGrey(245, 255, 250), 255)
+  // a red or a yellow sheen looks as the seal and the chip do: left for another frame
+  assert.equal(printGrey(170, 50, 60), -1)
+  assert.equal(printGrey(170, 165, 50), -1)
+
+  // a line of print across a band, a green sheen over its right half
+  const width = 120
+  const height = 60
+  const data = new Uint8ClampedArray(width * height * 4)
+  const dark = (x, y) => y >= 24 && y < 34 && x % 12 < 6
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const base = dark(x, y) ? 30 : 225
+      const sheen = x >= 60 ? [20, 120, 30] : [0, 0, 0]
+      data.set([base + sheen[0], base + sheen[1], base + sheen[2], 255], (y * width + x) * 4)
+    }
+  }
+  const grey = new Uint8Array(width * height)
+  const paper = new Uint8Array(width * height)
+  for (let i = 0; i < grey.length; i++) {
+    const value = printGrey(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
+    grey[i] = value < 0 ? 255 : value
+    paper[i] = value < 0 ? 1 : 0
+  }
+  const { bits } = printOf(grey, paper, width, height, 12)
+  for (const x of [14, 38, 62, 86, 110]) {
+    assert.equal(bits[28 * width + x], 0, `print at ${x}`)
+    assert.equal(bits[28 * width + x + 6], 255, `paper at ${x + 6}`)
+    assert.equal(bits[50 * width + x], 255)
+  }
+})
+
+test('a card held in a reflection: how much of it is washed out', () => {
+  const band = (width, height, pixel) => {
+    const data = new Uint8ClampedArray(width * height * 4)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set([...pixel(x, y), 255], (y * width + x) * 4)
+    return data
+  }
+  // paper 225, print 30, and a reflection over a tenth of it
+  const glare = glareOf(band(100, 40, (x, y) => (x >= 60 && x < 70 ? [255, 255, 255] : y === 20 ? [30, 30, 30] : [225, 222, 215])))
+  assert.ok(Math.abs(glare - 0.1) < 1e-9)
+  assert.ok(glare >= GLARE_SHARE)
+  assert.equal(glareOf(band(100, 40, (x, y) => (y === 20 ? [30, 30, 30] : [225, 222, 215]))), 0)
+  // a coloured sheen is not washed out: its print is still there
+  assert.equal(glareOf(band(100, 40, (x) => (x < 50 ? [245, 255, 250] : [225, 222, 215]))), 0)
+  assert.equal(glareOf(new Uint8ClampedArray(0)), 0)
+})
+
 // a grey picture, `width` × `height`, of paper (200) with print (40) where `dark(x, y)`
 function picture(width, height, dark) {
   const grey = new Uint8Array(width * height)
@@ -222,6 +346,8 @@ class FakeCanvas {
   width = 0
   height = 0
   print = null
+  // `shine(u, v)`: where a reflection washes the picture out
+  shine = null
   turned = false
   getContext() {
     const canvas = this
@@ -241,6 +367,7 @@ class FakeCanvas {
       drawImage(source) {
         if (!source.print) return
         canvas.print = source.print
+        canvas.shine = source.shine
         canvas.turned = source.turned !== rotated
       },
       getImageData(left, top, width, height) {
@@ -252,7 +379,8 @@ class FakeCanvas {
               let u = (left + x) / canvas.width
               let v = (top + y) / canvas.height
               if (canvas.turned) [u, v] = [1 - u, 1 - v]
-              if (canvas.print(u, v)) data.fill(30, (y * width + x) * 4, (y * width + x) * 4 + 3)
+              if (canvas.shine?.(u, v)) data.fill(255, (y * width + x) * 4, (y * width + x) * 4 + 3)
+              else if (canvas.print(u, v)) data.fill(30, (y * width + x) * 4, (y * width + x) * 4 + 3)
             }
           }
         }
@@ -272,7 +400,7 @@ const idCardPrint = (u, v) => {
   return false
 }
 
-function fakeDesk({ wholeLines = [], print = idCardPrint } = {}) {
+function fakeDesk({ wholeLines = [], print = idCardPrint, shine = null } = {}) {
   const log = []
   const original = globalThis.document
   globalThis.document = {
@@ -304,8 +432,14 @@ function fakeDesk({ wholeLines = [], print = idCardPrint } = {}) {
   }
   let made = 0
   const reader = createIdCardReader({ loadTesseract: async () => ({ createWorker: async () => worker(made++) }) })
-  const card = (turned = false) => Object.assign(new FakeCanvas(), { width: 1400, height: 883, print, turned })
+  const card = (turned = false) => Object.assign(new FakeCanvas(), { width: 1400, height: 883, print, shine, turned })
   return { reader, log, card, restore: () => (globalThis.document = original) }
+}
+
+// what a frame of `card` has of an order's name and birthday
+async function checked(desk, card, order) {
+  const { name, birthday } = await desk.reader.check({ card, framed: () => card }, order)
+  return { name, birthday }
 }
 
 test('the strips of a card: its name at two sizes and the lines under it', () => {
@@ -330,21 +464,47 @@ test('the reader finds the order on the lines alone, whichever way up the card i
     const desk = fakeDesk()
     try {
       const card = desk.card(turned)
-      assert.deepEqual(await desk.reader.check({ card, framed: () => card }, order), { name: true, birthday: true })
+      assert.deepEqual(await checked(desk, card, order), { name: true, birthday: true })
       // only lines were read, both ways up, one way per worker
       assert.ok(desk.log.every((entry) => entry.strip))
       assert.ok(desk.log.some((entry) => entry.upright) && desk.log.some((entry) => !entry.upright))
       assert.deepEqual([...new Set(desk.log.map((entry) => entry.k))].sort(), [0, 1])
       // the way up is known now: the next frame reads the lines that way only
       desk.log.length = 0
-      assert.deepEqual(await desk.reader.check({ card, framed: () => card }, order), { name: true, birthday: true })
+      assert.deepEqual(await checked(desk, card, order), { name: true, birthday: true })
       assert.ok(desk.log.length > 0 && desk.log.every((entry) => entry.strip && entry.upright))
       // another buyer's order is not on this card
-      assert.deepEqual(await desk.reader.check({ card, framed: () => card }, { name: '王大明', birthday: '096/01/03' }), { name: false, birthday: false })
+      assert.deepEqual(await checked(desk, card, { name: '王大明', birthday: '096/01/03' }), { name: false, birthday: false })
       await desk.reader.terminate()
     } finally {
       desk.restore()
     }
+  }
+})
+
+test('the reader tells which letters of the name a frame has, and a card held in a reflection', async () => {
+  const order = { name: '王小華', birthday: '096/01/02' }
+  const desk = fakeDesk()
+  try {
+    const card = desk.card()
+    // the card reads 王 小 明: two letters of 王小華 in their places
+    let found = await desk.reader.check({ card, framed: () => card }, order)
+    assert.deepEqual(found, { name: false, birthday: true, letters: [true, true, false], glare: false })
+    await desk.reader.terminate()
+  } finally {
+    desk.restore()
+  }
+  // a reflection over the card's lower left
+  const washed = fakeDesk({ shine: (u, v) => u < 0.5 && v > 0.6 })
+  try {
+    const card = washed.card()
+    const view = Object.assign(new FakeCanvas(), { width: 1000, height: 631, print: card.print, shine: card.shine })
+    assert.ok(cardPrint(view).glare >= GLARE_SHARE)
+    assert.equal((await washed.reader.check({ card, framed: () => card }, order)).glare, true)
+    assert.equal((await washed.reader.read({ card, framed: () => card })).glare, true)
+    await washed.reader.terminate()
+  } finally {
+    washed.restore()
   }
 })
 
@@ -353,7 +513,7 @@ test('the reader reads the whole card when the lines have nothing', async () => 
   try {
     const card = desk.card()
     const order = { name: '李小華', birthday: '095/08/17' }
-    assert.deepEqual(await desk.reader.check({ card, framed: () => card }, order), { name: true, birthday: true })
+    assert.deepEqual(await checked(desk, card, order), { name: true, birthday: true })
     const whole = desk.log.filter((entry) => !entry.strip)
     assert.deepEqual(whole.map((entry) => entry.layout).sort(), ['11', '4'])
     // with no order shown: the dates on the card, and its lines for the name
@@ -373,11 +533,11 @@ test('lines that have the name but not the birthday are not enough: the whole ca
   try {
     const card = desk.card()
     const order = { name: '王小明', birthday: '089/01/01' }
-    assert.deepEqual(await desk.reader.check({ card, framed: () => card }, order), { name: true, birthday: true })
+    assert.deepEqual(await checked(desk, card, order), { name: true, birthday: true })
     assert.ok(desk.log.some((entry) => entry.strip) && desk.log.some((entry) => !entry.strip))
     // an order that goes by the name alone has all it needs in the lines
     desk.log.length = 0
-    assert.deepEqual(await desk.reader.check({ card, framed: () => card }, { name: '王小明', birthday: '' }), { name: true, birthday: false })
+    assert.deepEqual(await checked(desk, card, { name: '王小明', birthday: '' }), { name: true, birthday: false })
     assert.ok(desk.log.every((entry) => entry.strip))
     await desk.reader.terminate()
   } finally {

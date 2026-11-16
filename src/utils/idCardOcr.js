@@ -14,6 +14,14 @@
 // and day as three numbers in a row. The name is on the card when a line has
 // its letters in order; Tesseract cannot read every letter of a name, and
 // those it cannot (ocrLetters.js) are not held against the card.
+//
+// Both cards shine: the 身分證's laminate and its colour-shifting patch, the
+// 健保卡's gloss. That light is only ever added to the card's own, so print
+// under a coloured sheen is still dark in the colours the sheen has little
+// of (printGrey), and only where the camera is washed out to white is it
+// gone (glareOf: staff are asked to tilt the card). A reflection moves from
+// frame to frame and the print does not, so the letters of a name are
+// gathered over the frames (nameLetters, idCardSeen).
 import { cleanBirthday, nameKeyOf } from './birthday.js'
 import { READABLE_LETTERS } from './ocrLetters.js'
 import { wipeLongRuns } from './studentIdOcr.js'
@@ -96,6 +104,78 @@ export function nameCanBeRead(name) {
   return [...nameKeyOf(name)].filter(canRead).length >= 2
 }
 
+const isHan = (letter) => /\p{Script=Han}/u.test(letter)
+
+// Which letters of the buyer's name a line of card text has in their places,
+// one true or false for each: the longest run of them, two at least, found
+// in order with no more between two than the name has there (陳筱玲 in
+// "陳 莜 玲" and in "陳 玲": the first and the last). A reflection hides a
+// letter in one frame and another in the next, so these are gathered over
+// the frames (idCardSeen). Only for names of three Chinese letters or more:
+// two letters must be on one line anyway, and two letters of a name in
+// another script say little
+export function nameLettersIn(text, name) {
+  const wanted = [...nameKeyOf(name)]
+  const none = wanted.map(() => false)
+  if (wanted.length < 3 || !wanted.every(isHan)) return none
+  const read = [...nameKeyOf(text)]
+  // chains[i][j]: the longest such run that ends with the name's letter i at j
+  const chains = wanted.map(() => new Array(read.length).fill(null))
+  let best = []
+  for (let i = 0; i < wanted.length; i++) {
+    for (let j = 0; j < read.length; j++) {
+      if (read[j] !== wanted[i]) continue
+      let chain = [i]
+      for (let a = 0; a < i; a++) {
+        for (let b = Math.max(0, j - (i - a)); b < j; b++) {
+          const before = chains[a][b]
+          if (before && before.length + 1 > chain.length) chain = [...before, i]
+        }
+      }
+      chains[i][j] = chain
+      if (chain.length > best.length) best = chain
+    }
+  }
+  if (best.length < 2) return none
+  return wanted.map((_, i) => best.includes(i))
+}
+
+// the same over all the lines of a card
+export function nameLetters(lines, name) {
+  const seen = [...nameKeyOf(name)].map(() => false)
+  for (const line of lines || []) {
+    nameLettersIn(String(line?.text ?? line ?? ''), name).forEach((found, i) => {
+      if (found) seen[i] = true
+    })
+  }
+  return seen
+}
+
+// whether the letters gathered (nameLetters) make the whole name: each seen
+// in its place, but for those the reader cannot read, as lineHasName has it
+export function lettersMakeName(letters, name) {
+  const wanted = [...nameKeyOf(name)]
+  if (wanted.length < 3 || letters?.length !== wanted.length) return false
+  const sure = wanted.map(canRead)
+  if (sure.filter(Boolean).length < 2) return false
+  return wanted.every((_, i) => letters[i] || !sure[i])
+}
+
+// What the frames so far have of an order, with one more frame's `found`
+// (check()): { name, birthday, letters }. The name is on the card when one
+// line has it, or when the frames between them have each of its letters in
+// its place. That only for an order with a birthday, which the card must
+// have as well: an order that goes by the name alone needs it on one line
+export function idCardSeen(seen, found, { name = '', birthday = '' } = {}) {
+  const size = [...nameKeyOf(name)].length
+  const letters = Array.from({ length: size }, (_, i) => !!(seen?.letters?.[i] || found?.letters?.[i]))
+  return {
+    name: !!(seen?.name || found?.name) || (!!birthdayParts(birthday) && lettersMakeName(letters, name)),
+    birthday: !!(seen?.birthday || found?.birthday),
+    letters
+  }
+}
+
 // { name, birthday }: what of the order's name and birthday the lines of a
 // card have. `birthday` '' (orders placed before it was asked for): never
 export function matchIdCard(lines, { name = '', birthday = '' } = {}) {
@@ -134,8 +214,9 @@ export function framedCard(source) {
   return canvas
 }
 
-// The card `width` wide, upright or turned half round; `grey`: coloured
-// print (the red 樣本 and seal, logos, the photo's skin) turned white
+// The card `width` wide, upright or turned half round; `grey`: as dark as
+// its print is (printGrey), coloured print (the red 樣本 and seal, the
+// photo's skin) turned white
 function cardView(card, { width, turn, grey }) {
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -152,9 +233,8 @@ function cardView(card, { width, turn, grey }) {
     const image = context.getImageData(0, 0, canvas.width, canvas.height)
     const d = image.data
     for (let p = 0; p < d.length; p += 4) {
-      const max = Math.max(d[p], d[p + 1], d[p + 2])
-      const spread = max - Math.min(d[p], d[p + 1], d[p + 2])
-      d[p] = d[p + 1] = d[p + 2] = max > 90 && spread > 35 && spread > max * 0.25 ? 255 : max
+      const dark = printGrey(d[p], d[p + 1], d[p + 2])
+      d[p] = d[p + 1] = d[p + 2] = dark < 0 ? 255 : dark
     }
     context.putImageData(image, 0, 0)
   }
@@ -409,11 +489,58 @@ function stripOf(print, { first, last, top, bottom, shear }, lineHeight) {
 // pattern) is not the black print the desk reads
 const coloured = (max, spread) => max > 90 && spread > 35 && spread > max * 0.25
 
+// How dark a pixel is as print, 0–255, or -1 for one that is never print.
+// Black print is dark in every colour, so a pixel goes by its brightest —
+// which leaves the cards' coloured print, all of it warm (the red seal and
+// 樣本, the photo's skin, the 健保卡's gold chip), as light as paper, and
+// what is warm and still dark there is taken for paper too. The cool
+// colours are light added to the card: its laminate and its
+// colour-shifting patch shine in one colour at a time, and the print under
+// that looks coloured (30,30,30 under a green sheen: 50,150,60) while it is
+// as dark as ever in the colours the sheen has little of. So a green, blue
+// or violet pixel goes by its darkest colour, the edges of a letter's
+// strokes as the strokes themselves. Red through yellow cannot: such a
+// sheen over print looks as the seal does, and is read in another frame,
+// where the light falls otherwise
+export function printGrey(r, g, b) {
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const spread = max - min
+  if (!coloured(max, spread)) return max
+  const warm = r === max && (g >= b || b - g <= spread * 0.5)
+  return warm ? -1 : min
+}
+
+// A reflection the camera is washed out by: every colour at its brightest
+const WASHED = 253
+// this much of where the print is looked for washed out: the card is held
+// in a reflection, or the picture is bright all over (a 健保卡's middle is
+// near white). Which of the two cannot be told, so the desk says so only
+// when the frame did not give all it needs
+export const GLARE_SHARE = 0.04
+
+// How much of a band of the card (its pixels, RGBA) is washed out, 0–1
+export function glareOf(data) {
+  let washed = 0
+  for (let p = 0; p < data.length; p += 4) {
+    if (Math.min(data[p], data[p + 1], data[p + 2]) >= WASHED) washed++
+  }
+  return data.length ? washed / (data.length / 4) : 0
+}
+
 // The lines of an upright card (any width) as strips to read, for both
 // cards' places (CARD_PRINT): black on white, one line each
 export function cardStrips(card) {
+  return cardPrint(card).strips
+}
+
+// { strips, glare }: the strips (cardStrips), and how much of where they
+// are looked for is washed out by a reflection (glareOf), the more of the
+// two cards' places
+export function cardPrint(card) {
   const context = card.getContext('2d', { willReadFrequently: true })
   const strips = []
+  let glare = 0
   for (const { band, rows: columns, reach } of CARD_PRINT) {
     const left = Math.round(band[0] * card.width)
     const top = Math.round(band[1] * card.height)
@@ -421,13 +548,16 @@ export function cardStrips(card) {
     const height = Math.min(card.height, Math.round(band[3] * card.height)) - top
     if (width < 8 || height < 8) continue
     const d = context.getImageData(left, top, width, height).data
-    // by its brightest channel, so only black-ish print is dark
+    glare = Math.max(glare, glareOf(d))
+    // as dark as its print is (printGrey), so only black-ish print is dark
     const grey = new Uint8Array(width * height)
     const paper = new Uint8Array(width * height)
     for (let i = 0, p = 0; i < grey.length; i++, p += 4) {
-      const max = Math.max(d[p], d[p + 1], d[p + 2])
-      grey[i] = max
-      if (coloured(max, max - Math.min(d[p], d[p + 1], d[p + 2]))) paper[i] = 1
+      const dark = printGrey(d[p], d[p + 1], d[p + 2])
+      if (dark < 0) {
+        grey[i] = Math.max(d[p], d[p + 1], d[p + 2])
+        paper[i] = 1
+      } else grey[i] = dark
     }
     const { bits, level } = printOf(grey, paper, width, height, Math.round(card.height * 0.07))
     // ruled lines and the photo's edge are not letters
@@ -472,7 +602,7 @@ export function cardStrips(card) {
       strips.push(stripOf(print, box, lineHeight))
     }
   }
-  return strips
+  return { strips, glare }
 }
 
 // When the lines have nothing (the card held far off the frame, a card laid
@@ -519,13 +649,17 @@ export function createIdCardReader({
   }
 
   // The lines of the picture's print, read one by one, for each way up asked
-  // for: [lines of turns[0], lines of turns[1]]. The workers share the lines
+  // for: [lines of turns[0], lines of turns[1]], each with its `glare` (how
+  // much of that view's print is washed out). The workers share the lines
   async function readLines(workers, picture, turns) {
     const jobs = workers.map(() => [])
+    const glares = turns.map(() => 0)
     turns.forEach((turn, t) => {
       let strips = []
       try {
-        strips = cardStrips(cardView(picture, { width: PRINT_CARD_WIDTH, turn, grey: false }))
+        const print = cardPrint(cardView(picture, { width: PRINT_CARD_WIDTH, turn, grey: false }))
+        strips = print.strips
+        glares[t] = print.glare
       } catch {
         // a picture too small to cut: the whole card is read instead
       }
@@ -541,10 +675,11 @@ export function createIdCardReader({
         if (text) lines[t].push(text)
       }
     }))
-    return lines
+    return lines.map((list, t) => Object.assign(list, { glare: glares[t] }))
   }
 
-  // One camera frame read: its lines of text. `card`: the card flattened by
+  // One camera frame read: { lines, glare }, its lines of text and whether
+  // its print is washed out by a reflection (GLARE_SHARE). `card`: the card flattened by
   // the student card reader (landscape, either way up), or null when it
   // found no outline, or a wrong one (a light card on a light desk: the
   // photo alone); `framed()`: the middle of the frame, where staff are asked
@@ -574,10 +709,12 @@ export function createIdCardReader({
       attempt = (at + ways.length / 2) % ways.length
       turn = turns[found]
     }
-    let lines = read[Math.max(0, found)]
+    let lines = [...read[Math.max(0, found)]]
+    // the way up not known: the more washed out of the two
+    const glare = (found >= 0 ? read[found].glare : Math.max(...read.map((list) => list.glare))) >= GLARE_SHARE
     if (found >= 0 && enough(lines)) {
       known = true
-      return lines
+      return { lines, glare }
     }
     // not all in the lines (the card held far off the frame, a card laid
     // out another way): the whole card
@@ -588,25 +725,28 @@ export function createIdCardReader({
     }))
     lines = [...lines, ...readings.flatMap(({ data }) => data.lines.map((line) => line.text.trim()).filter(Boolean))]
     known = found >= 0 || hit(lines)
-    return lines
+    return { lines, glare }
   }
 
   // `expected`: { name, birthday } of the order shown. Resolves
-  // { name, birthday }: what of them this frame's card has. The lines are
-  // enough once they have what the read goes by (idCardRead): the birthday,
-  // or for an order without one the name
+  // { name, birthday, letters, glare }: what of them this frame's card has,
+  // which letters of the name it has in their places (nameLetters, gathered
+  // over the frames by idCardSeen), and whether the card is held in a
+  // reflection. The lines are enough once they have what the read goes by
+  // (idCardRead): the birthday, or for an order without one the name
   async function check(sources, expected) {
     const match = (lines) => matchIdCard(lines, expected)
     const some = (lines) => match(lines).name || match(lines).birthday
-    return match(await look(sources, some, (lines) => idCardRead(match(lines), expected) !== ''))
+    const { lines, glare } = await look(sources, some, (lines) => idCardRead(match(lines), expected) !== '')
+    return { ...match(lines), letters: nameLetters(lines, expected?.name), glare }
   }
 
-  // No order shown: { lines, dates } of this frame's card, the dates on it
-  // (datesIn) for finding its buyer's orders
+  // No order shown: { lines, dates, glare } of this frame's card, the dates
+  // on it (datesIn) for finding its buyer's orders
   async function read(sources) {
     const dated = (lines) => datesIn(lines).length > 0
-    const lines = await look(sources, dated, dated)
-    return { lines, dates: datesIn(lines) }
+    const { lines, glare } = await look(sources, dated, dated)
+    return { lines, dates: datesIn(lines), glare }
   }
 
   return {
