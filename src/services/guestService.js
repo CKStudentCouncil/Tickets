@@ -192,6 +192,38 @@ export function deleteOfficer(email) {
   return deleteDoc(officerRef(email))
 }
 
+/* ---------- 公關票備忘 ---------- */
+
+// Tickets set aside by hand (校長 20 張, 0101–0120), a record only:
+// guestTicketNotes/{id} { label, quantity, serialText ('' when not given),
+// createdAt, updatedAt, updatedByUid }, in the order added
+const ticketNoteRef = (id) => doc(db, 'guestTicketNotes', id)
+
+export async function fetchTicketNotes() {
+  const snapshot = await getDocs(query(collection(db, 'guestTicketNotes'), orderBy('createdAt')))
+  return snapshot.docs.map(toItem)
+}
+
+export function addTicketNote({ label, quantity, serialText }, uid) {
+  const now = serverTimestamp()
+  return setDoc(doc(collection(db, 'guestTicketNotes')), {
+    label,
+    quantity,
+    serialText,
+    createdAt: now,
+    updatedAt: now,
+    updatedByUid: uid
+  })
+}
+
+export function updateTicketNote(id, { label, quantity, serialText }, uid) {
+  return updateDoc(ticketNoteRef(id), { label, quantity, serialText, updatedAt: serverTimestamp(), updatedByUid: uid })
+}
+
+export function deleteTicketNote(id) {
+  return deleteDoc(ticketNoteRef(id))
+}
+
 // Sorted here rather than with orderBy, which would need a composite index;
 // there are only a few of them
 export async function fetchGuestTickets() {

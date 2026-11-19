@@ -21,6 +21,13 @@ export const MAX_OFFICER_QUOTA = 500
 // admins read
 export const MAX_INVITE_NOTE = 100
 
+// 公關票備忘 (guestTicketNotes): characters in who a line is for (校長), the
+// tickets it may note and characters in their 票號 as typed (0101–0120).
+// Keep in sync with firestore.rules
+export const MAX_TICKET_NOTE_LABEL = 50
+export const MAX_NOTED_TICKETS = 500
+export const MAX_TICKET_NOTE_SERIALS = 200
+
 // 公關票登記連結: characters in a sign-up link's name (shown to whoever signs
 // up) and in what a guest writes about themselves for the review. Keep in
 // sync with functions/lib/constants.js

@@ -1198,6 +1198,68 @@ describe('公關票 (officers, officerInvites)', () => {
     await assertFails(setDoc(doc(as(other), 'guestRegistrations', other.uid), { name: '陳小華', email: other.email }))
     await assertFails(getDocs(collection(as(staff.superAdmin), 'guestRegistrations')))
   })
+
+  test('公關票備忘 (guestTicketNotes) is for super admins only, signed and well formed', async () => {
+    const NOTE_ID = 'note-1'
+    // what GuestAdminPage.vue saves (addTicketNote, updateTicketNote)
+    const note = (who, fields = {}) => ({
+      label: '校長',
+      quantity: 20,
+      serialText: '0101–0120',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedByUid: who.uid,
+      ...fields
+    })
+    const noteDoc = (who, id = NOTE_ID) => doc(as(who), 'guestTicketNotes', id)
+    await seed((db) => setDoc(doc(db, 'guestTicketNotes', NOTE_ID), {
+      label: '學務處主任', quantity: 20, serialText: '', createdAt: Timestamp.now(), updatedAt: Timestamp.now(), updatedByUid: staff.superAdmin.uid
+    }))
+
+    for (const who of [other, officer, staff.manager, staff.admin]) {
+      await assertFails(getDoc(noteDoc(who)))
+      await assertFails(getDocs(collection(as(who), 'guestTicketNotes')))
+      await assertFails(setDoc(noteDoc(who, 'new'), note(who)))
+      await assertFails(updateDoc(noteDoc(who), { quantity: 30, updatedAt: serverTimestamp(), updatedByUid: who.uid }))
+      await assertFails(deleteDoc(noteDoc(who)))
+    }
+    await assertFails(getDoc(doc(anon(), 'guestTicketNotes', NOTE_ID)))
+
+    const su = staff.superAdmin
+    await assertSucceeds(getDocs(collection(as(su), 'guestTicketNotes')))
+    await assertSucceeds(setDoc(noteDoc(su, 'new'), note(su)))
+    await assertSucceeds(setDoc(noteDoc(staff.developer, 'dev'), note(staff.developer)))
+    const bad = [
+      { label: '' },
+      { label: '   ' },
+      { label: 'x'.repeat(51) },
+      { quantity: 0 },
+      { quantity: 501 },
+      { quantity: 2.5 },
+      { quantity: '20' },
+      { serialText: 'x'.repeat(201) },
+      { serialText: ['0101'] },
+      { updatedByUid: 'someone-else' },
+      { createdAt: Timestamp.fromDate(new Date('2026-01-01')) },
+      { extra: true }
+    ]
+    for (const fields of bad) {
+      await assertFails(setDoc(noteDoc(su, 'bad'), note(su, fields)))
+    }
+    // the page always writes 票號, '' when not given
+    const { serialText: _, ...noSerials } = note(su)
+    await assertFails(setDoc(noteDoc(su, 'bad'), noSerials))
+
+    const change = (fields = {}) => ({ label: '校長', quantity: 30, serialText: '0101–0130', updatedAt: serverTimestamp(), updatedByUid: su.uid, ...fields })
+    await assertSucceeds(updateDoc(noteDoc(su), change()))
+    for (const fields of [{ quantity: 0 }, { label: '' }, { serialText: 7 }, { updatedByUid: 'someone-else' }, { createdAt: serverTimestamp() }, { extra: true }]) {
+      await assertFails(updateDoc(noteDoc(su), change(fields)))
+    }
+    // an unsigned change
+    await assertFails(updateDoc(noteDoc(su), { quantity: 25 }))
+
+    await assertSucceeds(deleteDoc(noteDoc(su)))
+  })
 })
 
 describe('公關票登記連結 (guestSignupLinks and their sign-ups)', () => {

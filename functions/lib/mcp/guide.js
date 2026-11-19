@@ -32,7 +32,7 @@ export const GUIDE = `
 - ticketSales/{typeId}/shards/*：庫存計數。buyerPurchases、personPurchases：每帳號／每人（姓名＋生日）已買張數。
 - users/{uid}：工作人員帳號與角色（manager / admin / super_admin / developer）。pendingUsers/{email}：尚未啟用的邀請。
 - sellers、sellerRegistrations、sellerStats、sellerPickups、sellerPayments：學弟登記賣票。
-- officers、officerInvites、officerInviteNotes：公關票幹部配額與邀請連結。guestSignupLinks/{id}/signups：公關票登記連結與報名（source: 'import' 的是匯入的表單回覆名單，報名多了 phone、cohort 屆數、attending 是否出席、respondedAt；form 是表單原本的回答，其他欄位可能被總管理修正過）。
+- officers、officerInvites、officerInviteNotes：公關票幹部配額與邀請連結。guestTicketNotes：公關票備忘（label 對象、quantity 張數、serialText 手打的票號，總管理手動記下的保留票，不會寄出、不佔庫存）。guestSignupLinks/{id}/signups：公關票登記連結與報名（source: 'import' 的是匯入的表單回覆名單，報名多了 phone、cohort 屆數、attending 是否出席、respondedAt；form 是表單原本的回答，其他欄位可能被總管理修正過）。
 - reimbursements：報帳（name、amount、category 科目、status pending/approved/paid/rejected、invoices[] 的 fileId 是雲端硬碟檔案）。reimbursementFolders/{年}：報帳資料夾 id。
 - scalperTips：使用者的黃牛檢舉（photos[] 的 fileId 是雲端硬碟檔案）。scalperTipFolders：檢舉截圖資料夾 id。scalperReports：超級管理員的黃牛紀錄。settings/scalperStats：公開的抓到黃牛票張數（/scalpers）。
 - salesArchives/{年}：往年銷售（rows 子集合是沒有個資的銷售列、archivedOrders 是清除前的完整訂單）。

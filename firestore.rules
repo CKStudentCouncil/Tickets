@@ -544,6 +544,36 @@ service cloud.firestore {
       );
     }
 
+    // 公關票備忘 on /super_admin/guests: tickets set aside by hand, who for,
+    // how many and their 票號 as typed, '' when not given (校長 20 張,
+    // 0101–0120). A record only: it sends nothing, takes no stock or quota
+    // and puts no number on any order. Super admins only. Keep 50, 500 and
+    // 200 in sync with MAX_TICKET_NOTE_LABEL, MAX_NOTED_TICKETS and
+    // MAX_TICKET_NOTE_SERIALS in src/data/guests.js
+    function isGuestTicketNote(data) {
+      return isShortString(data.label, 50)
+        && data.label.trim().size() >= 1
+        && data.quantity is int
+        && data.quantity >= 1
+        && data.quantity <= 500
+        && isShortString(data.serialText, 200)
+        && data.updatedAt == request.time
+        && data.updatedByUid == request.auth.uid;
+    }
+
+    match /guestTicketNotes/{noteId} {
+      allow read, delete: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['label', 'quantity', 'serialText', 'createdAt', 'updatedAt', 'updatedByUid'])
+        && isGuestTicketNote(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && onlyChanges(['label', 'quantity', 'serialText', 'updatedAt', 'updatedByUid'])
+        && isGuestTicketNote(request.resource.data);
+    }
+
     // 登記連結, made only by createGuestSignupLink. The random id is the
     // secret in the link, so any signed-in account holding it reads it (its
     // title and tickets per person); super admins list them and close or

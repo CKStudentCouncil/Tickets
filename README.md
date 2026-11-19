@@ -266,7 +266,7 @@ A functions deploy fails while any secret a function declares is missing, the Dr
 | `/super_admin/analytics` | 銷售報表 (super admins) |
 | `/super_admin/reimbursements` | 報帳管理: review claims, the party's profit and its 收支表 (super admins) |
 | `/super_admin/scalper-tips` | 黃牛檢舉: the tips sent from `/report`, their status and a reply to the reporter (super admins) |
-| `/super_admin/guests` | 公關票: officers and their quotas, direct sends, council invite links, sign-up links and their review, and every ticket (super admins) |
+| `/super_admin/guests` | 公關票: officers and their quotas, notes of tickets set aside by hand (公關票備忘), direct sends, council invite links, sign-up links and their review, and every ticket (super admins) |
 | `/officer` | 公關票 for officers: send tickets and make invite links within their quota |
 | `/invite/:id` | 公關票 invite link: the guest signs in and claims the ticket (not in the menu) |
 | `/join/:id` | 公關票登記連結: the guest signs in and signs up, then sees the review's outcome (not in the menu) |

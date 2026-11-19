@@ -153,6 +153,149 @@
         </ul>
       </section>
 
+      <section class="panel" aria-labelledby="ticket-notes-title">
+        <div class="notify-header">
+          <h2 id="ticket-notes-title">公關票備忘錄</h2>
+        </div>
+
+        <template v-if="noteLoadError">
+          <p class="empty">備忘載入失敗，請檢查網路後重試</p>
+          <button type="button" class="btn-outline" :disabled="refreshing" @click="load(false)">重新載入</button>
+        </template>
+        <template v-else>
+          <p v-if="ticketNotes.length" class="ledger-summary">
+            <span><strong class="num">{{ ticketNotes.length }}</strong> 筆</span>
+            <span>共 <strong class="num">{{ notedTotal }}</strong> 張</span>
+          </p>
+
+          <form class="send-form officer-form" @submit.prevent="submitTicketNote">
+            <div class="form-grid">
+              <label class="field">
+                <span>對象</span>
+                <input
+                  v-model="newNote.label"
+                  type="text"
+                  :maxlength="MAX_TICKET_NOTE_LABEL"
+                  autocomplete="off"
+                  placeholder="例：學務處主任"
+                  :disabled="addingNote"
+                  required
+                >
+              </label>
+              <label class="field">
+                <span>張數</span>
+                <input
+                  v-model.number="newNote.quantity"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  :max="MAX_NOTED_TICKETS"
+                  step="1"
+                  :disabled="addingNote"
+                  required
+                >
+              </label>
+              <label class="field">
+                <span>票號（選填）</span>
+                <input
+                  v-model="newNote.serialText"
+                  type="text"
+                  :maxlength="MAX_TICKET_NOTE_SERIALS"
+                  autocomplete="off"
+                  placeholder="例：0101–0120"
+                  :disabled="addingNote"
+                >
+              </label>
+            </div>
+            <p v-if="addNoteError" class="error" role="alert">{{ addNoteError }}</p>
+            <button type="submit" class="btn" :disabled="addingNote || !validNote(newNote)">
+              {{ addingNote ? '新增中...' : '新增備忘' }}
+            </button>
+          </form>
+
+          <ul v-if="ticketNotes.length" class="guest-list">
+            <li
+              v-for="item in ticketNotes"
+              :key="item.id"
+              class="guest-row"
+              :class="{ open: editingNoteId === item.id }"
+            >
+              <div class="guest-who">
+                <p class="guest-name">{{ item.label }}</p>
+                <p v-if="item.serialText" class="guest-email mono">{{ item.serialText }}</p>
+              </div>
+              <p class="guest-time quota-line"><strong class="num">{{ item.quantity }}</strong> 張</p>
+              <div class="guest-actions">
+                <button
+                  type="button"
+                  class="btn"
+                  :aria-expanded="editingNoteId === item.id"
+                  :aria-controls="`note-${item.id}`"
+                  :disabled="noteBusyIds.has(item.id)"
+                  @click="toggleNoteEdit(item)"
+                >
+                  修改
+                </button>
+                <button
+                  type="button"
+                  class="btn-outline danger"
+                  :disabled="noteBusyIds.has(item.id)"
+                  @click="removeTicketNote(item)"
+                >
+                  刪除
+                </button>
+              </div>
+
+              <form v-if="editingNoteId === item.id" :id="`note-${item.id}`" class="send-step" @submit.prevent="saveTicketNote(item)">
+                <div class="form-grid">
+                  <label class="field">
+                    <span>對象</span>
+                    <input
+                      v-model="noteEdit.label"
+                      type="text"
+                      :maxlength="MAX_TICKET_NOTE_LABEL"
+                      autocomplete="off"
+                      :disabled="noteBusyIds.has(item.id)"
+                      required
+                    >
+                  </label>
+                  <label class="field">
+                    <span>張數</span>
+                    <input
+                      v-model.number="noteEdit.quantity"
+                      type="number"
+                      inputmode="numeric"
+                      min="1"
+                      :max="MAX_NOTED_TICKETS"
+                      step="1"
+                      :disabled="noteBusyIds.has(item.id)"
+                      required
+                    >
+                  </label>
+                  <label class="field">
+                    <span>票號（選填）</span>
+                    <input
+                      v-model="noteEdit.serialText"
+                      type="text"
+                      :maxlength="MAX_TICKET_NOTE_SERIALS"
+                      autocomplete="off"
+                      :disabled="noteBusyIds.has(item.id)"
+                    >
+                  </label>
+                </div>
+                <p v-if="noteEditError" class="error" role="alert">{{ noteEditError }}</p>
+                <div class="send-step-actions">
+                  <button type="submit" class="btn" :disabled="noteBusyIds.has(item.id) || !validNote(noteEdit)">
+                    {{ noteBusyIds.has(item.id) ? '儲存中...' : '儲存' }}
+                  </button>
+                  <button type="button" class="btn-outline" :disabled="noteBusyIds.has(item.id)" @click="editingNoteId = null">取消</button>
+                </div>
+              </form>
+            </li>
+          </ul>
+        </template>
+      </section>
+
       <section class="panel" aria-labelledby="direct-title">
         <div class="notify-header">
           <h2 id="direct-title">直接寄送</h2>
@@ -795,10 +938,13 @@ import {
   IMPORT_ACTION,
   MAX_GUEST_TICKETS,
   MAX_INVITE_NOTE,
+  MAX_NOTED_TICKETS,
   MAX_OFFICER_QUOTA,
   MAX_SIGNUP_IMPORT_ROWS,
   MAX_SIGNUP_NOTE,
   MAX_SIGNUP_TITLE,
+  MAX_TICKET_NOTE_LABEL,
+  MAX_TICKET_NOTE_SERIALS,
   cohortGroupsOf,
   SIGNUP_STATUS,
   guestSourceText,
@@ -806,17 +952,20 @@ import {
 } from 'src/data/guests'
 import {
   addOfficer,
+  addTicketNote,
   bySignedUpDesc,
   createCouncilInvite,
   createSignupLink,
   deleteOfficer,
   deleteSignups,
+  deleteTicketNote,
   fetchAllInviteNotes,
   fetchAllInvites,
   fetchGuestTickets,
   fetchOfficers,
   fetchSignupLinks,
   fetchSignups,
+  fetchTicketNotes,
   hasWaitingSignups,
   importSignups,
   inviteUrl,
@@ -830,7 +979,8 @@ import {
   signedUpAt,
   signupUrl,
   updateImportedSignup,
-  updateOfficer
+  updateOfficer,
+  updateTicketNote
 } from 'src/services/guestService'
 import { createRequestId } from 'src/services/orderService'
 import { formatDateTime } from 'src/utils/datetime'
@@ -868,6 +1018,23 @@ const editForm = ref({ name: '', quota: 0 })
 const editError = ref('')
 // officers being saved or deleted
 const busyIds = reactive(new Set())
+
+// 公關票備忘: tickets noted by hand (校長 20 張, 0101–0120), a record only
+const emptyNote = () => ({ label: '', quantity: null, serialText: '' })
+const ticketNotes = ref([])
+// the notes failed to load; the rest of the page still works
+const noteLoadError = ref(false)
+const newNote = ref(emptyNote())
+const addingNote = ref(false)
+const addNoteError = ref('')
+const editingNoteId = ref(null)
+const noteEdit = ref(emptyNote())
+const noteEditError = ref('')
+// notes being saved or deleted
+const noteBusyIds = reactive(new Set())
+const validNote = ({ label, quantity }) =>
+  label.trim() !== '' && Number.isInteger(quantity) && quantity >= 1 && quantity <= MAX_NOTED_TICKETS
+const notedTotal = computed(() => ticketNotes.value.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0))
 
 // sending by name and email outside any quota; it waits for a second look
 // (directReview) before it goes out
@@ -1099,12 +1266,12 @@ const deliveredCount = computed(() =>
 watch(form, () => { directReview.value = false }, { deep: true })
 
 // Everything on the page; `showLoading` false keeps the page up while the
-// lists refresh. The sign-up links load apart, so a failure there leaves the
-// officers, links and tickets working.
+// lists refresh. The sign-up links and the notes load apart, so a failure
+// there leaves the officers, links and tickets working.
 async function load(showLoading = true) {
   if (showLoading) loading.value = true
   else refreshing.value = true
-  await Promise.all([loadGuests(showLoading), loadSignups()])
+  await Promise.all([loadGuests(showLoading), loadSignups(), loadTicketNotes()])
   loading.value = false
   refreshing.value = false
 }
@@ -1244,6 +1411,86 @@ async function removeOfficer(item) {
     toast.error('刪除失敗，請稍後再試')
   } finally {
     busyIds.delete(item.id)
+  }
+}
+
+/* ---------- 公關票備忘 ---------- */
+
+// never throws; a failure shows in the notes panel alone
+async function loadTicketNotes() {
+  try {
+    ticketNotes.value = await fetchTicketNotes()
+    noteLoadError.value = false
+  } catch (error) {
+    console.error('Load ticket notes error:', error)
+    noteLoadError.value = true
+  }
+}
+
+const noteFields = (note) => ({ label: note.label.trim(), quantity: note.quantity, serialText: note.serialText.trim() })
+
+async function submitTicketNote() {
+  if (!validNote(newNote.value) || addingNote.value) return
+
+  addingNote.value = true
+  addNoteError.value = ''
+  const fields = noteFields(newNote.value)
+  try {
+    await addTicketNote(fields, auth.user.uid)
+    toast.show(`已記下 ${fields.label} ${fields.quantity} 張`)
+    newNote.value = emptyNote()
+    await loadTicketNotes()
+  } catch (error) {
+    console.error('Add ticket note error:', error)
+    addNoteError.value = '新增失敗，請稍後再試'
+  } finally {
+    addingNote.value = false
+  }
+}
+
+function toggleNoteEdit(item) {
+  if (editingNoteId.value === item.id) {
+    editingNoteId.value = null
+    return
+  }
+  editingNoteId.value = item.id
+  noteEdit.value = { label: item.label || '', quantity: Number(item.quantity) || null, serialText: item.serialText || '' }
+  noteEditError.value = ''
+}
+
+async function saveTicketNote(item) {
+  if (!validNote(noteEdit.value) || noteBusyIds.has(item.id)) return
+
+  noteBusyIds.add(item.id)
+  noteEditError.value = ''
+  const fields = noteFields(noteEdit.value)
+  try {
+    await updateTicketNote(item.id, fields, auth.user.uid)
+    Object.assign(item, fields)
+    editingNoteId.value = null
+    toast.show('已更新備忘')
+  } catch (error) {
+    console.error('Update ticket note error:', error)
+    noteEditError.value = '儲存失敗，請稍後再試'
+  } finally {
+    noteBusyIds.delete(item.id)
+  }
+}
+
+async function removeTicketNote(item) {
+  if (!(await askConfirm({ message: `確定要刪除「${item.label} ${item.quantity} 張」這筆備忘嗎？刪除後無法復原`, confirmLabel: '刪除', destructive: true }))) return
+
+  noteBusyIds.add(item.id)
+  try {
+    await deleteTicketNote(item.id)
+    ticketNotes.value = ticketNotes.value.filter((note) => note.id !== item.id)
+    if (editingNoteId.value === item.id) editingNoteId.value = null
+    toast.show('已刪除備忘')
+  } catch (error) {
+    console.error('Delete ticket note error:', error)
+    toast.error('刪除失敗，請稍後再試')
+  } finally {
+    noteBusyIds.delete(item.id)
   }
 }
 
