@@ -5,7 +5,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator } from './setup.js'
+import { HOUR, PROJECT_ID, db, fft, functions, iso, soldOf, isEmulator, asOwnPerson } from './setup.js'
 import { hasRedisServer, startUpstash } from '../redis/upstash.js'
 import { gateKey, gateSlack } from '../../lib/stockGate.js'
 import { signGatePass } from '../../lib/gatePass.js'
@@ -15,7 +15,7 @@ import { JWKS_URL, PROJECT_ID as TOKEN_PROJECT, createIssuer } from '../../../wo
 assert.ok(isEmulator, 'these tests clear the database: emulator only')
 assert.ok(hasRedisServer(), 'the gate pass tests need redis-server (e.g. apt install redis-server)')
 
-const callCreate = ((wrapped) => (data, context = {}) => wrapped({ data, ...context }))(fft.wrap(functions.createOrder))
+const callCreate = ((wrapped) => (data, context = {}) => wrapped({ data: asOwnPerson(data, context), ...context }))(fft.wrap(functions.createOrder))
 
 const SECRET = 'emulator-gate-pass-secret-0123456789abcdef'
 const TICKET_TYPES = [
@@ -27,7 +27,7 @@ const uidOf = (name) => `uid-${name}`
 const as = (name) => ({ auth: { uid: uidOf(name), token: { email: `${name}@example.com`, email_verified: true } } })
 const rid = (label) => `req-${label}-0123456789`
 const order = (items, requestId, gatePass) => ({
-  orderPayload: { customerName: '測試', customerBirthday: '095/08/17', customerPhone: '0900000000', school: '北一女中', class: '101', number: '1', items },
+  orderPayload: { customerName: '測試', customerPhone: '0900000000', school: '北一女中', class: '101', number: '1', items },
   requestId,
   ...(gatePass ? { gatePass } : {})
 })
