@@ -37,6 +37,14 @@ export const STOCK_GATE = defineBoolean('STOCK_GATE', { default: false })
 // tokens solved on any developer's machine.
 export const TURNSTILE_HOSTNAMES = defineString('TURNSTILE_HOSTNAMES', { default: 'tickets.cksc.tw' })
 
+// Require a pass from the stock gate Worker (/worker) on createOrder: the
+// Worker takes the tickets from the counts in Redis and signs a short-lived
+// pass (HS256 JWT, lib/gatePass.js); createOrder checks the pass instead of
+// calling Redis itself. Needs the Worker deployed, GATE_WORKER_URL filled in
+// src/config/app.js, and the same GATE_PASS_SECRET secret in the Worker and
+// here; otherwise every order is rejected. Off, createOrder works as before.
+export const GATE_PASS = defineBoolean('GATE_PASS', { default: false })
+
 // Login codes (學校信箱驗證碼登入, lib/loginCodes.js) mailed per hour across
 // every address, 0 = no limit. Each address also gets at most 5 an hour.
 export const LOGIN_CODES_PER_HOUR = defineInt('LOGIN_CODES_PER_HOUR', { default: 0 })
