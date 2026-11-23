@@ -1,3 +1,5 @@
+import { serverNow } from './serverClock.js'
+
 const TAIPEI_OFFSET = '+08:00'
 const NAIVE_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/
 
@@ -18,7 +20,7 @@ export function parseDate(value) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export function isPublished(publishAt, now = new Date()) {
+export function isPublished(publishAt, now = serverNow()) {
   const date = parseDate(publishAt)
   return !!date && date <= now
 }

@@ -12,6 +12,7 @@ import { safeRedirect } from 'src/utils/redirect'
 import { prefetchStorefront } from 'src/services/ticketTypeService'
 import { SHOP_ALWAYS_OPEN } from 'src/config/app'
 import { ensureStaffSession, hasStaffSession } from 'src/services/staffSession'
+import { startServerClock } from 'src/utils/serverClock'
 
 export default defineRouter(function () {
   const createHistory = process.env.SERVER
@@ -50,11 +51,17 @@ export default defineRouter(function () {
     // to let staff past a closed shop, so while the shop is open for sure it
     // shows at once (MainLayout.vue doesn't wait for it either).
     const authReady = authStore.init()
+    // Sale windows go by the server's clock, not the device's. The home page
+    // shows at once and corrects itself when the time arrives; the other
+    // shop pages wait for it (a moment at most) alongside the sign-in state,
+    // so the order form never shows early or late on a device with a wrong
+    // clock.
+    const clockReady = startServerClock()
     if (to.meta.authOptional && SHOP_ALWAYS_OPEN) return true
 
     // load the opening time while the sign-in state resolves, not after
     if (to.meta.shop && !SHOP_ALWAYS_OPEN) shopStore.init()
-    await authReady
+    await Promise.all([authReady, to.meta.shop ? clockReady : null])
 
     if (to.meta.isAdminSection) {
       if (!authStore.isLoggedIn) {

@@ -1,6 +1,7 @@
 import { doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from 'src/boot/firebase'
 import { parseDate } from 'src/utils/datetime'
+import { serverNow } from 'src/utils/serverClock'
 
 // Single source of ticket configuration; also read by functions/lib/orders.js.
 // Staff only (firestore.rules): it holds each type's stock, 測試票 and the
@@ -99,7 +100,7 @@ export function watchStorefront(onChange, onError) {
 }
 
 // soldOut is what fetchSoldOut returned ({} for the storefront's types)
-export function getTicketStatus(ticketType, now = new Date(), soldOut = {}) {
+export function getTicketStatus(ticketType, now = serverNow(), soldOut = {}) {
   const start = parseDate(ticketType.salesStartTime)
   const end = parseDate(ticketType.salesEndTime)
 
@@ -131,7 +132,7 @@ export function getTicketStatus(ticketType, now = new Date(), soldOut = {}) {
 // opened the type stays listed, also after they end; it just can't be bought.
 // 測試票 are listed for staff only (`isStaff`: 友校幹部 and above); createOrder
 // refuses them to everyone else.
-export function isTicketTypeListed(ticketType, now = new Date(), { isStaff = false } = {}) {
+export function isTicketTypeListed(ticketType, now = serverNow(), { isStaff = false } = {}) {
   if (isAdminOnlyType(ticketType) && !isStaff) return false
 
   const { state } = getTicketStatus(ticketType, now)

@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { SHOP_ALWAYS_OPEN, SHOP_OPEN_AT } from 'src/config/app'
 import { watchShopSettings } from 'src/services/shopService'
 import { isPublished, parseDate } from 'src/utils/datetime'
+import { onServerClockChange, serverNow } from 'src/utils/serverClock'
 
 // Don't hold up navigation forever if Firestore can't be reached
 const INIT_TIMEOUT_MS = 5000
@@ -15,14 +16,15 @@ export const useShopStore = defineStore('shop', () => {
   const loaded = ref(false)
   // true once navigation may go ahead: loaded, or gave up waiting for it
   const ready = ref(false)
-  const now = ref(new Date())
+  // the server's time, not the device's (src/utils/serverClock.js)
+  const now = ref(serverNow())
 
   const customOpenAt = computed(() => parseDate(savedOpenAt.value))
   // Falls back to the built-in default until a super admin sets a time
   const openAt = computed(() => customOpenAt.value || SHOP_OPEN_AT)
   const isCustomised = computed(() => !!customOpenAt.value)
 
-  function isOpen(at = new Date()) {
+  function isOpen(at = serverNow()) {
     return SHOP_ALWAYS_OPEN || isPublished(openAt.value, at)
   }
 
@@ -57,8 +59,11 @@ export const useShopStore = defineStore('shop', () => {
     if (initPromise) return initPromise
 
     setInterval(() => {
-      now.value = new Date()
+      now.value = serverNow()
     }, 1000)
+    onServerClockChange(() => {
+      now.value = serverNow()
+    })
 
     initPromise = new Promise((resolve) => {
       const done = () => {
