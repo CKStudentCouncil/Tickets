@@ -653,4 +653,33 @@ describe('releaseOrderStock', () => {
     await callRelease(snap, { params: { orderId: 'CKS202601010002' }, eventId: 'e4' })
     assert.equal((await db.doc('ticketSales/open').get()).data().sold, 0)
   })
+  test('a Turnstile token solved before the sale opened is refused, a later one passes', async () => {
+    const setEnv = (values) => Object.entries(values).forEach(([key, value]) => {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    })
+    // 一階票 opened an hour ago: solved 70 minutes ago is too early, 50 minutes ago is fine
+    let solvedAt = iso(-HOUR - 10 * 60 * 1000)
+    setEnv({ ENFORCE_TURNSTILE: 'true', TURNSTILE_SECRET: 'test-secret', TURNSTILE_HOSTNAMES: 'tickets.cksc.tw' })
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (url, options) =>
+      String(url).startsWith('https://challenges.cloudflare.com/')
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ success: true, action: 'checkout', hostname: 'tickets.cksc.tw', challenge_ts: solvedAt }) })
+        : realFetch(url, options)
+    try {
+      const early = { ...order([{ id: 'open', quantity: 1 }]), requestId: 'req-early-0123456789', turnstileToken: 'token' }
+      await assert.rejects(callCreate(early, as('early@example.com')), (error) => error.code === 'permission-denied' && /開賣後/.test(error.message))
+      assert.equal((await db.doc('turnstilePasses/req-early-0123456789').get()).exists, false, 'no pass for a retry to use')
+      assert.equal(await soldOf('open'), 0)
+
+      solvedAt = iso(-HOUR + 10 * 60 * 1000)
+      const later = { ...order([{ id: 'open', quantity: 1 }]), requestId: 'req-later-0123456789', turnstileToken: 'token' }
+      const { id } = await callCreate(later, as('early@example.com'))
+      assert.ok(id)
+      assert.equal(await soldOf('open'), 1)
+    } finally {
+      globalThis.fetch = realFetch
+      setEnv({ ENFORCE_TURNSTILE: 'false' })
+    }
+  })
 })

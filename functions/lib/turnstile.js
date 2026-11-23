@@ -16,6 +16,9 @@ const SITEVERIFY_TIMEOUT_MS = 10_000
 const MAX_TOKEN_LENGTH = 2048
 
 const failedError = () => new HttpsError('permission-denied', '人機驗證失敗，請重新驗證後再送出')
+// a token solved before the sale opened (a page left open on a device whose
+// clock runs ahead); the page resets its widget, so a new one is solved
+const tooEarlyError = () => new HttpsError('permission-denied', '人機驗證需在開賣後完成，請等驗證重新完成後再送出一次')
 
 export function parseHostnames(value) {
   return new Set(
@@ -30,7 +33,10 @@ export function parseHostnames(value) {
 // `hostnames`, otherwise throws. Returns false instead of throwing when the
 // token was already redeemed, so a retried checkout can be let through (see
 // createOrder). Fails closed when siteverify cannot be reached.
-export async function verifyTurnstile({ token, action, hostnames, secret, remoteip, fetchImpl = fetch }) {
+// `issuedAfter` (optional) is called once the token is accepted and resolves
+// to the earliest time it may have been solved (a Date, or null for any
+// time); a token solved before that throws tooEarlyError.
+export async function verifyTurnstile({ token, action, hostnames, secret, remoteip, issuedAfter, fetchImpl = fetch }) {
   if (typeof token !== 'string' || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
     throw failedError()
   }
@@ -54,7 +60,20 @@ export async function verifyTurnstile({ token, action, hostnames, secret, remote
     throw new HttpsError('unavailable', '人機驗證暫時無法使用，請稍後再試')
   }
 
-  if (result?.success === true && result.action === action && hostnames.has(result.hostname)) return true
+  if (result?.success === true && result.action === action && hostnames.has(result.hostname)) {
+    const floor = issuedAfter ? await issuedAfter() : null
+    if (floor) {
+      const solvedAt = Date.parse(result.challenge_ts)
+      // without a readable challenge_ts the token is let through: a format
+      // change at Cloudflare must not stop every checkout
+      if (!Number.isFinite(solvedAt)) {
+        console.error('[turnstile] siteverify gave no readable challenge_ts:', result.challenge_ts)
+      } else if (solvedAt < floor.getTime()) {
+        throw tooEarlyError()
+      }
+    }
+    return true
+  }
   if (result?.success !== true && result?.['error-codes']?.includes('timeout-or-duplicate')) return false
   if (result?.['error-codes']?.includes('invalid-input-secret')) {
     console.error('[turnstile] siteverify rejected TURNSTILE_SECRET')
@@ -64,9 +83,10 @@ export async function verifyTurnstile({ token, action, hostnames, secret, remote
 
 // The call's token checked for `action` while ENFORCE_TURNSTILE is on:
 // resolves undefined when the check is off, otherwise as verifyTurnstile.
-export function checkTurnstile(data, context, action) {
+export function checkTurnstile(data, context, action, { issuedAfter } = {}) {
   if (!ENFORCE_TURNSTILE.value()) return Promise.resolve(undefined)
   return verifyTurnstile({
+    issuedAfter,
     token: data?.turnstileToken,
     action,
     hostnames: parseHostnames(TURNSTILE_HOSTNAMES.value()),

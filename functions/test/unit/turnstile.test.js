@@ -93,3 +93,26 @@ test('checkTurnstile skips the check while ENFORCE_TURNSTILE is off', async () =
     else process.env.ENFORCE_TURNSTILE = previous
   }
 })
+
+test('a token solved before the sale opened (less the grace) is refused; later ones pass', async () => {
+  const floor = new Date('2026-11-23T03:59:55.000Z') // 12:00 Taipei less 5 s
+  const solved = (iso) => siteverify({ ...passing, challenge_ts: iso }).fetchImpl
+
+  await assert.rejects(
+    verify(solved('2026-11-23T03:59:54.900Z'), { issuedAfter: async () => floor }),
+    (error) => error.code === 'permission-denied' && /開賣後/.test(error.message)
+  )
+  assert.equal(await verify(solved('2026-11-23T03:59:55.000Z'), { issuedAfter: async () => floor }), true)
+  assert.equal(await verify(solved('2026-11-23T04:00:01.000Z'), { issuedAfter: async () => floor }), true)
+  // no floor (no sale start), no issuedAfter, or an unreadable challenge_ts: not refused for it
+  assert.equal(await verify(solved('2026-11-23T03:00:00.000Z'), { issuedAfter: async () => null }), true)
+  assert.equal(await verify(solved('2026-11-23T03:00:00.000Z')), true)
+  assert.equal(await verify(solved(undefined), { issuedAfter: async () => floor }), true)
+})
+
+test('issuedAfter is only asked once Cloudflare accepted the token', async () => {
+  let asked = 0
+  const { fetchImpl } = siteverify({ success: false, 'error-codes': ['timeout-or-duplicate'] })
+  assert.equal(await verify(fetchImpl, { issuedAfter: async () => { asked++; return new Date() } }), false)
+  assert.equal(asked, 0)
+})

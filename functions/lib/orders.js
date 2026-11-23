@@ -369,8 +369,16 @@ export async function reserveStock(tx, items, ticketTypes, legacySnaps, chosen) 
 // the same token and requestId when the server was busy or the response was
 // lost. The first pass is remembered per requestId, so such a retry gets
 // through while a token replayed on another checkout does not.
-async function assertTurnstile(data, context, account, requestId) {
-  const passed = await checkTurnstile(data, context, CHECKOUT_ACTION)
+//
+// The token must also have been solved after the sale of every type in the
+// checkout opened (less TURNSTILE_SALE_GRACE_MS for the page's clock): a page
+// left open on a device whose clock runs ahead shows the order form early,
+// and its widget keeps a fresh token ready for the opening second. Such a
+// checkout is refused once; the page solves a new token and sends again.
+async function assertTurnstile(data, context, account, requestId, ticketTypeIds) {
+  const passed = await checkTurnstile(data, context, CHECKOUT_ACTION, {
+    issuedAfter: () => latestSaleStart(ticketTypeIds)
+  })
   if (passed === undefined) return
 
   const passRef = requestId ? db.doc(`turnstilePasses/${requestId}`) : null
@@ -386,6 +394,20 @@ async function assertTurnstile(data, context, account, requestId) {
   if (pass?.uid !== account.uid || pass.expiresAt.toMillis() < Date.now()) {
     throw new HttpsError('permission-denied', '人機驗證已過期，請重新驗證後再送出')
   }
+}
+
+// Before this the storefront could not have shown the order form yet
+// (src/utils/serverClock.js keeps it to about half a second)
+export const TURNSTILE_SALE_GRACE_MS = 5000
+
+// When the last of these types' sales opened, less TURNSTILE_SALE_GRACE_MS;
+// null when none has a start (the sale check refuses those anyway)
+async function latestSaleStart(ticketTypeIds) {
+  const ticketTypes = ticketTypesOf(await settingsRef.get())
+  const starts = ticketTypeIds
+    .map((id) => parseTaipeiDateTime(ticketTypes.get(id)?.salesStartTime)?.getTime())
+    .filter(Number.isFinite)
+  return starts.length ? new Date(Math.max(...starts) - TURNSTILE_SALE_GRACE_MS) : null
 }
 
 // Buyers must be signed in; the order email is the account's verified email.
@@ -519,7 +541,7 @@ export const createOrder = onCall(
       // reads no stock at all.
       const [checks, look] = await Promise.allSettled([
         log.time('checksMs', () =>
-          Promise.all([assertTurnstile(data, context, account, requestId), assertShopOpen(account)])
+          Promise.all([assertTurnstile(data, context, account, requestId, ticketTypeIds), assertShopOpen(account)])
             .then(() => enforceAccountLimit(account))),
         log.time('gateMs', () => GATE_PASS.value()
           ? admitByPass(data?.gatePass, { account, requestId, quantities })
