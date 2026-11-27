@@ -217,9 +217,49 @@ describe('createOrder with the stock gate', () => {
       { code: 'failed-precondition' }
     )
     assert.equal(await left('small'), 8)
+    // and without a requestId, so with no marker to write
+    await assert.rejects(callCreate(order([{ id: 'small', quantity: 1 }]), as('e@example.com')), { code: 'failed-precondition' })
+    assert.equal(await left('small'), 8)
   })
 
-  test('a checkout let through that ends with "try again" gives its numbers back', async () => {
+  test('checkouts with made-up tokens never hold the counts down, even while their tokens are checked', async () => {
+    await upstash.redis.call(['SET', gateKey('small'), 10])
+    setEnv({ ENFORCE_TURNSTILE: 'true', TURNSTILE_SECRET: 'test-secret', TURNSTILE_HOSTNAMES: 'tickets.cksc.tw' })
+    // siteverify answers once the test has looked: a checkout that went to
+    // the gate while its token was still being checked has taken from it by then
+    let asked, answer
+    const checking = new Promise((resolve) => { asked = resolve })
+    const answered = new Promise((resolve) => { answer = resolve })
+    let gateCalls = 0
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (url, options) => {
+      if (String(url).startsWith('https://challenges.cloudflare.com/')) {
+        asked()
+        return answered.then(() => new Response(
+          JSON.stringify({ success: false, 'error-codes': ['invalid-input-response'] }),
+          { headers: { 'Content-Type': 'application/json' } }
+        ))
+      }
+      if (String(url).startsWith(upstash.url)) gateCalls++
+      return realFetch(url, options)
+    }
+    try {
+      const payload = { ...order([{ id: 'small', quantity: 2 }], 'req-made-up-0123456789'), turnstileToken: 'made-up' }
+      const checkout = callCreate(payload, as('j@example.com'))
+      await checking
+      assert.equal(gateCalls, 0, 'the gate is asked nothing while the token is checked')
+      assert.equal(await left('small'), 10)
+      answer()
+      await assert.rejects(checkout, { code: 'permission-denied' })
+    } finally {
+      globalThis.fetch = realFetch
+      setEnv({ ENFORCE_TURNSTILE: 'false' })
+    }
+    assert.equal(gateCalls, 0, 'nor once it was refused')
+    assert.equal(await left('small'), 10)
+  })
+
+  test('a checkout whose token cannot be checked ("try again") takes nothing from the counts', async () => {
     await upstash.redis.call(['SET', gateKey('small'), 10])
     // siteverify cannot be reached: the checkout fails with unavailable
     setEnv({ ENFORCE_TURNSTILE: 'true', TURNSTILE_SECRET: 'test-secret', TURNSTILE_HOSTNAMES: 'tickets.cksc.tw' })

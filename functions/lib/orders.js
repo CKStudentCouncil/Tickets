@@ -513,17 +513,25 @@ export const createOrder = onCall(
     let admission = null
 
     try {
-      // the stock gate (or the Worker's pass for it), then the stock look,
-      // run alongside the checks before them; their errors come first. Only checkouts that pass Turnstile
-      // count against the rate limit. Turned away by the gate, a checkout
-      // reads no stock at all.
-      const [checks, look] = await Promise.allSettled([
-        log.time('checksMs', () =>
-          Promise.all([assertTurnstile(data, context, account, requestId), assertShopOpen(account)])
-            .then(() => enforceAccountLimit(account))),
-        log.time('gateMs', () => GATE_PASS.value()
-          ? admitByPass(data?.gatePass, { account, requestId, quantities })
-          : admitToStock(requestId, Object.fromEntries(quantities))).then((answer) => {
+      // Turnstile, the opening time and the rate limit; only checkouts that
+      // pass Turnstile count against the rate limit
+      const checks = log.time('checksMs', () =>
+        Promise.all([assertTurnstile(data, context, account, requestId), assertShopOpen(account)])
+          .then(() => enforceAccountLimit(account)))
+      // Then the stock gate and the stock look. admitToStock takes the
+      // tickets from the gate's counts, so it waits for the checks: run
+      // alongside them, checkouts sent with made-up tokens held tickets out
+      // of the counts while their tokens were checked, and enough of them at
+      // once had every buyer told 售完 while tickets were left. A Worker's
+      // pass takes nothing here (the Worker took the tickets), so it is
+      // checked alongside. The checks' errors come first; turned away by the
+      // gate, a checkout reads no stock at all.
+      const gate = GATE_PASS.value()
+        ? log.time('gateMs', () => admitByPass(data?.gatePass, { account, requestId, quantities }))
+        : checks.then(() => log.time('gateMs', () => admitToStock(requestId, Object.fromEntries(quantities))))
+      const [checked, look] = await Promise.allSettled([
+        checks,
+        gate.then((answer) => {
           admission = answer
           log.set({ gate: gateOutcome(answer, stockGateOn()), ...(GATE_PASS.value() ? { gatePass: true } : {}) })
           if (answer && !answer.admitted) throw gateSoldOutError()
@@ -531,7 +539,7 @@ export const createOrder = onCall(
           return choose()
         })
       ])
-      if (checks.status === 'rejected') throw checks.reason
+      if (checked.status === 'rejected') throw checked.reason
       if (look.status === 'rejected') throw look.reason
       let stockLook = look.value
       const retryUntil = Date.now() + STOCK_RETRY_MS

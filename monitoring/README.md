@@ -14,7 +14,7 @@
 |---|---|
 | `outcome` | `created` (new order), `replayed` (a retry got its earlier order), `sold_out` (by the gate or the shards), `busy` (lost the race for stock until the tries ran out, `aborted`), `rejected` (any other refusal: not open yet, rate limit, Turnstile, invalid order…), `error` (`internal`) |
 | `code` | the `HttpsError` code sent to the buyer, or `ok` |
-| `gate` | `off`, `admitted`, `turned_away` (told 售完 by Redis), `no_answer` (`STOCK_GATE` on, but Upstash timed out, failed or is not set up) |
+| `gate` | `off` (also when Turnstile, the opening time or the rate limit turned the checkout away before the gate), `admitted`, `turned_away` (told 售完 by Redis), `no_answer` (`STOCK_GATE` on, but Upstash timed out, failed or is not set up) |
 | `totalMs` | the whole call |
 | `checksMs` / `gateMs` / `lookMs` / `txMs` / `backoffMs` | Turnstile + shop open + rate limit; the gate's Redis call; unlocked looks at the stock shards; order transactions; random waits between lost races. The last three are added up over every try. A phase the call never reached is left out |
 | `txAttempts` | order transactions tried (each lost race for a shard is one more) |

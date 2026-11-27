@@ -2,33 +2,19 @@
 <html lang="zh-TW">
   <head>
     <script type="text/javascript">
-      // Links rewritten to /?/path by the GitHub Pages fallback (404.html,
-      // gone since the move to Cloudflare Pages, which serves this page for
-      // any path) still open the right page.
-      (function(l) {
-        if (l.search[1] === '/') {
-          var decoded = l.search.slice(1).split('&').map(function(s) {
-            return s.replace(/~and~/g, '&')
-          }).join('?');
-          window.history.replaceState(
-            null,
-            null,
-            l.pathname.slice(0, -1) + decoded + l.hash
-          );
-        }
-      }(window.location));
-    </script>
-    <script type="text/javascript">
       // LINE's in-app browser opens the page in the system browser when the URL
       // carries openExternalBrowser=1. Once the param is there, don't redirect
-      // again, so an old LINE that ignores it doesn't loop.
+      // again, so an old LINE that ignores it doesn't loop. Both addresses
+      // start with l.origin: built from the path alone, a path that starts
+      // with // (tickets.cksc.tw//evil.example) is read as another site's
+      // address (tests/externalBrowser.test.js).
       (function(l) {
         var param = 'openExternalBrowser=1';
         var hasParam = /[?&]openExternalBrowser=1(&|$)/.test(l.search);
         if (/\bLine\//.test(navigator.userAgent)) {
           if (!hasParam) {
             l.replace(
-              l.pathname + (l.search ? l.search + '&' : '?') + param + l.hash
+              l.origin + l.pathname + (l.search ? l.search + '&' : '?') + param + l.hash
             );
           }
         } else if (hasParam) {
@@ -40,7 +26,7 @@
           window.history.replaceState(
             null,
             null,
-            l.pathname + (search ? '?' + search : '') + l.hash
+            l.origin + l.pathname + (search ? '?' + search : '') + l.hash
           );
         }
       }(window.location));

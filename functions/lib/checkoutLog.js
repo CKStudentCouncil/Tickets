@@ -8,9 +8,11 @@
 //   outcome        created | replayed | sold_out | busy | rejected | error
 //   code           the HttpsError code sent to the buyer, or 'ok'
 //   gate           off | admitted | turned_away | no_answer (on, but Redis
-//                  gave no answer in time or is not set up)
+//                  gave no answer in time or is not set up); off too when
+//                  the checks turned the checkout away before the gate
 //   totalMs        the whole call
-//   checksMs       Turnstile, shop open and rate limit (alongside the gate)
+//   checksMs       Turnstile, shop open and rate limit (before the gate,
+//                  alongside a Worker's pass)
 //   gateMs         the stock gate's Redis call
 //   lookMs         unlocked looks at the stock shards, all of them added up
 //   txMs           order transactions, all attempts added up
