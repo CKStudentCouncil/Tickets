@@ -1,4 +1,5 @@
 import * as functions from 'firebase-functions/v1'
+import { createHash } from 'node:crypto'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError, assertRole } from './common.js'
 import { BUYER_MESSAGE_KINDS, REGION, ROLE_RANK } from './constants.js'
@@ -28,7 +29,8 @@ export function readBuyerMessage(data) {
   const orderId = String(data?.orderId || '')
   if (!ORDER_ID_PATTERN.test(orderId)) throw new HttpsError('invalid-argument', '訂單編號無效')
   const kind = data?.kind === undefined || data?.kind === null || data?.kind === '' ? 'message' : String(data.kind)
-  if (!Object.hasOwn(BUYER_MESSAGE_KINDS, kind)) throw new HttpsError('invalid-argument', '信件類型不正確')
+  // 'guest' only comes from sendGuestMessages
+  if (!Object.hasOwn(BUYER_MESSAGE_KINDS, kind) || kind === 'guest') throw new HttpsError('invalid-argument', '信件類型不正確')
   const subject = String(data?.subject || '').replace(/\s+/g, ' ').trim()
   const message = String(data?.message || '').trim()
   if (subject.length > BUYER_MESSAGE_LIMITS.subject) throw new HttpsError('invalid-argument', `主旨最多 ${BUYER_MESSAGE_LIMITS.subject} 字`)
@@ -98,3 +100,67 @@ export const sendBuyerMessage = functions.region(REGION).https.onCall(async (dat
     return { status: 'queued', jobId, to, invalidNoticeStatus: 'queued' }
   })
 })
+
+// 寄信給公關票持有人: a super admin picks 公關票 (complimentary orders) on
+// /super-admin/guests and writes one message to their holders. Each email
+// gets its own mail (the custom notice, as for 寄信給購票人), naming its
+// ticket ids; an email holding several of the picked tickets gets one mail.
+// Retries with the same requestId queue each mail once.
+export const MAX_GUEST_MESSAGE_ORDERS = 500
+export const defaultGuestSubject = () => `【建中舞會】${BUYER_MESSAGE_KINDS.guest.label}`
+
+export function readGuestMessage(data) {
+  const ids = data?.orderIds
+  if (!Array.isArray(ids) || ids.length === 0) throw new HttpsError('invalid-argument', '請選擇收件人')
+  if (ids.length > MAX_GUEST_MESSAGE_ORDERS) throw new HttpsError('invalid-argument', `一次最多寄給 ${MAX_GUEST_MESSAGE_ORDERS} 筆公關票`)
+  const orderIds = [...new Set(ids.map((id) => String(id || '')))]
+  if (orderIds.some((id) => !ORDER_ID_PATTERN.test(id))) throw new HttpsError('invalid-argument', '訂單編號無效')
+  const subject = String(data?.subject || '').replace(/\s+/g, ' ').trim()
+  const message = String(data?.message || '').trim()
+  if (subject.length > BUYER_MESSAGE_LIMITS.subject) throw new HttpsError('invalid-argument', `主旨最多 ${BUYER_MESSAGE_LIMITS.subject} 字`)
+  if (!message) throw new HttpsError('invalid-argument', '請填寫信件內容')
+  if (message.length > BUYER_MESSAGE_LIMITS.message) throw new HttpsError('invalid-argument', `信件內容最多 ${BUYER_MESSAGE_LIMITS.message} 字`)
+  const requestId = String(data?.requestId || '')
+  if (!isValidRequestId(requestId)) throw new HttpsError('invalid-argument', '寄送請求編號無效，請重新整理頁面後再試')
+  return { orderIds, subject: subject || defaultGuestSubject(), message, requestId }
+}
+
+// [{ to, orderIds }] from the picked orders' { id, data }: one per address
+// (case ignored), in the order picked; `skipped`: ids that are gone, not a
+// 公關票, or have no address
+export function planGuestMessages(orders) {
+  const byEmail = new Map()
+  const skipped = []
+  for (const { id, data } of orders) {
+    const to = data?.complimentary === true ? buyerAddressOf(data) : ''
+    if (!to) { skipped.push(id); continue }
+    const key = to.toLowerCase()
+    if (!byEmail.has(key)) byEmail.set(key, { to, orderIds: [] })
+    byEmail.get(key).orderIds.push(id)
+  }
+  return { mails: [...byEmail.values()], skipped }
+}
+
+const emailKey = (email) => createHash('sha256').update(email.toLowerCase()).digest('base64url').slice(0, 24)
+
+export const sendGuestMessages = functions.region(REGION)
+  .runWith({ timeoutSeconds: 120 })
+  .https.onCall(async (data, context) => {
+    await assertRole(context, 'super_admin')
+    const { orderIds, subject, message, requestId } = readGuestMessage(data)
+    const snaps = await db.getAll(...orderIds.map((id) => db.doc(`orders/${id}`)))
+    const { mails, skipped } = planGuestMessages(snaps.map((snap) => ({ id: snap.id, data: snap.exists ? snap.data() : null })))
+    if (mails.length === 0) throw new HttpsError('failed-precondition', '選取的公關票都沒有可寄送的 Email')
+
+    let queued = 0
+    // a few at a time: each is its own transaction on the queue
+    for (let i = 0; i < mails.length; i += 20) {
+      const results = await Promise.all(mails.slice(i, i + 20).map(({ to, orderIds: ids }) =>
+        enqueueBuyerMessage(`guestMessage_${requestId}_${emailKey(to)}`, {
+          kind: 'buyerMessage', messageKind: 'guest', buyerOrderId: ids.join('、'), subject, message, to,
+          recipientCount: 1, buyerCount: 1, createdBy: context.auth.uid
+        })))
+      queued += results.filter((result) => result.jobId).length
+    }
+    return { queued, recipients: mails.length, skipped }
+  })

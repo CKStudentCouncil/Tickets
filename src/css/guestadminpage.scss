@@ -247,6 +247,24 @@ td .via { color: var(--lunar); }
   }
 }
 
+// 寄信給公關票持有人: the tick boxes of 已寄出的公關票
+th.pick-cell,
+td.pick-cell {
+  width: 44px;
+  padding-right: 0;
+
+  input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ember);
+    cursor: pointer;
+
+    &:disabled { cursor: not-allowed; opacity: 0.4; }
+  }
+}
+
+tr.picked td { background: rgba(228, 164, 104, 0.06); }
+
 td.mono a {
   color: var(--ember);
   text-decoration: none;

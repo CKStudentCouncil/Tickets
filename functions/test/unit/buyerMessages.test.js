@@ -55,3 +55,40 @@ test('the email carries the message, escaped, and the order it is about', () => 
   // a notice to many buyers names no order
   assert.ok(!generateOrderNotificationHTML({ type: 'custom', message: 'hi' }).includes('相關訂單'))
 })
+
+test('寄信給公關票持有人: the picked orders and message are read and checked', async () => {
+  const { readGuestMessage, defaultGuestSubject, MAX_GUEST_MESSAGE_ORDERS } = await import('../../lib/buyerMessages.js')
+  const base = { orderIds: ['PR202611050001', 'PR202611050002', 'PR202611050001'], message: ' 舞會改到 7 點入場 ', requestId: REQUEST_ID }
+  assert.deepEqual(readGuestMessage(base), {
+    orderIds: ['PR202611050001', 'PR202611050002'], subject: defaultGuestSubject(), message: '舞會改到 7 點入場', requestId: REQUEST_ID
+  })
+  for (const data of [
+    { ...base, orderIds: [] },
+    { ...base, orderIds: 'PR202611050001' },
+    { ...base, orderIds: ['orders/x'] },
+    { ...base, orderIds: Array.from({ length: MAX_GUEST_MESSAGE_ORDERS + 1 }, (_, i) => `PR2026110500${i}`) },
+    { ...base, message: ' ' },
+    { ...base, requestId: 'x' }
+  ]) {
+    assert.throws(() => readGuestMessage(data), (error) => error.code === 'invalid-argument')
+  }
+  // the guest kind is not one sendBuyerMessage takes
+  assert.throws(() => readBuyerMessage({ orderId: ORDER_ID, kind: 'guest', message: 'hi', requestId: REQUEST_ID }),
+    (error) => error.code === 'invalid-argument')
+})
+
+test('寄信給公關票持有人: one mail per address, skipping what cannot get one', async () => {
+  const { planGuestMessages } = await import('../../lib/buyerMessages.js')
+  const guest = (email) => ({ complimentary: true, customerEmail: email })
+  assert.deepEqual(planGuestMessages([
+    { id: 'PR1', data: guest('a@x.tw') },
+    { id: 'PR2', data: guest('b@x.tw') },
+    { id: 'PR3', data: guest('A@X.tw') },
+    { id: 'PR4', data: null },
+    { id: 'CKS1', data: { customerEmail: 'c@x.tw' } },
+    { id: 'PR5', data: guest('') }
+  ]), {
+    mails: [{ to: 'a@x.tw', orderIds: ['PR1', 'PR3'] }, { to: 'b@x.tw', orderIds: ['PR2'] }],
+    skipped: ['PR4', 'CKS1', 'PR5']
+  })
+})

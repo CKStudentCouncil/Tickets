@@ -163,7 +163,9 @@ export const CANCEL_REASONS = {
 // from 同名同生日 on /admin/cancel (one person buying on several accounts, 銷售條款 第二條第八款)
 export const BUYER_MESSAGE_KINDS = {
   message: { label: '通知', heading: '訂單通知' },
-  invalid: { label: '無效訂單通知', heading: '無效訂單通知' }
+  invalid: { label: '無效訂單通知', heading: '無效訂單通知' },
+  // 寄信給公關票持有人 (sendGuestMessages), never from sendBuyerMessage
+  guest: { label: '公關票通知', heading: '公關票通知' }
 }
 
 // 黃牛票通知 (scalperNotices.js): told to the buyer of a 黃牛紀錄 marked

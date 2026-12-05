@@ -324,6 +324,8 @@ test('寄信給購票人: the dialog\'s kinds, limits and default subject are th
     assert.equal(page.BUYER_MESSAGE_KINDS[kind].label, server.BUYER_MESSAGE_KINDS[kind].label, kind)
     assert.equal(page.defaultBuyerSubject('CKS202611050001', kind), server.defaultBuyerSubject('CKS202611050001', kind), kind)
   }
+  assert.equal(page.MAX_GUEST_MESSAGE_ORDERS, server.MAX_GUEST_MESSAGE_ORDERS)
+  assert.equal(page.defaultGuestSubject(), server.defaultGuestSubject())
 })
 
 test('黃牛票通知: the page gives the server\'s subject, and sends to the addresses it takes', async () => {

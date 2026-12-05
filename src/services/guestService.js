@@ -53,7 +53,8 @@ const callables = {
   importGuestSignups: httpsCallable(functions, 'importGuestSignups'),
   updateImportedSignup: httpsCallable(functions, 'updateImportedSignup'),
   submitGuestSignup: httpsCallable(functions, 'submitGuestSignup'),
-  sendGuestSignupTicket: httpsCallable(functions, 'sendGuestSignupTicket')
+  sendGuestSignupTicket: httpsCallable(functions, 'sendGuestSignupTicket'),
+  sendGuestMessages: httpsCallable(functions, 'sendGuestMessages')
 }
 
 const officerRef = (email) => doc(db, 'officers', email.trim().toLowerCase())
@@ -233,6 +234,11 @@ export async function fetchGuestTickets() {
 
 // { requestId, quantity, name, email }; returns { id } of its order
 export const sendGuestInvitation = (input) => call('sendGuestInvitation', input)
+
+// 寄信給公關票持有人 (functions/lib/buyerMessages.js): { orderIds, subject,
+// message, requestId }; one mail per address. Returns { queued, recipients,
+// skipped: order ids that had no address or are no longer 公關票 }
+export const sendGuestMessages = (input) => call('sendGuestMessages', input)
 
 /* ---------- 登記連結 (super admins) ---------- */
 

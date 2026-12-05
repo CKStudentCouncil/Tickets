@@ -1,6 +1,6 @@
 export { createOrder, planStockShards, releaseOrderStock, resendOrderEmail, sendOrderQRCode } from './lib/orders.js'
 export { prepareOrderNotification, sendOrderNotification, getOrderNotificationStatus, recordOrderNotices } from './lib/notifications.js'
-export { sendBuyerMessage } from './lib/buyerMessages.js'
+export { sendBuyerMessage, sendGuestMessages } from './lib/buyerMessages.js'
 export {
   getReceiptCheck,
   getReceiptCheckStatus,

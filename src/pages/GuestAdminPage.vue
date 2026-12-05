@@ -887,11 +887,27 @@
           </select>
         </label>
 
+        <div v-if="shownTickets.length" class="signup-batch">
+          <button type="button" class="btn" :disabled="pickedTickets.length === 0" @click="messageOpen = true">
+            {{ pickedTickets.length ? `寄信給所選（${pickedTickets.length} 筆）` : '勾選公關票後寄信給持有人' }}
+          </button>
+          <button v-if="pickedTickets.length" type="button" class="btn-outline" @click="pickedIds.clear()">取消選取</button>
+        </div>
+
         <p v-if="shownTickets.length === 0" class="empty">還沒有寄出公關票</p>
         <div v-else class="table-wrap">
           <table>
             <thead>
               <tr>
+                <th class="pick-cell">
+                  <input
+                    type="checkbox"
+                    aria-label="選取全部列出的公關票"
+                    :checked="allShownPicked"
+                    :indeterminate="somePicked && !allShownPicked"
+                    @change="toggleAllShown($event.target.checked)"
+                  >
+                </th>
                 <th>姓名</th>
                 <th>發出者</th>
                 <th>張數</th>
@@ -903,7 +919,16 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="ticket in shownTickets" :key="ticket.id">
+              <tr v-for="ticket in shownTickets" :key="ticket.id" :class="{ picked: pickedIds.has(ticket.id) }">
+                <td class="pick-cell">
+                  <input
+                    type="checkbox"
+                    :aria-label="`選取 ${ticket.customerName}`"
+                    :checked="pickedIds.has(ticket.id)"
+                    :disabled="!ticket.customerEmail"
+                    @change="togglePicked(ticket.id, $event.target.checked)"
+                  >
+                </td>
                 <td class="strong">{{ ticket.customerName }}</td>
                 <td>
                   {{ guestSourceText(ticket) }}<span v-if="ticket.inviteId" class="via">・連結<template v-if="notes[ticket.inviteId]">（{{ notes[ticket.inviteId] }}）</template></span><span v-else-if="ticket.signupLinkId" class="via">・登記<template v-if="linkById[ticket.signupLinkId]">（{{ linkById[ticket.signupLinkId].title }}）</template></span>
@@ -923,6 +948,8 @@
           </table>
         </div>
       </section>
+
+      <GuestMessageDialog v-model="messageOpen" :tickets="pickedTickets" @sent="pickedIds.clear()" />
     </template>
   </div>
 </template>
@@ -933,6 +960,7 @@ import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useAuthStore } from 'src/stores/auth'
 import { useToastStore } from 'src/stores/toast'
 import QuantityStepper from 'src/components/QuantityStepper.vue'
+import GuestMessageDialog from 'src/components/admin/GuestMessageDialog.vue'
 import { SITE_URL } from 'src/config/app'
 import {
   IMPORT_ACTION,
@@ -1257,6 +1285,23 @@ const shownTickets = computed(() => {
   if (sourceFilter.value === 'council') return tickets.value.filter((ticket) => !ticket.officerEmail)
   return tickets.value.filter((ticket) => ticket.officerEmail === sourceFilter.value)
 })
+// 寄信給公關票持有人: the tickets ticked in 已寄出的公關票, kept across the
+// 發出者 filter; those no longer listed (deleted) drop out
+const pickedIds = reactive(new Set())
+const messageOpen = ref(false)
+const pickedTickets = computed(() => tickets.value.filter((ticket) => pickedIds.has(ticket.id)))
+const pickableShown = computed(() => shownTickets.value.filter((ticket) => ticket.customerEmail))
+const allShownPicked = computed(() =>
+  pickableShown.value.length > 0 && pickableShown.value.every((ticket) => pickedIds.has(ticket.id)))
+const somePicked = computed(() => pickableShown.value.some((ticket) => pickedIds.has(ticket.id)))
+function togglePicked(id, on) {
+  if (on) pickedIds.add(id)
+  else pickedIds.delete(id)
+}
+function toggleAllShown(on) {
+  for (const ticket of pickableShown.value) togglePicked(ticket.id, on)
+}
+
 const ticketCount = computed(() => shownTickets.value.reduce((sum, ticket) => sum + quantityOf(ticket), 0))
 const deliveredCount = computed(() =>
   shownTickets.value.filter((ticket) => ticket.delivered).reduce((sum, ticket) => sum + quantityOf(ticket), 0)
