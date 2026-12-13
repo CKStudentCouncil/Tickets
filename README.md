@@ -213,6 +213,36 @@ The first developer must be created by hand: in the Firebase console add `users/
 
 Super admins (shown as 舞會總副召) and developers (開發者) have the same access, except that only developers can invite other developers or change or delete a developer. A super admin or developer invites staff on `/admin/account` (stored as `pendingUsers/{email}`). The invited person then signs in with Google on `/login` using that email, which activates the account with the invited role. (`/admin/login` still redirects to `/login`.) Anyone else who signs in is a buyer and has no `users` document.
 
+### From the terminal (developers)
+
+Developers can also invite staff of any role, 友校幹部 (`manager`), 建班幹部 (`admin`), 舞會總副召 (`super_admin`) or 開發者 (`developer`), one or many at a time, from the terminal ([functions/scripts/staff.js](functions/scripts/staff.js)). Each invite is the same `pendingUsers/{email}` that `/admin/account` makes, and it activates the same way on that account's first Google sign-in. Run it on your own computer, from the repository root:
+
+```bash
+yarn --cwd functions install            # once
+gcloud auth application-default login   # once, as your 開發者 Google account
+
+yarn staff                                          # asks for the emails (and names) and role
+yarn staff add someone@gmail.com 王小明 super_admin  # one person; the name is optional
+yarn staff add a@gmail.com 王小明 b@gmail.com Lin Amy c@gmail.com admin   # several, one role
+yarn staff add --file people.csv                    # everyone in a list, each with their own role and name
+yarn staff list                                     # every account and invite
+```
+
+Each name goes right after its email, on one line; it may have spaces (`Lin Amy`) and can be left out. The role can go anywhere on the line, as its value, its number (1 `manager` … 4 `developer`) or its Chinese name. The first question takes the same kind of line, so emails, names and even the role can all be typed at once. If the emails are typed there without any names, the tool asks for all the names once, on one line, in the same order: `王小明, Lin Amy, 陳大文` (commas between them; spaces work too when no name has a space in it; Enter skips). Nothing is asked when everything is on the command line.
+
+A list file has one person a line: email, role, name, separated by commas or tabs (a CSV, or cells copied from a Google Sheet) or by spaces. The name is optional. The role can be left out when one is given after the file (`yarn staff add --file people.csv admin`), which then goes to every line without one. A first line naming the columns (`email`, `role`, `name`, or `信箱`, `角色`, `姓名`) lets them come in any order, and other columns are ignored. Lines starting with `#` are skipped.
+
+```csv
+email,role,name
+someone@gmail.com,super_admin,王小明
+other@gmail.com,建班幹部,陳大文
+friend@gmail.com,manager,
+```
+
+Before inviting, the tool shows everyone it is about to invite and asks for `y`; `--yes` skips that (needed when input is not a terminal). A list file with any mistake (not an email, not a role, one email twice with different roles) invites no one: every mistake is shown with its line. Emails that already have an account or an invite are left as they are and listed; change or delete those on `/admin/account`. `--project <id>` picks another Firebase project than the `.firebaserc` default.
+
+The tool writes with the Admin SDK, so the Firestore rules do not apply to it. Instead it checks that the Google account you signed in with is a `developer` in that project's `users`, and refuses otherwise. It also needs IAM access to the project's Firestore (Owner, Editor or Cloud Datastore User). Each invite is also recorded in `systemLogs` (`type: 'staff.invite'`, with who made it). If Firestore complains about a quota project, run `gcloud auth application-default set-quota-project cksc-ticket`.
+
 ## Deployment
 
 ### Cloudflare Pages
