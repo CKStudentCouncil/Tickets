@@ -1,15 +1,17 @@
-// 帳號管理 from the terminal, for developers: invite a 友校幹部 (manager),
-// 建班幹部 (admin), 舞會總副召 (super_admin) or 開發者 (developer), or list
-// the staff accounts. The invite is the one 帳號管理 (/admin/account) makes,
-// pendingUsers/{email}; it becomes the account (users/{uid}) the first time
-// that Google account signs in on the site.
+// 帳號管理 from the terminal, for developers: invite 友校幹部 (manager),
+// 建班幹部 (admin), 舞會總副召 (super_admin) or 開發者 (developer), one or
+// many at a time, or list the staff accounts. Each invite is the one 帳號管理
+// (/admin/account) makes, pendingUsers/{email}; it becomes the account
+// (users/{uid}) the first time that Google account signs in on the site.
 //
 // Run on your own computer, from the repository root:
 //
 //   gcloud auth application-default login         once, as your 開發者 Google account
 //   yarn --cwd functions install                    once
-//   yarn staff                                      asks for the email, role and name
+//   yarn staff                                      asks for the emails, role and name
 //   yarn staff add someone@gmail.com super_admin 王小明
+//   yarn staff add a@gmail.com b@gmail.com c@gmail.com admin
+//   yarn staff add --file people.csv
 //   yarn staff list
 //
 // It writes with the Admin SDK, which the Firestore rules do not check, so it
@@ -33,24 +35,37 @@ import { ROLE_RANK, STAFF_ROLES, roleLabel } from '../../src/data/roles.js'
 
 const USAGE = `Staff accounts (帳號管理) from the terminal. Developers only.
 
-  yarn staff                                  asks for the email, role and name
-  yarn staff add <email> <role> [name]        invites one account
+  yarn staff                                  asks for the emails, role and name
+  yarn staff add <email> <role> [name]        invites one person
+  yarn staff add <email> <email>... <role>    invites several, all with that role
+  yarn staff add --file <list> [role]         invites everyone in a list file
   yarn staff list                             lists the accounts and invites
 
 Roles:
 ${STAFF_ROLES.map((r) => `  ${r.rank}  ${r.value.padEnd(13)}${r.label}`).join('\n')}
   (the number, the role or its Chinese name all work)
 
+A list file has one person a line: email, role, name. Separate them with
+commas or tabs (a CSV, or cells copied from a spreadsheet) or with spaces.
+The name is optional, and so is the role when one is given after the file.
+A first line naming the columns (email, role, name) lets them come in any
+order. Lines starting with # are skipped.
+
+  someone@gmail.com, super_admin, 王小明
+  other@gmail.com, admin
+
 Options:
-  --project <id>   Firebase project (default: the one in .firebaserc)
-  --yes, -y        do not ask before inviting
-  --as <email>     with the Firestore emulator only: the developer you act as
+  --file, -f <path>  the list file
+  --project <id>     Firebase project (default: the one in .firebaserc)
+  --yes, -y          do not ask before inviting
+  --as <email>       with the Firestore emulator only: the developer you act as
 
 Sign in first, as a Google account that is a 開發者 on the site:
   gcloud auth application-default login`
 
 const ADD_COMMANDS = new Set(['add', 'create', 'invite'])
 const LIST_COMMANDS = new Set(['list', 'ls'])
+const VALUE_OPTIONS = { '--project': 'project', '-P': 'project', '--as': 'as', '--file': 'file', '-f': 'file' }
 
 export class UsageError extends Error {}
 
@@ -60,6 +75,14 @@ export function cleanEmail(value) {
   const email = String(value ?? '').trim().toLowerCase()
   if (email.length > 254 || email.includes('/')) return ''
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : ''
+}
+
+// Emails typed or pasted together, between spaces, commas, semicolons or 、:
+// { emails (cleaned, each once), invalid (the words that are not emails) }
+export function parseEmailList(text) {
+  const words = String(text ?? '').split(/[\s,;，；、]+/).filter(Boolean)
+  const emails = [...new Set(words.map(cleanEmail).filter(Boolean))]
+  return { emails, invalid: words.filter((word) => !cleanEmail(word)) }
 }
 
 // 'super_admin', 'super-admin', 'SuperAdmin', '舞會總副召' or 3, and 'dev'
@@ -73,11 +96,12 @@ export function parseRole(value) {
   return key === 'dev' ? 'developer' : ''
 }
 
-// The command line: { command: 'add' | 'list' | 'help', email, role, name,
-// project, yes, as }. A missing email, role or name is '' (asked for when
-// the terminal can answer); one given but not valid is a UsageError.
+// The command line: { command: 'add' | 'list' | 'help', emails, role, name,
+// file, project, yes, as }. For add, the emails come first, then the role,
+// then the name; what is missing is empty (asked for when the terminal can
+// answer), and what is given but not valid is a UsageError.
 export function parseArgs(argv) {
-  const options = { project: '', yes: false, as: '' }
+  const options = { file: '', project: '', yes: false, as: '' }
   const words = []
   let help = false
 
@@ -86,15 +110,16 @@ export function parseArgs(argv) {
     const [flag, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, null]
     if (flag === '--help' || flag === '-h') help = true
     else if (flag === '--yes' || flag === '-y') options.yes = true
-    else if (flag === '--project' || flag === '-P' || flag === '--as') {
+    else if (Object.hasOwn(VALUE_OPTIONS, flag)) {
       const value = inline ?? argv[++i]
       if (!value || value.startsWith('-')) throw new UsageError(`${flag} needs a value`)
-      options[flag === '--as' ? 'as' : 'project'] = value
+      options[VALUE_OPTIONS[flag]] = value
     } else if (arg.startsWith('-') && arg.length > 1) throw new UsageError(`Unknown option ${arg}`)
     else words.push(arg)
   }
 
-  if (help || words[0] === 'help') return { command: 'help', email: '', role: '', name: '', ...options }
+  const none = { emails: [], role: '', name: '' }
+  if (help || words[0] === 'help') return { command: 'help', ...none, ...options }
 
   // `yarn staff someone@gmail.com admin` is an add without the word
   let command = 'add'
@@ -106,16 +131,140 @@ export function parseArgs(argv) {
   }
 
   if (command === 'list') {
-    if (words.length) throw new UsageError('list takes no arguments')
-    return { command, email: '', role: '', name: '', ...options }
+    if (words.length || options.file) throw new UsageError('list takes no arguments')
+    return { command, ...none, ...options }
   }
 
-  const [emailWord = '', roleWord = '', ...nameWords] = words
-  const email = cleanEmail(emailWord)
-  if (emailWord && !email) throw new UsageError(`Not an email: ${emailWord}`)
+  // emails, also several in one word: a@b.com,c@d.com
+  const emails = []
+  while (words.length && words[0].includes('@')) {
+    const { emails: found, invalid } = parseEmailList(words.shift())
+    if (invalid.length) throw new UsageError(`Not an email: ${invalid.join(' ')}`)
+    emails.push(...found)
+  }
+
+  const [roleWord = '', ...nameWords] = words
   const role = parseRole(roleWord)
   if (roleWord && !role) throw new UsageError(`Not a role: ${roleWord} (use ${STAFF_ROLES.map((r) => r.value).join(', ')})`)
-  return { command, email, role, name: nameWords.join(' ').trim(), ...options }
+  if (nameWords.some((word) => word.includes('@'))) throw new UsageError('Put every email before the role')
+  const name = nameWords.join(' ').trim()
+
+  if (options.file && emails.length) throw new UsageError('Give the emails on the command line or in --file, not both')
+  if (options.file && name) throw new UsageError('With --file, the names go in the file')
+  if (name && emails.length > 1) throw new UsageError('A name goes with one email; to name several people, put them in a list file (--file)')
+  return { command, emails: [...new Set(emails)], role, name, ...options }
+}
+
+const TAB = String.fromCharCode(9)
+const BOM = String.fromCharCode(0xfeff)
+const isSpaced = (line) => !line.includes(TAB) && !line.includes(',') && !line.includes('，')
+
+// One line of a list file, in cells: by tab, else by comma (with CSV's
+// quotes; a full-width comma counts too), else by spaces
+function cellsOf(line) {
+  if (isSpaced(line)) return line.trim().split(/\s+/)
+  const separator = line.includes(TAB) ? TAB : ','
+
+  const cells = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const char = separator === ',' && line[i] === '，' ? ',' : line[i]
+    if (quoted) {
+      if (char === '"' && line[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (char === '"') quoted = false
+      else cell += char
+    } else if (char === '"' && !cell.trim()) {
+      quoted = true
+      cell = ''
+    } else if (char === separator) {
+      cells.push(cell.trim())
+      cell = ''
+    } else cell += char
+  }
+  cells.push(cell.trim())
+  return cells
+}
+
+const HEADER_NAMES = {
+  email: ['email', 'e-mail', 'mail', 'gmail', 'email address', '信箱', '電子郵件', '電子信箱'],
+  role: ['role', '角色', '身分', '職位'],
+  name: ['name', '名稱', '姓名', '名字', '顯示名稱']
+}
+
+// The people in a list file (see USAGE), each with the line they are on:
+// { people: [{ email, role, name, line }], errors: ['line 3: …'] }.
+// defaultRole is for lines without one. The same email twice is kept once
+// when both lines agree, and is an error when they do not.
+export function parsePeopleList(text, defaultRole = '') {
+  const people = []
+  const errors = []
+  let content = String(text ?? '')
+  if (content.startsWith(BOM)) content = content.slice(1)
+  let columns = null // { email, role, name } cell indexes, from a header line
+  let first = true
+
+  content.split(/\r?\n/).forEach((raw, index) => {
+    const line = index + 1
+    if (!raw.trim() || raw.trim().startsWith('#')) return
+    const cells = cellsOf(raw)
+
+    if (first) {
+      first = false
+      const names = cells.map((cell) => cell.toLowerCase())
+      const at = (field) => names.findIndex((name) => HEADER_NAMES[field].includes(name))
+      if (at('email') >= 0) {
+        columns = { email: at('email'), role: at('role'), name: at('name') }
+        return
+      }
+    }
+
+    let email, roleText, name
+    if (columns) {
+      email = cells[columns.email] || ''
+      roleText = columns.role >= 0 ? cells[columns.role] || '' : ''
+      name = columns.name >= 0 ? cells[columns.name] || '' : ''
+    } else if (isSpaced(raw)) {
+      // email, then the role if the next word is one, and the rest is the name
+      const [firstWord = '', second = '', ...rest] = cells
+      email = firstWord
+      if (parseRole(second) || !defaultRole) {
+        roleText = second
+        name = rest.join(' ')
+      } else {
+        roleText = ''
+        name = [second, ...rest].join(' ')
+      }
+    } else {
+      if (cells.slice(3).some(Boolean)) {
+        errors.push(`line ${line}: more than 3 columns; start the file with a line naming them (email, role, name)`)
+        return
+      }
+      ;[email = '', roleText = '', name = ''] = cells
+    }
+
+    const cleaned = cleanEmail(email)
+    if (!cleaned) {
+      errors.push(`line ${line}: not an email: ${email || '(empty)'}`)
+      return
+    }
+    const role = roleText ? parseRole(roleText) : defaultRole
+    if (!role) {
+      errors.push(roleText ? `line ${line}: not a role: ${roleText}` : `line ${line}: no role (add one, or give one after the file: --file <list> admin)`)
+      return
+    }
+
+    const person = { email: cleaned, role, name: name.trim(), line }
+    const earlier = people.find((p) => p.email === cleaned)
+    if (!earlier) people.push(person)
+    else if (earlier.role !== role || earlier.name !== person.name) {
+      errors.push(`line ${line}: ${cleaned} is also on line ${earlier.line}, with another role or name`)
+    }
+  })
+
+  return { people, errors }
 }
 
 // pendingUsers/{email}, exactly as 帳號管理 writes it: activation copies the
@@ -130,25 +279,48 @@ export function findAccount(staff, email) {
   return staff.find((s) => String(s.email || s.id).toLowerCase() === email) || null
 }
 
+// Who of `people` gets an invite, and who already has an account or an
+// invite (`existing`) and is left as they are
+export function planInvites(people, staff) {
+  const invite = []
+  const skip = []
+  for (const person of people) {
+    const existing = findAccount(staff, person.email)
+    if (existing) skip.push({ ...person, existing })
+    else invite.push(person)
+  }
+  return { invite, skip }
+}
+
 // CJK letters take two columns in a terminal
-const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u
-const widthOf = (text) => [...text].reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
+const WIDE = [[0x1100, 0x115f], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60], [0xffe0, 0xffe6]]
+const widthOf = (text) => [...text].reduce((sum, char) => sum + (WIDE.some(([from, to]) => char.codePointAt(0) >= from && char.codePointAt(0) <= to) ? 2 : 1), 0)
 const pad = (text, width) => text + ' '.repeat(Math.max(0, width - widthOf(text)))
+
+// rows of cells in lined-up columns, the last one not padded
+function formatTable(rows, indent = '') {
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => widthOf(row[column]))))
+  return rows.map((row) => indent + row.map((cell, column) => (column === row.length - 1 ? cell : pad(cell, widths[column]))).join('  ').trimEnd())
+}
+
+const byRank = (a, b) => (ROLE_RANK[b.role] || 0) - (ROLE_RANK[a.role] || 0)
 
 // Highest role first, then activated before invited, then by email
 export function formatStaffList(staff) {
   if (!staff.length) return 'No staff accounts or invites.'
   const rows = [...staff]
-    .sort((a, b) => (ROLE_RANK[b.role] || 0) - (ROLE_RANK[a.role] || 0) || Number(a.pending) - Number(b.pending) || String(a.email).localeCompare(String(b.email)))
+    .sort((a, b) => byRank(a, b) || Number(a.pending) - Number(b.pending) || String(a.email).localeCompare(String(b.email)))
     .map((s) => [roleLabel(s.role), s.role || '', s.pending ? '待啟用' : '已啟用', s.email || s.id, s.name || s.displayName || ''])
-  const header = ['角色', 'role', '狀態', 'email', '名稱']
-  const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => widthOf(row[column]))))
-  const line = (row) => row.map((cell, column) => (column === row.length - 1 ? cell : pad(cell, widths[column]))).join('  ').trimEnd()
   const counts = STAFF_ROLES.map((r) => [r, staff.filter((s) => s.role === r.value).length])
     .filter(([, count]) => count)
     .reverse()
     .map(([r, count]) => `${r.label} ${count}`)
-  return [line(header), ...rows.map(line), '', `${staff.length} in all: ${counts.join('、')}`].join('\n')
+  return [...formatTable([['角色', 'role', '狀態', 'email', '名稱'], ...rows]), '', `${staff.length} in all: ${counts.join('、')}`].join('\n')
+}
+
+// The people about to be invited, in the order given
+export function formatPeople(people, indent = '  ') {
+  return formatTable(people.map((p) => [roleLabel(p.role), p.role, p.email, p.name || '']), indent).join('\n')
 }
 
 // --project, else the environment's, else .firebaserc's default
@@ -209,40 +381,116 @@ function terminal() {
   }
 }
 
+// Asks until `read` makes something of the answer; `invalid` says why not
 async function askUntil(io, question, read, invalid) {
   for (let tries = 0; tries < 5; tries++) {
-    const value = read(await io.ask(question))
+    const answer = await io.ask(question)
+    const value = read(answer)
     if (value) return value
-    console.log(invalid)
+    console.log(typeof invalid === 'function' ? invalid(answer) : invalid)
   }
   throw new UsageError('Too many tries')
 }
 
-async function addStaff(db, staff, operator, args, io, projectId) {
-  const interactive = process.stdin.isTTY
-  if ((!args.email || !args.role) && !interactive) {
-    throw new UsageError('Give the email and role: yarn staff add <email> <role> [name]')
+function readListFile(path) {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    throw new Error(`Cannot read ${path} (${error.code || error.message})`)
+  }
+}
+
+const accountText = (existing) => `${existing.pending ? 'already invited' : 'already has an account'}, as ${roleLabel(existing.role)} (${existing.role})`
+
+// The people to invite: from the list file, the command line or the terminal
+async function gatherPeople(staff, args, io, interactive) {
+  if (args.file) {
+    const { people, errors } = parsePeopleList(readListFile(args.file), args.role)
+    if (errors.length) throw new Error(`Nothing was changed; fix ${args.file} first:\n${errors.map((e) => `  ${e}`).join('\n')}`)
+    if (!people.length) throw new Error(`No one is listed in ${args.file}.`)
+    return people
   }
 
-  const email = args.email || (await askUntil(io, 'Email: ', cleanEmail, '  Not an email; try again.'))
-  const existing = findAccount(staff, email)
-  if (existing) {
-    const what = existing.pending ? 'already has an invite' : 'is already a staff account'
-    throw new Error(`${email} ${what}, as ${roleLabel(existing.role)} (${existing.role}).\nChange or delete it in 帳號管理: ${SITE_URL}/admin/account`)
+  if ((!args.emails.length || !args.role) && !interactive) {
+    throw new UsageError('Give the emails and role: yarn staff add <email>... <role> [name], or --file <list>')
+  }
+
+  const emails = args.emails.length
+    ? args.emails
+    : await askUntil(
+        io,
+        'Email (several: separate them with spaces): ',
+        (answer) => {
+          const { emails: found, invalid } = parseEmailList(answer)
+          return found.length && !invalid.length ? found : null
+        },
+        (answer) => {
+          const { invalid } = parseEmailList(answer)
+          return invalid.length ? `  Not an email: ${invalid.join(' ')}; type them again.` : '  Type at least one email.'
+        }
+      )
+
+  // say so now, before asking for the rest, when no one is left to invite
+  const existing = emails.map((email) => findAccount(staff, email))
+  if (existing.every(Boolean)) {
+    const lines = emails.map((email, i) => `${email} ${accountText(existing[i])}`)
+    throw new Error(`${lines.join('\n')}\nChange or delete ${emails.length > 1 ? 'those' : 'it'} in 帳號管理: ${SITE_URL}/admin/account`)
   }
 
   let role = args.role
   if (!role) {
-    console.log('Role:')
+    console.log(emails.length > 1 ? `Role, for all ${emails.length}:` : 'Role:')
     for (const r of STAFF_ROLES) console.log(`  ${r.rank}  ${r.value.padEnd(13)}${r.label}`)
     role = await askUntil(io, `Choose 1-${STAFF_ROLES.length}: `, parseRole, '  Not a role; type its number.')
   }
-  const name = args.email && args.role ? args.name : args.name || (await io.ask('Name (shown on the site, optional): '))
 
-  const record = inviteRecord({ email, name, role })
+  // a name is asked only of one person, and only when not all was given
+  const askName = emails.length === 1 && !args.name && !(args.emails.length && args.role)
+  const name = askName ? await io.ask('Name (shown on the site, optional): ') : args.name
+  return emails.map((email) => ({ email, role, name }))
+}
+
+// One invite and its log, together. create(), not set(): an invite made
+// meanwhile, here or in 帳號管理, fails it with ALREADY_EXISTS instead of
+// being replaced
+async function writeInvite(db, person, operator) {
+  const record = inviteRecord(person)
+  const batch = db.batch()
+  batch.create(db.doc(`pendingUsers/${person.email}`), record)
+  batch.create(db.collection('systemLogs').doc(), {
+    type: 'staff.invite',
+    source: 'cli',
+    email: person.email,
+    role: person.role,
+    name: record.name,
+    actorUid: operator.uid,
+    actorName: operator.name || operator.displayName || operator.email,
+    actorEmail: operator.email,
+    occurredAt: FieldValue.serverTimestamp()
+  })
+  await batch.commit()
+}
+
+// Firestore's gRPC code when create() finds the document already there
+const ALREADY_EXISTS = 6
+
+async function addStaff(db, staff, operator, args, io, projectId) {
+  const interactive = Boolean(process.stdin.isTTY)
+  const people = await gatherPeople(staff, args, io, interactive)
+  const { invite, skip } = planInvites(people, staff)
+
+  if (skip.length) {
+    console.log(`\nLeft as they are (${skip.length}):`)
+    for (const person of skip) console.log(`  ${person.email} ${accountText(person.existing)}`)
+    console.log(`  Change or delete those in 帳號管理: ${SITE_URL}/admin/account`)
+  }
+  if (!invite.length) throw new Error('No one to invite: everyone listed already has an account or an invite.')
+
+  const one = invite.length === 1 ? invite[0] : null
+  if (one) console.log(`\nInvite ${one.email} as ${roleLabel(one.role)} (${one.role})${one.name ? `, named ${one.name}` : ''}, in ${projectId}?`)
+  else console.log(`\nInvite these ${invite.length}, in ${projectId}?\n${formatPeople(invite)}`)
   if (!args.yes) {
     if (!interactive) throw new UsageError('Add --yes to invite without being asked')
-    console.log(`\nInvite ${email} as ${roleLabel(role)} (${role})${name ? `, named ${name}` : ''}, in ${projectId}?`)
     const answer = await io.ask('Type y to invite: ')
     if (!/^y(es)?$/i.test(answer)) {
       console.log('Nothing was changed.')
@@ -250,31 +498,35 @@ async function addStaff(db, staff, operator, args, io, projectId) {
     }
   }
 
-  // create(), not set(): an invite made meanwhile, here or in 帳號管理, fails
-  // the batch instead of being replaced
-  const batch = db.batch()
-  batch.create(db.doc(`pendingUsers/${email}`), record)
-  batch.create(db.collection('systemLogs').doc(), {
-    type: 'staff.invite',
-    source: 'cli',
-    email,
-    role,
-    name: record.name,
-    actorUid: operator.uid,
-    actorName: operator.name || operator.displayName || operator.email,
-    actorEmail: operator.email,
-    occurredAt: FieldValue.serverTimestamp()
-  })
-  try {
-    await batch.commit()
-  } catch (error) {
-    // 6: ALREADY_EXISTS
-    if (error.code === 6) throw new Error(`${email} was invited meanwhile; nothing was changed. See: yarn staff list`)
-    throw error
+  // one at a time, so an invite made meanwhile only leaves that one out
+  const invited = []
+  const raced = []
+  for (const person of invite) {
+    try {
+      await writeInvite(db, person, operator)
+      invited.push(person)
+    } catch (error) {
+      if (error.code === ALREADY_EXISTS) {
+        raced.push(person)
+        continue
+      }
+      const done = invited.length ? `Invited ${invited.length} of ${invite.length} (${invited.map((p) => p.email).join(', ')}), then stopped` : 'Nothing was changed'
+      throw new Error(`${done}: ${error.message}\nRunning the same command again invites the rest; those invited by then are left as they are.`)
+    }
   }
 
-  console.log(`\nInvited ${email} as ${roleLabel(role)} (${role}).`)
-  console.log(`They sign in with Google as ${email} on ${SITE_URL}/login; that makes the account.`)
+  if (raced.length) {
+    console.log(`\nInvited meanwhile by someone else, so left as they are: ${raced.map((p) => p.email).join(', ')}. See: yarn staff list`)
+  }
+  if (!invited.length) throw new Error('No one was invited.')
+
+  if (one) {
+    console.log(`\nInvited ${one.email} as ${roleLabel(one.role)} (${one.role}).`)
+    console.log(`They sign in with Google as ${one.email} on ${SITE_URL}/login; that makes the account.`)
+  } else {
+    console.log(`\nInvited ${invited.length}.`)
+    console.log(`Each signs in with Google, as the email invited, on ${SITE_URL}/login; that makes their account.`)
+  }
 }
 
 export async function main(argv = process.argv.slice(2)) {
