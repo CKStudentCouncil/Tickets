@@ -8,9 +8,9 @@
 //
 //   gcloud auth application-default login         once, as your 開發者 Google account
 //   yarn --cwd functions install                    once
-//   yarn staff                                      asks for the emails, role and name
-//   yarn staff add someone@gmail.com super_admin 王小明
-//   yarn staff add a@gmail.com b@gmail.com c@gmail.com admin   asks each name
+//   yarn staff                                      asks for the emails, names and role
+//   yarn staff add someone@gmail.com 王小明 super_admin
+//   yarn staff add a@gmail.com 王小明 b@gmail.com 陳大文 admin
 //   yarn staff add --file people.csv
 //   yarn staff list
 //
@@ -35,12 +35,15 @@ import { ROLE_RANK, STAFF_ROLES, roleLabel } from '../../src/data/roles.js'
 
 const USAGE = `Staff accounts (帳號管理) from the terminal. Developers only.
 
-  yarn staff                                  asks for the emails, role and names
-  yarn staff add <email> <role> [name]        invites one person
-  yarn staff add <email> <email>... <role>    invites several, all with that role,
-                                              and asks each one's name
+  yarn staff                                  asks for the emails, names and role
+  yarn staff add <email> [name] <role>        invites one person
+  yarn staff add <email> [name] <email> [name]... <role>
+                                              invites several, all with that role
   yarn staff add --file <list> [role]         invites everyone in a list file
   yarn staff list                             lists the accounts and invites
+
+Each name goes right after its email, and the role anywhere on the line:
+  yarn staff add a@gmail.com 王小明 b@gmail.com Lin Amy c@gmail.com admin
 
 Roles:
 ${STAFF_ROLES.map((r) => `  ${r.rank}  ${r.value.padEnd(13)}${r.label}`).join('\n')}
@@ -78,29 +81,78 @@ export function cleanEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : ''
 }
 
-// Emails typed or pasted together, between spaces, commas, semicolons or 、:
-// { emails (cleaned, each once), invalid (the words that are not emails) }
-export function parseEmailList(text) {
-  const words = String(text ?? '').split(/[\s,;，；、]+/).filter(Boolean)
-  const emails = [...new Set(words.map(cleanEmail).filter(Boolean))]
-  return { emails, invalid: words.filter((word) => !cleanEmail(word)) }
-}
-
-// 'super_admin', 'super-admin', 'SuperAdmin', '舞會總副召' or 3, and 'dev'
-// for developer, all name a role; '' for anything else
+// 'super_admin', 'super-admin', 'SuperAdmin', '舞會總副召' or 3 all name a
+// role; '' for anything else. No shorter names: on a line with names, a
+// person called Dev must not be taken for a role.
 export function parseRole(value) {
   const text = String(value ?? '').trim()
   if (!text) return ''
   const key = text.toLowerCase().replace(/[\s_-]/g, '')
   const role = STAFF_ROLES.find((r) => String(r.rank) === text || r.label === text || r.value.replace(/_/g, '') === key)
-  if (role) return role.value
-  return key === 'dev' ? 'developer' : ''
+  return role?.value || ''
 }
 
-// The command line: { command: 'add' | 'list' | 'help', emails, role, name,
-// file, project, yes, as }. For add, the emails come first, then the role,
-// then the name; what is missing is empty (asked for when the terminal can
-// answer), and what is given but not valid is a UsageError.
+// Commas, semicolons and 、 part words as spaces do
+const SEPARATORS = /[\s,;，；、]+/
+
+// Emails, each followed by its name if any, and the role anywhere among
+// them: 'a@b.com 王小明 c@d.com Lin Amy admin'. A name keeps its spaces.
+// { people: [{ email, name }], role }. A word before the first email that
+// is not a role, a second role, or one email with two names is a
+// UsageError; the same email twice otherwise counts once.
+export function parsePeopleWords(words) {
+  const people = []
+  let role = ''
+  let roleWord = ''
+  for (const word of words.flatMap((w) => String(w).split(SEPARATORS)).filter(Boolean)) {
+    if (word.includes('@')) {
+      const email = cleanEmail(word)
+      if (!email) throw new UsageError(`Not an email: ${word}`)
+      people.push({ email, words: [] })
+    } else if (parseRole(word)) {
+      if (role && parseRole(word) !== role) throw new UsageError(`Two roles: ${roleWord} and ${word}; give one`)
+      role = parseRole(word)
+      roleWord = word
+    } else if (people.length) {
+      people.at(-1).words.push(word)
+    } else {
+      throw new UsageError(`Not an email or a role: ${word} (a name goes right after its email)`)
+    }
+  }
+
+  const merged = []
+  for (const { email, words: nameWords } of people) {
+    const name = nameWords.join(' ')
+    const earlier = merged.find((p) => p.email === email)
+    if (!earlier) merged.push({ email, name })
+    else if (name && earlier.name && name !== earlier.name) throw new UsageError(`${email} is given twice, with two names`)
+    else earlier.name ||= name
+  }
+  return { people: merged, role }
+}
+
+// The names typed on one line for several people: between commas (or 、 ;),
+// else between spaces
+export function splitNames(text) {
+  const line = String(text ?? '').trim()
+  if (!line) return []
+  return /[,;，；、]/.test(line) ? line.split(/[,;，；、]/).map((name) => name.trim()) : line.split(/\s+/)
+}
+
+// The answer to the names question, for `count` people in order: their
+// names, all empty for Enter, null when the count does not match
+export function parseNameList(text, count) {
+  const line = String(text ?? '').trim()
+  if (!line) return Array(count).fill('')
+  if (count === 1) return [line]
+  const names = splitNames(line)
+  return names.length === count ? names : null
+}
+
+// The command line: { command: 'add' | 'list' | 'help', people, role, file,
+// project, yes, as }. For add, each email is followed by its name, and the
+// role is anywhere (parsePeopleWords); what is missing is empty (asked for
+// when the terminal can answer), and what is not valid is a UsageError.
 export function parseArgs(argv) {
   const options = { file: '', project: '', yes: false, as: '' }
   const words = []
@@ -119,7 +171,7 @@ export function parseArgs(argv) {
     else words.push(arg)
   }
 
-  const none = { emails: [], role: '', name: '' }
+  const none = { people: [], role: '' }
   if (help || words[0] === 'help') return { command: 'help', ...none, ...options }
 
   // `yarn staff someone@gmail.com admin` is an add without the word
@@ -127,7 +179,7 @@ export function parseArgs(argv) {
   if (words.length && (ADD_COMMANDS.has(words[0]) || LIST_COMMANDS.has(words[0]))) {
     command = LIST_COMMANDS.has(words[0]) ? 'list' : 'add'
     words.shift()
-  } else if (words.length && !words[0].includes('@')) {
+  } else if (words.length && !words[0].includes('@') && !parseRole(words[0])) {
     throw new UsageError(`Unknown command ${words[0]}`)
   }
 
@@ -136,24 +188,9 @@ export function parseArgs(argv) {
     return { command, ...none, ...options }
   }
 
-  // emails, also several in one word: a@b.com,c@d.com
-  const emails = []
-  while (words.length && words[0].includes('@')) {
-    const { emails: found, invalid } = parseEmailList(words.shift())
-    if (invalid.length) throw new UsageError(`Not an email: ${invalid.join(' ')}`)
-    emails.push(...found)
-  }
-
-  const [roleWord = '', ...nameWords] = words
-  const role = parseRole(roleWord)
-  if (roleWord && !role) throw new UsageError(`Not a role: ${roleWord} (use ${STAFF_ROLES.map((r) => r.value).join(', ')})`)
-  if (nameWords.some((word) => word.includes('@'))) throw new UsageError('Put every email before the role')
-  const name = nameWords.join(' ').trim()
-
-  if (options.file && emails.length) throw new UsageError('Give the emails on the command line or in --file, not both')
-  if (options.file && name) throw new UsageError('With --file, the names go in the file')
-  if (name && emails.length > 1) throw new UsageError('A name goes with one email; for several, each name is asked for (or list them in a file: --file)')
-  return { command, emails: [...new Set(emails)], role, name, ...options }
+  const { people, role } = parsePeopleWords(words)
+  if (options.file && people.length) throw new UsageError('Give the emails on the command line or in --file, not both')
+  return { command, people, role, ...options }
 }
 
 const TAB = String.fromCharCode(9)
@@ -293,16 +330,13 @@ export function planInvites(people, staff) {
   return { invite, skip }
 }
 
-// Whose name to ask for in the terminal, one by one: everyone about to be
-// invited whose emails were typed at the prompt (or given without a role);
-// for emails given on the command line with their role, only when there are
-// several (a name on the line goes with one email) and --yes was not given.
-// None when the terminal cannot answer or a name was given.
-export function emailsToName(args, emails, staff, interactive) {
-  if (!interactive || args.name) return []
-  const fresh = emails.filter((email) => !findAccount(staff, email))
-  if (!args.emails.length || !args.role) return fresh
-  return fresh.length > 1 && !args.yes ? fresh : []
+// Whose names to ask for, all on one line: everyone about to be invited,
+// when their emails were typed at the prompt (or came without a role) and
+// none came with a name. Nobody when the terminal cannot answer.
+export function peopleToName(fromPrompt, people, staff, interactive) {
+  if (!interactive || !fromPrompt) return []
+  const fresh = people.filter((p) => !findAccount(staff, p.email))
+  return fresh.some((p) => p.name) ? [] : fresh
 }
 
 // CJK letters take two columns in a terminal
@@ -424,48 +458,68 @@ async function gatherPeople(staff, args, io, interactive) {
     return people
   }
 
-  if ((!args.emails.length || !args.role) && !interactive) {
-    throw new UsageError('Give the emails and role: yarn staff add <email>... <role> [name], or --file <list>')
+  if ((!args.people.length || !args.role) && !interactive) {
+    throw new UsageError('Give the emails and role: yarn staff add <email> [name]... <role>, or --file <list>')
   }
 
-  const emails = args.emails.length
-    ? args.emails
-    : await askUntil(
-        io,
-        'Email (several: separate them with spaces): ',
-        (answer) => {
-          const { emails: found, invalid } = parseEmailList(answer)
-          return found.length && !invalid.length ? found : null
-        },
-        (answer) => {
-          const { invalid } = parseEmailList(answer)
-          return invalid.length ? `  Not an email: ${invalid.join(' ')}; type them again.` : '  Type at least one email.'
+  let { people, role } = args
+  const fromPrompt = !people.length || !role
+  if (!people.length) {
+    // the line may carry the names and the role too
+    const parseLine = (answer) => parsePeopleWords(role ? [answer, role] : [answer])
+    const typed = await askUntil(
+      io,
+      'Emails, each with its name after it if you like: ',
+      (answer) => {
+        try {
+          const parsed = parseLine(answer)
+          return parsed.people.length ? parsed : null
+        } catch {
+          return null
         }
-      )
+      },
+      (answer) => {
+        try {
+          parseLine(answer)
+          return '  Type at least one email.'
+        } catch (error) {
+          return `  ${error.message}; type the line again.`
+        }
+      }
+    )
+    people = typed.people
+    role = typed.role
+  }
 
   // say so now, before asking for the rest, when no one is left to invite
-  const existing = emails.map((email) => findAccount(staff, email))
+  const existing = people.map((p) => findAccount(staff, p.email))
   if (existing.every(Boolean)) {
-    const lines = emails.map((email, i) => `${email} ${accountText(existing[i])}`)
-    throw new Error(`${lines.join('\n')}\nChange or delete ${emails.length > 1 ? 'those' : 'it'} in 帳號管理: ${SITE_URL}/admin/account`)
+    const lines = people.map((p, i) => `${p.email} ${accountText(existing[i])}`)
+    throw new Error(`${lines.join('\n')}\nChange or delete ${people.length > 1 ? 'those' : 'it'} in 帳號管理: ${SITE_URL}/admin/account`)
   }
 
-  let role = args.role
   if (!role) {
-    console.log(emails.length > 1 ? `Role, for all ${emails.length}:` : 'Role:')
+    console.log(people.length > 1 ? `Role, for all ${people.length}:` : 'Role:')
     for (const r of STAFF_ROLES) console.log(`  ${r.rank}  ${r.value.padEnd(13)}${r.label}`)
     role = await askUntil(io, `Choose 1-${STAFF_ROLES.length}: `, parseRole, '  Not a role; type its number.')
   }
 
-  const names = new Map()
-  const toName = emailsToName(args, emails, staff, interactive)
-  if (emails.length === 1 && toName.length) {
-    names.set(toName[0], await io.ask('Name (shown on the site, optional): '))
+  // the names, all on one line, when none came with the emails
+  const toName = peopleToName(fromPrompt, people, staff, interactive)
+  if (toName.length === 1) {
+    toName[0].name = await io.ask(`Name for ${toName[0].email} (shown on the site, optional): `)
   } else if (toName.length) {
-    console.log('Names, shown on the site (Enter leaves one empty):')
-    for (const email of toName) names.set(email, await io.ask(`  ${email}: `))
+    const names = await askUntil(
+      io,
+      `Names for ${toName.map((p) => p.email).join(', ')}, in that order (commas between; Enter skips): `,
+      (answer) => parseNameList(answer, toName.length),
+      (answer) => `  ${toName.length} emails but ${splitNames(answer).length} names; put a comma between the names.`
+    )
+    toName.forEach((person, i) => {
+      person.name = names[i]
+    })
   }
-  return emails.map((email) => ({ email, role, name: args.name || names.get(email) || '' }))
+  return people.map((p) => ({ email: p.email, role, name: p.name || '' }))
 }
 
 // One invite and its log, together. create(), not set(): an invite made

@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { UsageError, cleanEmail, emailsToName, findAccount, formatPeople, formatStaffList, inviteRecord, parseArgs, parseEmailList, parsePeopleList, parseRole, planInvites, resolveProject } from '../../scripts/staff.js'
+import { UsageError, cleanEmail, findAccount, formatPeople, formatStaffList, inviteRecord, parseArgs, parseNameList, parsePeopleList, parsePeopleWords, parseRole, peopleToName, planInvites, resolveProject, splitNames } from '../../scripts/staff.js'
 
 test('emails are lower-cased and checked as 帳號管理 checks them', () => {
   assert.equal(cleanEmail('  Someone@Gmail.COM '), 'someone@gmail.com')
@@ -19,38 +19,57 @@ test('a role is named by its value, its number or its Chinese name', () => {
     ['manager', 'manager'], ['1', 'manager'], ['友校幹部', 'manager'],
     ['admin', 'admin'], ['ADMIN', 'admin'], ['2', 'admin'], ['建班幹部', 'admin'],
     ['super_admin', 'super_admin'], ['super-admin', 'super_admin'], ['SuperAdmin', 'super_admin'], ['3', 'super_admin'], ['舞會總副召', 'super_admin'],
-    ['developer', 'developer'], ['dev', 'developer'], ['4', 'developer'], ['開發者', 'developer']
+    ['developer', 'developer'], ['4', 'developer'], ['開發者', 'developer']
   ]) {
     assert.equal(parseRole(input), role, input)
   }
-  for (const bad of ['', '0', '5', 'owner', 'super', null]) assert.equal(parseRole(bad), '', String(bad))
+  // no shorter names: Dev may be someone's name
+  for (const bad of ['', '0', '5', 'owner', 'super', 'dev', 'Dev', 'Admins', null]) assert.equal(parseRole(bad), '', String(bad))
 })
 
-test('add takes the emails, then the role, then the name', () => {
-  assert.deepEqual(parseArgs(['add', 'A@B.com', 'super_admin', '王', '小明']), {
-    command: 'add', emails: ['a@b.com'], role: 'super_admin', name: '王 小明', file: '', project: '', yes: false, as: ''
+const ARGS = { command: 'add', people: [], role: '', file: '', project: '', yes: false, as: '' }
+
+test('add takes each email with its name after it, and the role anywhere', () => {
+  assert.deepEqual(parseArgs(['add', 'A@B.com', '王小明', 'c@d.com', 'Lin', 'Amy', 'e@f.com', 'admin']), {
+    ...ARGS,
+    people: [{ email: 'a@b.com', name: '王小明' }, { email: 'c@d.com', name: 'Lin Amy' }, { email: 'e@f.com', name: '' }],
+    role: 'admin'
+  })
+  // the role first, or right after a single email with the name last
+  assert.deepEqual(parseArgs(['add', '舞會總副召', 'a@b.com', '王小明']).people, [{ email: 'a@b.com', name: '王小明' }])
+  assert.deepEqual(parseArgs(['add', 'a@b.com', 'super_admin', '王', '小明']), {
+    ...ARGS, people: [{ email: 'a@b.com', name: '王 小明' }], role: 'super_admin'
   })
   // `add` may be left out, and create / invite mean add
-  assert.deepEqual(parseArgs(['a@b.com', 'admin']).emails, ['a@b.com'])
+  assert.equal(parseArgs(['a@b.com', 'admin']).role, 'admin')
+  assert.equal(parseArgs(['admin', 'a@b.com']).role, 'admin')
   assert.equal(parseArgs(['create', 'a@b.com', '1']).role, 'manager')
-  assert.equal(parseArgs(['invite', 'a@b.com', 'dev']).role, 'developer')
+  assert.equal(parseArgs(['invite', 'a@b.com', 'developer']).role, 'developer')
   // nothing given: asked for in the terminal
-  assert.deepEqual(parseArgs([]), { command: 'add', emails: [], role: '', name: '', file: '', project: '', yes: false, as: '' })
+  assert.deepEqual(parseArgs([]), ARGS)
   // the role alone: the emails are asked for
-  assert.deepEqual([parseArgs(['add', 'admin']).emails, parseArgs(['add', 'admin']).role], [[], 'admin'])
+  assert.deepEqual(parseArgs(['add', 'admin']), { ...ARGS, role: 'admin' })
 })
 
-test('several emails take one role, and may be joined by commas', () => {
-  const args = parseArgs(['add', 'a@b.com', 'C@D.com,e@f.com;', 'a@b.com', 'admin'])
-  assert.deepEqual(args.emails, ['a@b.com', 'c@d.com', 'e@f.com'])
-  assert.equal(args.role, 'admin')
-  assert.deepEqual(parseArgs(['g@h.com', 'i@j.com']).emails, ['g@h.com', 'i@j.com'])
+test('a line of emails and names: commas and 、 part words as spaces do', () => {
+  assert.deepEqual(parsePeopleWords(['a@b.com 王小明, C@D.com Lin Amy、e@f.com,g@h.com；管理 admin']), {
+    people: [
+      { email: 'a@b.com', name: '王小明' },
+      { email: 'c@d.com', name: 'Lin Amy' },
+      { email: 'e@f.com', name: '' },
+      { email: 'g@h.com', name: '管理' }
+    ],
+    role: 'admin'
+  })
+  // the same email twice counts once, keeping the name it was given
+  assert.deepEqual(parsePeopleWords(['a@b.com', 'a@b.com', '王小明', 'a@b.com']).people, [{ email: 'a@b.com', name: '王小明' }])
+  // the same role twice is one role
+  assert.equal(parsePeopleWords(['admin', 'a@b.com', '建班幹部']).role, 'admin')
+  assert.deepEqual(parsePeopleWords(['']), { people: [], role: '' })
 })
 
 test('a list file is named with --file, with or without a role for its lines', () => {
-  assert.deepEqual(parseArgs(['add', '--file', 'people.csv']), {
-    command: 'add', emails: [], role: '', name: '', file: 'people.csv', project: '', yes: false, as: ''
-  })
+  assert.deepEqual(parseArgs(['add', '--file', 'people.csv']), { ...ARGS, file: 'people.csv' })
   assert.equal(parseArgs(['add', '-f', 'p.txt', 'manager']).role, 'manager')
   assert.equal(parseArgs(['--file=p.csv']).file, 'p.csv')
 })
@@ -67,11 +86,11 @@ test('options go anywhere, with or without =', () => {
 test('what cannot be meant is refused rather than guessed', () => {
   for (const argv of [
     ['add', 'not-an-email', 'admin'],
-    ['add', 'a@b.com,nope', 'admin'],
-    ['add', 'a@b.com', 'owner'],
-    ['add', 'admin', 'a@b.com'],
-    ['add', 'a@b.com', 'admin', '王小明', 'c@d.com'],
-    ['add', 'a@b.com', 'c@d.com', 'admin', '王小明'],
+    ['add', 'a@b', 'admin'],
+    ['add', 'owner', 'a@b.com'],
+    ['add', '王小明', 'a@b.com', 'admin'],
+    ['add', 'a@b.com', 'admin', 'c@d.com', 'manager'],
+    ['add', 'a@b.com', '王小明', 'a@b.com', '陳大文', 'admin'],
     ['add', 'a@b.com', '--file', 'p.csv'],
     ['add', '--file', 'p.csv', 'admin', '王小明'],
     ['remove', 'a@b.com'],
@@ -85,13 +104,18 @@ test('what cannot be meant is refused rather than guessed', () => {
   }
 })
 
-test('emails typed together are split on spaces, commas, semicolons and 、', () => {
-  assert.deepEqual(parseEmailList(' A@b.com  c@d.com,e@f.com;g@h.com、i@j.com，a@b.com '), {
-    emails: ['a@b.com', 'c@d.com', 'e@f.com', 'g@h.com', 'i@j.com'],
-    invalid: []
-  })
-  assert.deepEqual(parseEmailList('a@b.com nope x@'), { emails: ['a@b.com'], invalid: ['nope', 'x@'] })
-  assert.deepEqual(parseEmailList(''), { emails: [], invalid: [] })
+test('the names line: between commas, else between spaces, one a person', () => {
+  assert.deepEqual(parseNameList('王小明, Lin Amy，陳大文', 3), ['王小明', 'Lin Amy', '陳大文'])
+  assert.deepEqual(parseNameList('王小明 陳大文 林小美', 3), ['王小明', '陳大文', '林小美'])
+  assert.deepEqual(parseNameList('王小明,,林小美', 3), ['王小明', '', '林小美'])
+  assert.deepEqual(parseNameList('  ', 2), ['', ''])
+  // one person: the whole line, spaces and all
+  assert.deepEqual(parseNameList('Lin Amy', 1), ['Lin Amy'])
+  // a name too many or too few is asked again
+  assert.equal(parseNameList('Lin Amy, 陳大文', 3), null)
+  assert.equal(parseNameList('Lin Amy 陳大文', 2), null)
+  assert.deepEqual(splitNames('Lin Amy 陳大文'), ['Lin', 'Amy', '陳大文'])
+  assert.deepEqual(splitNames(''), [])
 })
 
 const TAB = String.fromCharCode(9)
@@ -103,7 +127,7 @@ test('a list file: CSV, spreadsheet cells or words, one person a line', () => {
     '"adm@example.com","建班幹部","Lin, Amy"',
     ['mgr@example.com', '1', '友校 幹部'].join(TAB),
     '',
-    'dev@example.com dev Chris Sun',
+    'dev@example.com developer Chris Sun',
     'plain@example.com，admin，陳大文',
     'only@example.com 2'
   ].join('\r\n'))
@@ -176,25 +200,20 @@ test('those who already have an account or an invite are left out', () => {
   assert.deepEqual(skip.map((p) => [p.email, p.existing.role]), [['invited@b.com', 'admin'], ['dev@b.com', 'developer']])
 })
 
-test('each name is asked for, except those given or not needed', () => {
+test('names are asked for, on one line, only when none came with the emails', () => {
   const staff = [{ id: 'uid1', email: 'old@b.com', role: 'admin', pending: false }]
-  const emails = ['a@b.com', 'old@b.com', 'c@d.com']
-  const ask = (argv, list = emails, interactive = true) => emailsToName(parseArgs(argv), list, staff, interactive)
+  const people = (...list) => list.map(([email, name = '']) => ({ email, name }))
+  const emailsOf = (list) => list.map((p) => p.email)
 
-  // emails typed at the prompt: each new one, also when there is one
-  assert.deepEqual(ask([]), ['a@b.com', 'c@d.com'])
-  assert.deepEqual(ask([], ['a@b.com']), ['a@b.com'])
-  // emails on the command line without a role: asked as at the prompt
-  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com']), ['a@b.com', 'c@d.com'])
-  // several on the command line with the role: each name, unless --yes
-  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com', 'admin']), ['a@b.com', 'c@d.com'])
-  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com', 'admin', '--yes']), [])
-  // one on the command line with the role: its name goes on the line, if any
-  assert.deepEqual(ask(['add', 'a@b.com', 'admin'], ['a@b.com']), [])
-  assert.deepEqual(ask(['add', 'a@b.com', 'admin', '王小明'], ['a@b.com']), [])
-  // no one to ask when input is not a terminal, or everyone already there
-  assert.deepEqual(ask([], emails, false), [])
-  assert.deepEqual(ask([], ['old@b.com']), [])
+  // emails typed at the prompt: everyone new, also one
+  assert.deepEqual(emailsOf(peopleToName(true, people(['a@b.com'], ['old@b.com'], ['c@d.com']), staff, true)), ['a@b.com', 'c@d.com'])
+  assert.deepEqual(emailsOf(peopleToName(true, people(['a@b.com']), staff, true)), ['a@b.com'])
+  // a name came with one of them: no names question
+  assert.deepEqual(peopleToName(true, people(['a@b.com', '王小明'], ['c@d.com']), staff, true), [])
+  // all on the command line, or no terminal, or everyone already there
+  assert.deepEqual(peopleToName(false, people(['a@b.com'], ['c@d.com']), staff, true), [])
+  assert.deepEqual(peopleToName(true, people(['a@b.com'], ['c@d.com']), staff, false), [])
+  assert.deepEqual(peopleToName(true, people(['old@b.com']), staff, true), [])
 })
 
 test('the people about to be invited are shown lined up', () => {
