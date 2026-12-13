@@ -112,7 +112,7 @@
           scan
           :scan-first="camera"
           required
-          empty-hint="掃描或輸入剛交付的號碼，下一位會自動接著排"
+          empty-hint="掃描或輸入剛交付的號碼"
           @change="saveSerials(done.order, $event)"
         />
         <p v-else class="done-meta">請交付紙本票券</p>
@@ -128,21 +128,6 @@
         <p class="idle-title">{{ idleTitle }}</p>
         <p class="idle-text">{{ idleText }}</p>
         <slot name="idle-extra" />
-      </div>
-
-      <!-- 紙本票號: what this desk hands out next from each stack -->
-      <div v-if="!fixed && !current" class="stacks">
-        <details class="stacks-details">
-          <summary>
-            <span class="stacks-label">各疊下一張</span>
-            <span v-if="knownStacks.length" class="stacks-next">
-              <span v-for="row in knownStacks" :key="row.stack">{{ row.name }} <strong>No. {{ row.serials[0] }}</strong></span>
-            </span>
-            <span v-else class="stacks-empty">還沒有號碼：領票時輸入交付的票號就會開始</span>
-          </summary>
-          <p class="stacks-note">每一疊各自接著排（名稱有「二售票」的票種共用一疊）。換一疊新的票、或號碼亂掉時，在這裡或領票畫面改成最上面那張的號碼。</p>
-          <TicketSerialBox compact :rows="stackRows" empty-hint="" @change="setStackNext" />
-        </details>
       </div>
 
       <!-- 最近掃描: kept on this device (src/utils/recentScans.js) -->
@@ -169,7 +154,7 @@
 
 <script setup>
 import { askConfirm } from 'src/stores/confirm'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, ScanLine } from 'lucide-vue-next'
 import PickupPanel from 'src/components/PickupPanel.vue'
 import StudentCardScanner from 'src/components/StudentCardScanner.vue'
@@ -188,7 +173,7 @@ import { SEARCH_HINT, choices, classifySearch, notFoundText, pickOrder, searchLa
 import { parseTicketQr } from 'src/utils/ticketQr'
 import { RECENT_KEY, RECENT_MORE, RECENT_SHOWN, addRecent, cleanRecent, recentStatusText, recentTime } from 'src/utils/recentScans'
 import { isInvalidOrder } from 'src/utils/invalidOrders'
-import { duplicatesText, nextSerial, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest, stackOf } from 'src/utils/ticketSerials'
+import { duplicatesText, orderStacks, plannedSerials, recordedSerials, recordedSerialsText, savedSerialRows, serialsRequest } from 'src/utils/ticketSerials'
 
 // The check-in station: one buyer at a time, never leaving the page. Every
 // scan (this camera, a paired phone, a typed order number) goes to
@@ -249,7 +234,6 @@ const CAMERA_KEY = 'cksc.scanCamera'
 // { stacks: { [stack]: { name, next } } }. Every ticket handed over is
 // recorded (there was a switch to stop recording; an older saved `on: false`
 // is ignored)
-const SERIAL_KEY = 'cksc.ticketSerials'
 
 const ticketTypes = ref([])
 // { order, scans: { code, studentId }, exceptions: { qr, id, idcard },
@@ -323,36 +307,14 @@ function onStorage(event) {
 }
 
 // ---------- 紙本票號 ----------
-function readSerialStore() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SERIAL_KEY) || 'null')
-    const stacks = {}
-    for (const [stack, entry] of Object.entries(saved?.stacks || {})) {
-      if (typeof entry?.next === 'string' && entry.next) stacks[stack] = { name: String(entry.name || stack), next: entry.next }
-    }
-    return { stacks }
-  } catch {
-    return { stacks: {} }
-  }
-}
-const serialStore = reactive(readSerialStore())
-watch(serialStore, (value) => {
-  try {
-    localStorage.setItem(SERIAL_KEY, JSON.stringify(value))
-  } catch {
-    // kept until the page is closed
-  }
-}, { deep: true })
-
-const nextByStack = computed(() => Object.fromEntries(Object.entries(serialStore.stacks).map(([stack, entry]) => [stack, entry.next])))
+// every ticket's number is typed or scanned at the desk; nothing is filled
+// in from the number handed over before (自動連號 was taken out: a wrong
+// stack carried on into every buyer after it)
 const doneSerialBox = ref(null)
 const serialBusy = ref(false)
 const serialError = ref('')
 // staff are typing a number: the automatic collect waits
 const serialEditing = ref(false)
-// the order whose tickets were handed over last: correcting its numbers
-// moves the stack on from the corrected one
-let lastCollected = ''
 
 // the numbers to hand over for the order shown; once collected, the ones
 // recorded
@@ -360,36 +322,9 @@ const panelSerialRows = computed(() => {
   const entry = current.value
   if (!entry) return []
   if (entry.order.delivered) return savedSerialRows(entry.order)
-  return plannedSerials(entry.order, nextByStack.value, entry.serials)
+  return plannedSerials(entry.order, {}, entry.serials)
 })
 const doneSerialRows = computed(() => (done.value ? savedSerialRows(done.value.order) : []))
-
-// the stacks this desk has a number for, then those of the other ticket types
-const stackRows = computed(() => {
-  const rows = new Map()
-  for (const [stack, entry] of Object.entries(serialStore.stacks)) {
-    rows.set(stack, { stack, name: entry.name, count: 1, serials: [entry.next], source: 'next' })
-  }
-  for (const type of ticketTypes.value) {
-    const entry = stackOf({ ticketTypeId: type.id, name: type.name })
-    if (!rows.has(entry.stack)) rows.set(entry.stack, { ...entry, count: 1, serials: [], source: 'none' })
-  }
-  return [...rows.values()]
-})
-const knownStacks = computed(() => stackRows.value.filter((row) => row.serials.length))
-
-function setStackNext({ stack, name, serials }) {
-  if (serials.length) serialStore.stacks[stack] = { name, next: serials[0] }
-  else delete serialStore.stacks[stack]
-}
-
-// each stack goes on from the last number handed over
-function advanceStacks(groups) {
-  for (const group of groups) {
-    const next = nextSerial(group.serials.at(-1) || '')
-    if (next) serialStore.stacks[group.stack] = { name: group.name || group.stack, next }
-  }
-}
 
 // door staff correct the orders they collected; admins any (updateOrderSerials)
 const canEditSerials = (order) => auth.isAdmin || (!!order.deliveryUpdatedByUid && order.deliveryUpdatedByUid === auth.user?.uid)
@@ -423,7 +358,7 @@ function applySerials(orderId, ticketSerials, duplicates) {
 
 // 改票號 on an order already collected: one stack's numbers, the others as
 // they are
-async function saveSerials(order, { stack, name, serials }) {
+async function saveSerials(order, { stack, serials }) {
   if (serialBusy.value) return
   serialBusy.value = true
   serialError.value = ''
@@ -434,7 +369,6 @@ async function saveSerials(order, { stack, name, serials }) {
   try {
     const result = await updateOrderSerials(order.id, wanted, before)
     applySerials(order.id, result.ticketSerials || [], result.serialDuplicates || [])
-    if (serials.length && order.id === lastCollected) advanceStacks([{ stack, name, serials }])
   } catch (error) {
     console.error('Saving ticket numbers failed', error)
     serialError.value = serialErrorText(error)
@@ -1070,12 +1004,9 @@ async function collect(forceReason = '') {
     const { ticketSerials = [], serialDuplicates = [], ...patch } = await updateOrderDelivery(order.id, true, {
       ...state.request,
       ...(forceReason ? { overrideReason: forceReason } : {}),
-      ticketSerials: serialsRequest(plannedSerials(order, nextByStack.value, entry.serials))
+      ticketSerials: serialsRequest(plannedSerials(order, {}, entry.serials))
     })
     const collected = { ...order, ...patch, delivered: true, ...(ticketSerials.length ? { ticketSerials } : {}) }
-    // the next buyer's tickets are the ones after these
-    advanceStacks(recordedSerials(collected))
-    lastCollected = order.id
     emit('collected', collected)
     // the same student's next order takes the card from here
     if (state.cardOk) rememberCard(state.request.studentId)
