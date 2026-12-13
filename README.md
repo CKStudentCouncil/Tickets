@@ -221,14 +221,14 @@ Developers can also invite staff of any role, 友校幹部 (`manager`), 建班�
 yarn --cwd functions install            # once
 gcloud auth application-default login   # once, as your 開發者 Google account
 
-yarn staff                                          # asks for the emails, role and name
+yarn staff                                          # asks for the emails, role and names
 yarn staff add someone@gmail.com super_admin 王小明  # one person; the name is optional
-yarn staff add a@gmail.com b@gmail.com c@gmail.com admin   # several, all with one role
+yarn staff add a@gmail.com b@gmail.com c@gmail.com admin   # several, one role; asks each name
 yarn staff add --file people.csv                    # everyone in a list, each with their own role and name
 yarn staff list                                     # every account and invite
 ```
 
-A role can be given as its value, its number (1 `manager` … 4 `developer`) or its Chinese name. Several emails can also be typed at the first question, separated by spaces or commas.
+A role can be given as its value, its number (1 `manager` … 4 `developer`) or its Chinese name. Several emails can also be typed at the first question, separated by spaces or commas. With several people, the tool then asks for each one's name in turn (Enter leaves a name empty); it skips anyone who already has an account or an invite, and asks nothing with `--yes`.
 
 A list file has one person a line: email, role, name, separated by commas or tabs (a CSV, or cells copied from a Google Sheet) or by spaces. The name is optional. The role can be left out when one is given after the file (`yarn staff add --file people.csv admin`), which then goes to every line without one. A first line naming the columns (`email`, `role`, `name`, or `信箱`, `角色`, `姓名`) lets them come in any order, and other columns are ignored. Lines starting with `#` are skipped.
 

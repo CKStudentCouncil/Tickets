@@ -10,7 +10,7 @@
 //   yarn --cwd functions install                    once
 //   yarn staff                                      asks for the emails, role and name
 //   yarn staff add someone@gmail.com super_admin 王小明
-//   yarn staff add a@gmail.com b@gmail.com c@gmail.com admin
+//   yarn staff add a@gmail.com b@gmail.com c@gmail.com admin   asks each name
 //   yarn staff add --file people.csv
 //   yarn staff list
 //
@@ -35,9 +35,10 @@ import { ROLE_RANK, STAFF_ROLES, roleLabel } from '../../src/data/roles.js'
 
 const USAGE = `Staff accounts (帳號管理) from the terminal. Developers only.
 
-  yarn staff                                  asks for the emails, role and name
+  yarn staff                                  asks for the emails, role and names
   yarn staff add <email> <role> [name]        invites one person
-  yarn staff add <email> <email>... <role>    invites several, all with that role
+  yarn staff add <email> <email>... <role>    invites several, all with that role,
+                                              and asks each one's name
   yarn staff add --file <list> [role]         invites everyone in a list file
   yarn staff list                             lists the accounts and invites
 
@@ -151,7 +152,7 @@ export function parseArgs(argv) {
 
   if (options.file && emails.length) throw new UsageError('Give the emails on the command line or in --file, not both')
   if (options.file && name) throw new UsageError('With --file, the names go in the file')
-  if (name && emails.length > 1) throw new UsageError('A name goes with one email; to name several people, put them in a list file (--file)')
+  if (name && emails.length > 1) throw new UsageError('A name goes with one email; for several, each name is asked for (or list them in a file: --file)')
   return { command, emails: [...new Set(emails)], role, name, ...options }
 }
 
@@ -290,6 +291,18 @@ export function planInvites(people, staff) {
     else invite.push(person)
   }
   return { invite, skip }
+}
+
+// Whose name to ask for in the terminal, one by one: everyone about to be
+// invited whose emails were typed at the prompt (or given without a role);
+// for emails given on the command line with their role, only when there are
+// several (a name on the line goes with one email) and --yes was not given.
+// None when the terminal cannot answer or a name was given.
+export function emailsToName(args, emails, staff, interactive) {
+  if (!interactive || args.name) return []
+  const fresh = emails.filter((email) => !findAccount(staff, email))
+  if (!args.emails.length || !args.role) return fresh
+  return fresh.length > 1 && !args.yes ? fresh : []
 }
 
 // CJK letters take two columns in a terminal
@@ -444,10 +457,15 @@ async function gatherPeople(staff, args, io, interactive) {
     role = await askUntil(io, `Choose 1-${STAFF_ROLES.length}: `, parseRole, '  Not a role; type its number.')
   }
 
-  // a name is asked only of one person, and only when not all was given
-  const askName = emails.length === 1 && !args.name && !(args.emails.length && args.role)
-  const name = askName ? await io.ask('Name (shown on the site, optional): ') : args.name
-  return emails.map((email) => ({ email, role, name }))
+  const names = new Map()
+  const toName = emailsToName(args, emails, staff, interactive)
+  if (emails.length === 1 && toName.length) {
+    names.set(toName[0], await io.ask('Name (shown on the site, optional): '))
+  } else if (toName.length) {
+    console.log('Names, shown on the site (Enter leaves one empty):')
+    for (const email of toName) names.set(email, await io.ask(`  ${email}: `))
+  }
+  return emails.map((email) => ({ email, role, name: args.name || names.get(email) || '' }))
 }
 
 // One invite and its log, together. create(), not set(): an invite made

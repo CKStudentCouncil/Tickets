@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { UsageError, cleanEmail, findAccount, formatPeople, formatStaffList, inviteRecord, parseArgs, parseEmailList, parsePeopleList, parseRole, planInvites, resolveProject } from '../../scripts/staff.js'
+import { UsageError, cleanEmail, emailsToName, findAccount, formatPeople, formatStaffList, inviteRecord, parseArgs, parseEmailList, parsePeopleList, parseRole, planInvites, resolveProject } from '../../scripts/staff.js'
 
 test('emails are lower-cased and checked as 帳號管理 checks them', () => {
   assert.equal(cleanEmail('  Someone@Gmail.COM '), 'someone@gmail.com')
@@ -174,6 +174,27 @@ test('those who already have an account or an invite are left out', () => {
   )
   assert.deepEqual(invite.map((p) => p.email), ['new@b.com'])
   assert.deepEqual(skip.map((p) => [p.email, p.existing.role]), [['invited@b.com', 'admin'], ['dev@b.com', 'developer']])
+})
+
+test('each name is asked for, except those given or not needed', () => {
+  const staff = [{ id: 'uid1', email: 'old@b.com', role: 'admin', pending: false }]
+  const emails = ['a@b.com', 'old@b.com', 'c@d.com']
+  const ask = (argv, list = emails, interactive = true) => emailsToName(parseArgs(argv), list, staff, interactive)
+
+  // emails typed at the prompt: each new one, also when there is one
+  assert.deepEqual(ask([]), ['a@b.com', 'c@d.com'])
+  assert.deepEqual(ask([], ['a@b.com']), ['a@b.com'])
+  // emails on the command line without a role: asked as at the prompt
+  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com']), ['a@b.com', 'c@d.com'])
+  // several on the command line with the role: each name, unless --yes
+  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com', 'admin']), ['a@b.com', 'c@d.com'])
+  assert.deepEqual(ask(['add', 'a@b.com', 'old@b.com', 'c@d.com', 'admin', '--yes']), [])
+  // one on the command line with the role: its name goes on the line, if any
+  assert.deepEqual(ask(['add', 'a@b.com', 'admin'], ['a@b.com']), [])
+  assert.deepEqual(ask(['add', 'a@b.com', 'admin', '王小明'], ['a@b.com']), [])
+  // no one to ask when input is not a terminal, or everyone already there
+  assert.deepEqual(ask([], emails, false), [])
+  assert.deepEqual(ask([], ['old@b.com']), [])
 })
 
 test('the people about to be invited are shown lined up', () => {
