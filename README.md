@@ -213,6 +213,24 @@ The first developer must be created by hand: in the Firebase console add `users/
 
 Super admins (shown as 舞會總副召) and developers (開發者) have the same access, except that only developers can invite other developers or change or delete a developer. A super admin or developer invites staff on `/admin/account` (stored as `pendingUsers/{email}`). The invited person then signs in with Google on `/login` using that email, which activates the account with the invited role. (`/admin/login` still redirects to `/login`.) Anyone else who signs in is a buyer and has no `users` document.
 
+### From the terminal (developers)
+
+Developers can also invite staff of any role, 友校幹部 (`manager`), 建班幹部 (`admin`), 舞會總副召 (`super_admin`) or 開發者 (`developer`), from the terminal ([functions/scripts/staff.js](functions/scripts/staff.js)). The invite is the same `pendingUsers/{email}` that `/admin/account` makes, and it activates the same way on that account's first Google sign-in. Run it on your own computer, from the repository root:
+
+```bash
+yarn --cwd functions install            # once
+gcloud auth application-default login   # once, as your 開發者 Google account
+
+yarn staff                                          # asks for the email, role and name
+yarn staff add someone@gmail.com super_admin 王小明  # or all on one line
+yarn staff add someone@gmail.com admin              # the name is optional
+yarn staff list                                     # every account and invite
+```
+
+A role can be given as its value, its number (1 `manager` … 4 `developer`) or its Chinese name. The tool shows what it is about to do and asks for `y` first; `--yes` skips that (needed when input is not a terminal). `--project <id>` picks another Firebase project than the `.firebaserc` default.
+
+The tool writes with the Admin SDK, so the Firestore rules do not apply to it. Instead it checks that the Google account you signed in with is a `developer` in that project's `users`, and refuses otherwise. It also needs IAM access to the project's Firestore (Owner, Editor or Cloud Datastore User). It refuses an email that already has an account or an invite: change or delete those on `/admin/account`. Each invite is also recorded in `systemLogs` (`type: 'staff.invite'`, with who made it). If Firestore complains about a quota project, run `gcloud auth application-default set-quota-project cksc-ticket`.
+
 ## Deployment
 
 ### Cloudflare Pages

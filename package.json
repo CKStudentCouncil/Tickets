@@ -13,6 +13,7 @@
     "test:checkout": "node --test tests/checkoutRecovery.test.js",
     "dev": "quasar dev",
     "test:site": "node scripts/test-site.mjs",
+    "staff": "node functions/scripts/staff.js",
     "build": "quasar build",
     "test:rules": "firebase emulators:exec --only firestore --project demo-cksc-ticket \"node --test tests/firestore.rules.test.js\""
   },
