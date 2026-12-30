@@ -935,7 +935,7 @@ async function refreshSoldOut() {
 // Provider sends and retry / uncertain outcomes are handled by the mail worker.
 export const sendOrderQRCode = functions
   .region(REGION)
-  .runWith({ failurePolicy: true })
+  .runWith({ failurePolicy: true, secrets: NO_SECRETS })
   .firestore.document('orders/{orderId}')
   .onCreate(async (snap, context) => {
     const orderId = context.params.orderId
@@ -949,6 +949,7 @@ export const sendOrderQRCode = functions
 // Staff can resend the confirmation from the admin order list
 export const resendOrderEmail = functions
   .region(REGION)
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'admin')
 

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { getBucket, HttpsError, assertRole } from './common.js'
 import { REGION } from './constants.js'
+import { NO_SECRETS } from './credentials.js'
 
 const LINEUP_PREFIX = 'lineup/'
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -19,7 +20,7 @@ function publicUrl(bucketName, storagePath, token) {
 
 export const uploadLineupImage = functions
   .region(REGION)
-  .runWith({ memory: '512MB' })
+  .runWith({ secrets: NO_SECRETS, memory: '512MB' })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'super_admin')
 
@@ -72,6 +73,7 @@ export const uploadLineupImage = functions
 
 export const deleteLineupImage = functions
   .region(REGION)
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'super_admin')
 
