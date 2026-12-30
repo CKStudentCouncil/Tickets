@@ -1,8 +1,9 @@
 import * as functions from 'firebase-functions/v1'
 import { randomUUID } from 'node:crypto'
 import { db } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { BUYER_MESSAGE_KINDS, REGION, SCALPER_NOTICE, SCALPER_NOTICE_STATUSES, getAdminOrderUrl, getBuyerOrderUrl } from './constants.js'
-import { MAIL_SECRETS, SENDER } from './mailSender.js'
+import { SENDER } from './mailSender.js'
 import { SES_RECIPIENTS_PER_SECOND } from './params.js'
 import { createMailQueue } from './mailQueueCore.js'
 import { generateEmailHTML } from '../templates/orderConfirmation.js'
@@ -167,6 +168,6 @@ export const processMailQueue = functions.region(REGION)
   // 1GB for its CPU (7/12 vCPU instead of 1/6 at 256MB): the one worker renders
   // every QR code and sends one email after another, so a sale opening's
   // confirmations wait on it
-  .runWith({ secrets: MAIL_SECRETS, timeoutSeconds: 120, maxInstances: 1, memory: '1GB' })
+  .runWith({ secrets: NO_SECRETS, timeoutSeconds: 120, maxInstances: 1, memory: '1GB' })
   .pubsub.schedule('every 1 minutes').timeZone('Asia/Taipei')
   .onRun(() => queue.runWorker())

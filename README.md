@@ -169,9 +169,9 @@ firebase use <your-project>
 
 ## Cloud Functions & Email
 
-See [functions/README.md](functions/README.md) for the function list, queued-mail outcomes, release order, and AWS SES secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). Ordering and staff status changes need the functions deployed; queued mail also needs the scheduled worker running.
+See [functions/README.md](functions/README.md) for the function list, queued-mail outcomes, release order, and AWS SES credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`). Ordering and staff status changes need the functions deployed; queued mail also needs the scheduled worker running.
 
-報帳 invoices and 檢舉黃牛 screenshots go to Google Drive through an OAuth grant from `ckhssc@gl.ck.tp.edu.tw`, kept in the `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` and `DRIVE_REFRESH_TOKEN` secrets. Setting it up takes a few minutes in the Google Cloud console and one sign-in as that account (`yarn --cwd functions drive:auth`); the steps are under [Google Drive (報帳 invoices)](functions/README.md#google-drive-報帳-invoices).
+報帳 invoices and 檢舉黃牛 screenshots go to Google Drive through an OAuth grant from `ckhssc@gl.ck.tp.edu.tw`, kept in the `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET` and `DRIVE_REFRESH_TOKEN` credentials. Setting it up takes a few minutes in the Google Cloud console and one sign-in as that account (`yarn --cwd functions drive:auth`); the steps are under [Google Drive (報帳 invoices)](functions/README.md#google-drive-報帳-invoices).
 
 ## Ticket Eligibility and Purchase Limits
 
@@ -202,7 +202,7 @@ Clients cannot write `surveyResponses` or the party survey's responses directly 
 
 1. Cloudflare dashboard → Turnstile → add a widget in **Managed** mode with the hostnames `tickets.cksc.tw`, `localhost` and `127.0.0.1`.
 2. Put its sitekey in `TURNSTILE_SITE_KEY` in `src/config/app.js` and deploy the site.
-3. Set its secret key as a Secret Manager secret (the prompt hides what you type): `firebase functions:secrets:set TURNSTILE_SECRET`. Do this before the next functions deploy, which fails while the secret is missing.
+3. Set its secret key as `TURNSTILE_SECRET` in `functions/.env.cksc-ticket`, which is never committed (see [Credentials](functions/README.md#credentials)).
 4. Set `ENFORCE_TURNSTILE=true` in `functions/.env` and redeploy the functions.
 
 `TURNSTILE_HOSTNAMES` lists only the production hostname, so the production functions reject tokens solved on `localhost`: with `ENFORCE_TURNSTILE=true`, orders cannot be placed from `quasar dev`.
@@ -269,7 +269,7 @@ The frontend is hosted on Cloudflare Pages; deploy only the rules and functions:
 firebase deploy -P cksc-ticket --only firestore:indexes,firestore:rules,functions
 ```
 
-A functions deploy fails while any secret a function declares is missing, the Drive secrets included. Until they are set, deploy the other functions by name (`--only functions:createOrder,functions:…`).
+A functions deploy needs `functions/.env.cksc-ticket` with the passwords and API keys, and asks for any that is missing. See [Credentials](functions/README.md#credentials).
 
 ## Main Routes
 

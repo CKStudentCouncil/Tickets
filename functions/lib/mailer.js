@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer'
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2'
 
-export { SENDER_EMAIL, SENDER, MAIL_SECRETS } from './mailSender.js'
+export { SENDER_EMAIL, SENDER } from './mailSender.js'
 
 const DEFAULT_SES_REGION = 'us-east-1'
 

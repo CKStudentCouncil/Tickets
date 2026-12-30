@@ -22,10 +22,11 @@ import { getAuth } from 'firebase-admin/auth'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { FRIEND_SCHOOL_DOMAINS, REGION, SCHOOL_ACCOUNT_DOMAIN } from './constants.js'
-import { MAIL_SECRETS, SENDER } from './mailSender.js'
+import { SENDER } from './mailSender.js'
 import { LOGIN_CODE_MIN_INSTANCES, LOGIN_CODES_PER_HOUR } from './params.js'
-import { LOGIN_CODE_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnstile.js'
+import { LOGIN_CODE_ACTION, requireTurnstile } from './turnstile.js'
 import { generateLoginCodeHTML, generateLoginCodeText } from '../templates/loginCode.js'
 import { heroAttachment } from '../templates/shared.js'
 
@@ -237,7 +238,7 @@ async function sendCodeMail(email, code) {
 const CALLABLE_OPTIONS = { region: REGION, cpu: 1, concurrency: 80, minInstances: LOGIN_CODE_MIN_INSTANCES }
 
 export const sendLoginCode = onCall(
-  { ...CALLABLE_OPTIONS, secrets: [...MAIL_SECRETS, TURNSTILE_SECRET] },
+  { ...CALLABLE_OPTIONS, secrets: NO_SECRETS },
   async (request) => {
     const { data } = request
     const email = cleanLoginEmail(data?.email)

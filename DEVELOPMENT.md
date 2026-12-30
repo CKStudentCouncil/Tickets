@@ -210,7 +210,7 @@ The backend uses the Firebase Functions v1 API, Node.js 22, and region `asia-eas
 
 These are code defaults; the project's deployed values may differ. Changes require redeploying functions.
 
-AWS SES email credentials use Secret Manager secrets named `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`; the Turnstile secret key is `TURNSTILE_SECRET`; the stock gate's Upstash database is `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Keep credentials out of `functions/.env`. The sender is configured in [functions/lib/mailer.js](functions/lib/mailer.js). See [functions/README.md](functions/README.md) for secret setup and function-specific details.
+Credentials are in `functions/.env.cksc-ticket`, which is never committed. The AWS SES email ones are `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`; the Turnstile secret key is `TURNSTILE_SECRET`; the stock gate's Upstash database is `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Keep credentials out of `functions/.env`, which is committed. The sender is configured in [functions/lib/mailer.js](functions/lib/mailer.js). See [functions/README.md](functions/README.md) for the full list, the setup and function-specific details.
 
 Bulk notifications prepare a frozen audience, then enqueue deterministic batches. `getOrderNotificationStatus` polls progress while a scheduled shared worker sends independently of the browser. `accepted` means SES acceptance, not inbox delivery; `uncertain` stops automatic resend and requires outcome review. See `functions/README.md` for leases, pacing and rollout requirements. Use injected-transport emulator tests to verify delivery changes without sending live email.
 
@@ -281,7 +281,7 @@ firebase deploy --project <project-id> --only firestore:indexes
 | Checkout fails | Confirm verified sign-in, deployed `createOrder` in `asia-east1`, shop/ticket sale windows, eligibility, allowance, stock, and the Turnstile check; inspect the returned callable error |
 | Firestore `permission-denied` | Check the current staff role, buyer `userId` filter, permitted update fields, and public-content query filters against `firestore.rules` |
 | Missing-index error | Check `firestore.indexes.json` and deploy the required indexes to the selected project |
-| Missing confirmation email | Check the order's `emailStatus`, function logs, and SES/Secret Manager setup; an admin can resend the confirmation |
+| Missing confirmation email | Check the order's `emailStatus`, function logs, and SES and credentials setup; an admin can resend the confirmation |
 | Emulator tests fail to start | Check Firebase CLI and Java, install both dependency sets, and run through the documented scripts |
 | Container dependencies appear stale | Rebuild with `docker compose up --build -V` after updating the root manifest and lockfile |
 

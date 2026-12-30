@@ -23,7 +23,7 @@ REDIS_FAIL_OPEN = "false"
 
 # Secrets (wrangler secret put <NAME>):
 #   UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN  the same database as createOrder
-#   GATE_PASS_SECRET  the same value as the functions' GATE_PASS_SECRET secret
+#   GATE_PASS_SECRET  the same value as the functions' GATE_PASS_SECRET
 
 [observability]
 enabled = true

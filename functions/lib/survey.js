@@ -2,8 +2,9 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { REGION } from './constants.js'
-import { SURVEY_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnstile.js'
+import { SURVEY_ACTION, requireTurnstile } from './turnstile.js'
 
 // 購票系統使用回饋問卷 (src/pages/SurveyPage.vue). Anyone may answer without
 // signing in, so answers come through submitSurvey, which checks them and a
@@ -101,7 +102,7 @@ export function cleanSurveyResponse(input) {
 
 export const submitSurvey = functions
   .region(REGION)
-  .runWith({ secrets: [TURNSTILE_SECRET] })
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     const response = cleanSurveyResponse(data?.response)
     await requireTurnstile(data, context, SURVEY_ACTION)

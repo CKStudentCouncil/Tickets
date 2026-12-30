@@ -12,8 +12,8 @@ Dockerfile
 docker-compose.yml
 
 # 環境變數與機密檔案 (Environment variables & Secrets)
-.env
-.env.local
+**/.env
+**/.env.*
 
 # 系統雜訊與記錄檔 (System noise & Logs)
 *.log

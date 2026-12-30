@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { randomBytes, randomInt } from 'node:crypto'
 
 import { db, HttpsError, assertRole, getRoleRank } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { REGION, SCHOOL_CODES, SHOP_OPEN_AT } from './constants.js'
 import { getTaiwanDateKey, parseTaipeiDateTime } from './time.js'
 import {
@@ -31,10 +32,10 @@ import {
   sharesPersonWithOtherAccount
 } from './orderValidation.js'
 import { CREATE_ORDER_MIN_INSTANCES, GATE_PASS, ORDER_LIMIT_PER_ACCOUNT } from './params.js'
-import { CHECKOUT_ACTION, TURNSTILE_SECRET, checkTurnstile } from './turnstile.js'
+import { CHECKOUT_ACTION, checkTurnstile } from './turnstile.js'
 import { enqueueOrderConfirmation, enqueueManualOrderResend } from './mailQueue.js'
 import {
-  STOCK_GATE_SECRETS, admitToStock, giveBackToStock, resetStockGate, seedStockGate, settleHold, stockGateOn
+  admitToStock, giveBackToStock, resetStockGate, seedStockGate, settleHold, stockGateOn
 } from './stockGate.js'
 import { GatePassError, sameQuantities, verifyGatePass } from './gatePass.js'
 import { gateOutcome, withCheckoutLog } from './checkoutLog.js'
@@ -462,7 +463,7 @@ export const createOrder = onCall(
     memory: '512MiB',
     timeoutSeconds: 60,
     minInstances: CREATE_ORDER_MIN_INSTANCES,
-    secrets: [TURNSTILE_SECRET, GATE_PASS_SECRET, ...STOCK_GATE_SECRETS]
+    secrets: NO_SECRETS
   },
   withCheckoutLog(async (context, log) => {
     const { data } = context
@@ -875,7 +876,7 @@ export function applyStockReleases(tx, releases) {
 export const releaseOrderStock = functions
   .region(REGION)
   // retried on failure; the marker keeps it idempotent
-  .runWith({ failurePolicy: true, secrets: STOCK_GATE_SECRETS })
+  .runWith({ failurePolicy: true, secrets: NO_SECRETS })
   .firestore.document('orders/{orderId}')
   .onDelete(async (snap, context) => {
     const release = stockReleaseOf(snap.data())
@@ -900,7 +901,7 @@ export const releaseOrderStock = functions
 export const planStockShards = functions
   .region(REGION)
   // retried on failure (a reset that did not reach Redis); every step can run again
-  .runWith({ failurePolicy: true, secrets: STOCK_GATE_SECRETS })
+  .runWith({ failurePolicy: true, secrets: NO_SECRETS })
   .firestore.document('settings/ticketTypes')
   .onWrite(async (change) => {
     await planStaleCaps()

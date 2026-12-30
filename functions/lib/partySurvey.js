@@ -2,8 +2,9 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { REGION } from './constants.js'
-import { PARTY_SURVEY_ACTION, TURNSTILE_SECRET, requireTurnstile } from './turnstile.js'
+import { PARTY_SURVEY_ACTION, requireTurnstile } from './turnstile.js'
 
 // 舞會滿意度調查 (src/pages/PartySurveyPage.vue). Super admins keep each year's
 // questions in partySurveys/{year}.sections and change them as they like, so
@@ -84,7 +85,7 @@ export function cleanAnswers(sections, input) {
 
 export const submitPartySurvey = functions
   .region(REGION)
-  .runWith({ secrets: [TURNSTILE_SECRET] })
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     // only signed-in accounts may answer; the response still stores no uid
     if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入再填寫問卷')
