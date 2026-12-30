@@ -10,10 +10,11 @@ functions/
 ├── lib/
 │   ├── common.js                # admin SDK init, assertRole
 │   ├── params.js                # deploy-time settings (see Settings)
+│   ├── credentials.js           # names of the passwords and API keys (see Credentials)
 │   ├── constants.js             # region, SITE_URL, schools, roles
 │   ├── time.js                  # Taiwan-time parsing
 │   ├── orderValidation.js       # pure order checks (unit-tested)
-│   ├── mailSender.js            # sender address and mail secrets
+│   ├── mailSender.js            # sender address
 │   ├── mailer.js                # AWS SES transporter (loaded only when sending)
 │   ├── turnstile.js             # Cloudflare Turnstile siteverify check
 │   ├── loginCodes.js            # sendLoginCode, verifyLoginCode (學校信箱驗證碼登入)
@@ -129,7 +130,7 @@ With `STOCK_GATE=true`, `createOrder` first takes the tickets from a count kept 
 - When the gate is off, not set up, cannot be reached or takes over 0.8 s, checkouts go on to the shards as without it. Turning it on or off needs no data change; save the ticket types afterwards to start from fresh counts.
 - If the storefront says 售完 while the shards still have tickets (counts lost to checkouts that gave up), save the ticket types: the counts are set again from the shards.
 
-Setting it up: create a Redis database on Upstash in the region closest to `asia-east1` (Tokyo, `ap-northeast-1`), then set its REST URL and token as the secrets below and `STOCK_GATE=true` in `functions/.env`, and deploy.
+Setting it up: create a Redis database on Upstash in the region closest to `asia-east1` (Tokyo, `ap-northeast-1`), then set its REST URL and token as the credentials below and `STOCK_GATE=true` in `functions/.env`, and deploy.
 
 Deploying the shards (PARTY-28) or rolling them back: do it when no sale is open. Until every instance runs the new code, old instances count only the legacy counter and new ones only the shards, so neither sees the other's sales. After deploying, save the ticket types once on the management page so `planStockShards` plans the caps before the sale opens. Do not roll back to a version without the shards once orders have `stockShards`: its `releaseOrderStock` would refund them to the legacy counter.
 
@@ -142,7 +143,7 @@ With `GATE_PASS=true` the stock gate moves in front of Cloud Functions, to the C
 - The Worker keeps one hold per account: a new checkout of the same account first gives back its last one, so a script cannot drain the counts with checkouts it never finishes. A sold checkout's hold is emptied (`settleHold`) so that this does not put sold tickets back.
 - Everything else is as with the stock gate above: `createOrder` still sets missing counts from the shards (the pass says which), gives tickets back when a checkout fails for another reason than 售完, and the shards still decide every sale. When Redis gives the Worker no answer, the buyer waits in the Worker and then gets "try again" (503); only with the Worker's `REDIS_FAIL_OPEN=true` does it sign a pass marked not held, with which the checkout reads the shards as without the gate.
 
-Turning it on: deploy the Worker (see its README) with the same Upstash database, set the same random value (at least 32 characters) as `GATE_PASS_SECRET` in the Worker and in Secret Manager below, set `GATE_PASS=true` here and deploy the functions, then fill in `GATE_WORKER_URL` in `src/config/app.js` and deploy the site. Turning it off is the reverse: empty `GATE_WORKER_URL` first, then `GATE_PASS=false`.
+Turning it on: deploy the Worker (see its README) with the same Upstash database, set the same random value (at least 32 characters) as `GATE_PASS_SECRET` in the Worker and in the credentials below, set `GATE_PASS=true` here and deploy the functions, then fill in `GATE_WORKER_URL` in `src/config/app.js` and deploy the site. Turning it off is the reverse: empty `GATE_WORKER_URL` first, then `GATE_PASS=false`.
 
 ## Settings (`functions/.env`)
 
@@ -152,25 +153,63 @@ Turning it on: deploy the Worker (see its README) with the same Upstash database
 | `LOGIN_CODE_MIN_INSTANCES` | `0` | Warm instances of each of `sendLoginCode` and `verifyLoginCode`; set 1 around the sale opening, back to 0 afterwards |
 | `ORDER_LIMIT_PER_ACCOUNT` | `0` | Max orders per signed-in account per 10 minutes (0 = off). Per account because the client IP header can be forged by the caller |
 | `SES_RECIPIENTS_PER_SECOND` | `14` | Your SES account's sending rate, shared across every queued email source; BCC batches count the council To recipient too. Login codes are sent outside this pacing: set it a little under the account's rate to leave them room while the queue is busy |
-| `ENFORCE_TURNSTILE` | `false` | Reject `createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` calls without a Turnstile token that Cloudflare accepts. Turn on only after `TURNSTILE_SITE_KEY` is set and the `TURNSTILE_SECRET` secret exists (see the root README) |
+| `ENFORCE_TURNSTILE` | `false` | Reject `createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` calls without a Turnstile token that Cloudflare accepts. Turn on only after `TURNSTILE_SITE_KEY` is set and `TURNSTILE_SECRET` is set (see the root README) |
 | `TURNSTILE_HOSTNAMES` | `tickets.cksc.tw` | Comma-separated site hostnames whose tokens are accepted. Never add `localhost` |
 | `LOGIN_CODES_PER_HOUR` | `0` | Login codes (`sendLoginCode`) mailed per hour across every address (0 = no limit); each address gets at most 10 an hour regardless |
-| `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash secrets |
+| `STOCK_GATE` | `false` | Let `createOrder` turn buyers away by a ticket count in Redis before reading the stock (see Stock gate above). Needs the Upstash credentials |
 | `GATE_PASS` | `false` | Require the stock gate Worker's pass on `createOrder` instead of calling Redis (see Worker pass above). Needs the Worker, `GATE_PASS_SECRET` and `GATE_WORKER_URL` in `src/config/app.js`; otherwise every order is turned away |
-| `MCP_SERVICE_ACCOUNT` | `mcp-readonly@cksc-ticket.iam.gserviceaccount.com` | The service account the `mcp` function runs as, by its full email (the `name@` shorthand fails the deploy when the CLI grants it the secrets). It must exist, with viewer roles only, before the functions are deployed (see MCP) |
+| `MCP_SERVICE_ACCOUNT` | `mcp-readonly@cksc-ticket.iam.gserviceaccount.com` | The service account the `mcp` function runs as, by its full email. It must exist, with viewer roles only, before the functions are deployed (see MCP) |
 | `MCP_PUBLIC_URL` | (empty) | The address MCP clients are given for the `mcp` function, e.g. a custom domain in front of it; empty = the address each request came to |
 
 Change a value and redeploy the functions.
 
-## Secrets
+## Credentials
 
-Email is sent through AWS SES. Set these as Secret Manager secrets:
+They live in `functions/.env.cksc-ticket` on the computer of whoever deploys. `firebase deploy` reads the file and sets them as environment variables of the functions, which is free. They used to be Secret Manager secrets, which are billed for every stored version.
 
 ```bash
-firebase functions:secrets:set AWS_ACCESS_KEY_ID
-firebase functions:secrets:set AWS_SECRET_ACCESS_KEY
-firebase functions:secrets:set AWS_REGION
+# AWS SES (email)
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AWS_REGION=
+# Cloudflare Turnstile widget's secret key
+TURNSTILE_SECRET=
+# Upstash database of the stock gate; `none` leaves the gate off
+UPSTASH_REDIS_REST_URL=
+UPSTASH_REDIS_REST_TOKEN=
+# shared with the stock gate Worker, 32+ characters
+GATE_PASS_SECRET=
+# Google Drive, see below
+DRIVE_CLIENT_ID=
+DRIVE_CLIENT_SECRET=
+DRIVE_REFRESH_TOKEN=
+# MCP, see below; 32+ characters
+MCP_SIGNING_KEY=
 ```
+
+- **Never commit this file**: the repository is public. `.gitignore` covers it, and `firebase.json` keeps it out of the uploaded source.
+- Keep a copy in the council's password manager. A deploy asks for any that is missing, and fails when it cannot ask.
+- Anyone who can view the functions in the Google Cloud console can read the values, so give project access only to people who may have them.
+- To change one, edit the file and redeploy the functions.
+
+### Moving from Secret Manager (once)
+
+1. Copy the current values into the file (nothing is printed or deleted):
+   ```bash
+   cd functions
+   yarn secrets:export
+   ```
+2. Deploy every function, then check that email and the MCP connection still work:
+   ```bash
+   firebase deploy -P cksc-ticket --only functions
+   ```
+3. Only then delete the secrets. This cannot be undone, and any function not redeployed in step 2 stops working:
+   ```bash
+   gcloud secrets list --project cksc-ticket
+   gcloud secrets delete NAME --project cksc-ticket   # for each one
+   ```
+
+### Email and sign-in
 
 The sender is `no-reply@tickets.cksc.tw`, which must be allowed by the SES IAM policy.
 
@@ -185,54 +224,25 @@ gcloud services enable iamcredentials.googleapis.com --project cksc-ticket
 
 Optionally add a Firestore TTL policy on `expireAt` for the `loginCodes` and `loginCodeCounters` collections, so old entries are cleared (a `loginCodes` entry is kept while its send times or wrong codes still count).
 
-`createOrder`, `submitSurvey`, `submitPartySurvey` and `sendLoginCode` also need the Turnstile widget's secret key, even while `ENFORCE_TURNSTILE` is off (a deploy fails while it is missing):
-
-```bash
-firebase functions:secrets:set TURNSTILE_SECRET
-```
-
-`createOrder`, `releaseOrderStock`, `releaseSellerStock` and `planStockShards` need the Upstash database's REST URL and token for the stock gate, even while `STOCK_GATE` is off (a deploy fails while they are missing; any value that is not an `https://` URL, e.g. `none`, leaves the gate off):
-
-```bash
-firebase functions:secrets:set UPSTASH_REDIS_REST_URL
-firebase functions:secrets:set UPSTASH_REDIS_REST_TOKEN
-```
-
-`createOrder` also needs the secret it shares with the stock gate Worker, even while `GATE_PASS` is off (any value of 32 characters or more then):
-
-```bash
-firebase functions:secrets:set GATE_PASS_SECRET
-```
-
 Turnstile tokens are single-use, but the site retries a busy checkout with the same token and `requestId` (see checkout recovery below). A passed check is therefore remembered in `turnstilePasses/{requestId}` for 10 minutes, so the retry is let through while the same token on another checkout is not.
 
-`submitReimbursement` and `trashReimbursementInvoices` need the three Google Drive secrets below.
+`submitReimbursement` and `trashReimbursementInvoices` need the three Google Drive credentials below.
 
 ### Google Drive (報帳 invoices)
 
 The two 報帳 functions act as `ckhssc@gl.ck.tp.edu.tw` through an OAuth grant limited to the `drive.file` scope: they see only the folders and files they made, nothing else in that Drive. Invoices go into `CK Party Night 報帳發票 {year}` in that account's My Drive, made with the year's first claim; its id is kept in `reimbursementFolders/{year}`. The folder may be moved or renamed in Drive. If it is deleted, the next claim starts a new one.
 
-Set it up once, before the next functions deploy (which fails while any of the three secrets is missing):
+Set it up once, before the next functions deploy (which asks for all three):
 
 1. In the Google Cloud console of `cksc-ticket`, enable the **Google Drive API**.
 2. **OAuth consent screen**: user type *External* (the project is not in the `gl.ck.tp.edu.tw` organisation), any app name and support email, and the scope `.../auth/drive.file`. Then **publish the app** (In production): an app left in *Testing* gets refresh tokens that expire after 7 days. `drive.file` is not a sensitive scope, so publishing needs no review by Google.
-3. **Credentials → Create OAuth client ID → Desktop app**, in the same project. Store its ID and secret:
-   ```bash
-   firebase functions:secrets:set DRIVE_CLIENT_ID -P cksc-ticket
-   firebase functions:secrets:set DRIVE_CLIENT_SECRET -P cksc-ticket
-   ```
+3. **Credentials → Create OAuth client ID → Desktop app**, in the same project. Put its ID and secret in `functions/.env.cksc-ticket` as `DRIVE_CLIENT_ID` and `DRIVE_CLIENT_SECRET`.
 4. Grant access as the council account, on your own computer:
    ```bash
    cd functions
-   DRIVE_CLIENT_ID=$(firebase functions:secrets:access DRIVE_CLIENT_ID -P cksc-ticket) \
-   DRIVE_CLIENT_SECRET=$(firebase functions:secrets:access DRIVE_CLIENT_SECRET -P cksc-ticket) \
    yarn drive:auth
    ```
-   Open the printed link and sign in as `ckhssc@gl.ck.tp.edu.tw` (choose *Use another account* if the browser is signed in to another one), then allow access. The script refuses any other account. It writes the refresh token to a file only you can read and prints the command that stores it; run it with `-P cksc-ticket`, then delete the file:
-   ```bash
-   firebase functions:secrets:set DRIVE_REFRESH_TOKEN --data-file "<the printed path>" -P cksc-ticket
-   rm "<the printed path>"
-   ```
+   Open the printed link and sign in as `ckhssc@gl.ck.tp.edu.tw` (choose *Use another account* if the browser is signed in to another one), then allow access. The script refuses any other account. It writes the refresh token to a file only you can read and prints its path; copy it into `functions/.env.cksc-ticket` as `DRIVE_REFRESH_TOKEN`, then delete that file.
    If Google says the app is blocked, the `gl.ck.tp.edu.tw` Workspace admin must trust the OAuth client ID (Admin console → Security → API controls → App access control).
 5. Deploy the two functions and the rules:
    ```bash
@@ -251,26 +261,19 @@ How it holds together:
 - **One HTTPS function, `mcp`** (2nd gen), serves the MCP endpoint at `/mcp` and the OAuth endpoints the MCP spec asks for (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/register`, `/authorize`, `/token`). Clients use its **run.app** address, which serves every path, `/.well-known` included; the `cloudfunctions.net` one does not.
 - **Known tools only.** A code is sent only to the AI tools listed in `REDIRECT_HOSTS` and `REDIRECT_SCHEMES` ([lib/mcp/oauth.js](lib/mcp/oauth.js): Claude, VS Code, Cursor) or to the computer itself (`http://localhost`, Claude Code). Anyone can register a client under any name, so without the list one sending the code to its own site could pass for Claude on the approval page. Another tool fails to connect with `invalid_redirect_uri` until its host or scheme is added there.
 - **Read-only by IAM.** `mcp` runs as `MCP_SERVICE_ACCOUNT`, which has viewer roles only, so a write would be refused even if the code tried one. The tools never write. The Drive grant (`drive.file`) could write, so for Drive the guarantee is the code's: the tools only list and download.
-- **Nothing is stored.** Clients, sign-in requests, codes and tokens are HMAC-signed with the `MCP_SIGNING_KEY` secret ([lib/mcp/tokens.js](lib/mcp/tokens.js)). Codes last 2 minutes and need the client's PKCE verifier; they are not single-use (that would need a write). Access tokens last an hour, refresh tokens 30 days, renewed while used, at most 90 days after the approval.
+- **Nothing is stored.** Clients, sign-in requests, codes and tokens are HMAC-signed with `MCP_SIGNING_KEY` ([lib/mcp/tokens.js](lib/mcp/tokens.js)). Codes last 2 minutes and need the client's PKCE verifier; they are not single-use (that would need a write). Access tokens last an hour, refresh tokens 30 days, renewed while used, at most 90 days after the approval.
 - **Checked on every request**: the account must still be `super_admin` or `developer`, and its grant must be newer than `mcpAccess/{uid}.revokedBefore`, which 撤銷我的所有授權 on `/super_admin/mcp` sets (any super admin may set it for any account; `firestore.rules`). Changing `MCP_SIGNING_KEY` cuts off every grant at once.
 - **Audit trail**: every tool call is logged (`[mcp] tool call`, with the account's uid, the tool and its arguments) in Cloud Logging, and so is each approval (`[mcp] client approved`).
 - **Cost**: each document read is a Firestore read. `group_by` and `scan` read up to 20,000 documents per call by default (200,000 at most); `aggregate` is cheap.
 
 ### Setting it up
 
-1. Make the signing key, at least 32 characters (paste the output of `openssl rand -base64 48` when asked):
-   ```bash
-   firebase functions:secrets:set MCP_SIGNING_KEY -P cksc-ticket
-   ```
+1. Make the signing key, at least 32 characters (the output of `openssl rand -base64 48`), and put it in `functions/.env.cksc-ticket` as `MCP_SIGNING_KEY`.
 2. Make the read-only service account and give it the viewer roles:
    ```bash
    gcloud iam service-accounts create mcp-readonly --display-name="MCP read-only" --project cksc-ticket
    for role in roles/datastore.viewer roles/firebaseauth.viewer roles/storage.objectViewer roles/logging.viewer roles/logging.logWriter; do
      gcloud projects add-iam-policy-binding cksc-ticket --condition=None --role="$role" \
-       --member=serviceAccount:mcp-readonly@cksc-ticket.iam.gserviceaccount.com
-   done
-   for secret in MCP_SIGNING_KEY DRIVE_CLIENT_ID DRIVE_CLIENT_SECRET DRIVE_REFRESH_TOKEN; do
-     gcloud secrets add-iam-policy-binding "$secret" --project cksc-ticket --role=roles/secretmanager.secretAccessor \
        --member=serviceAccount:mcp-readonly@cksc-ticket.iam.gserviceaccount.com
    done
    ```

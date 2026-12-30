@@ -1,12 +1,13 @@
 // Grants the functions access to the council's Google Drive (lib/drive.js),
 // once, or again after the grant was revoked. Run on your own computer:
 //
-//   DRIVE_CLIENT_ID=… DRIVE_CLIENT_SECRET=… yarn drive:auth
+//   yarn drive:auth
 //
-// It prints a Google sign-in link. Open it, sign in as DRIVE_OWNER and
+// DRIVE_CLIENT_ID and DRIVE_CLIENT_SECRET come from .env.cksc-ticket
+// (README.md, Credentials). It prints a Google sign-in link. Open it, sign in as DRIVE_OWNER and
 // allow access; the account is checked, and its refresh token is written to
-// a file only you can read, with the command that stores it as the
-// DRIVE_REFRESH_TOKEN secret. Nothing is sent anywhere else.
+// a file only you can read, to copy into .env.cksc-ticket as
+// DRIVE_REFRESH_TOKEN. Nothing is sent anywhere else.
 import { createHash, randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -18,7 +19,7 @@ import { DRIVE_OWNER, DRIVE_SCOPE, TOKEN_URL } from '../lib/drive.js'
 const clientId = process.env.DRIVE_CLIENT_ID
 const clientSecret = process.env.DRIVE_CLIENT_SECRET
 if (!clientId || !clientSecret) {
-  console.error('Set DRIVE_CLIENT_ID and DRIVE_CLIENT_SECRET (the OAuth client, Desktop app type); see functions/README.md')
+  console.error('Set DRIVE_CLIENT_ID and DRIVE_CLIENT_SECRET (the OAuth client, Desktop app type) in functions/.env.cksc-ticket; see functions/README.md')
   process.exit(1)
 }
 
@@ -75,10 +76,10 @@ const server = createServer(async (request, response) => {
 
   const file = join(tmpdir(), `drive-refresh-token-${Date.now()}.txt`)
   writeFileSync(file, tokens.refresh_token, { mode: 0o600 })
-  console.log(`\nGranted by ${email}. Store the token as the secret, then delete the file:\n`)
-  console.log(`  firebase functions:secrets:set DRIVE_REFRESH_TOKEN --data-file "${file}"`)
+  console.log(`\nGranted by ${email}. Put the token in functions/.env.cksc-ticket, then delete the file it is in:\n`)
+  console.log(`  DRIVE_REFRESH_TOKEN=<the contents of ${file}>`)
   console.log(`  rm "${file}"\n`)
-  console.log('Then redeploy the functions that use it (submitReimbursement, trashReimbursementInvoices).')
+  console.log('Then redeploy the functions.')
   finish(200, 'Done. You can close this tab and go back to the terminal.')
 })
 

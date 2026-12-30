@@ -2,9 +2,10 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
 import { db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { MAX_SELLER_TICKETS, REGION, ROLE_RANK } from './constants.js'
 import { TICKET_TYPE_ID_PATTERN, isAdminOnlyType, isValidRequestId } from './orderValidation.js'
-import { STOCK_GATE_SECRETS, resetStockGate } from './stockGate.js'
+import { resetStockGate } from './stockGate.js'
 import {
   clearSoldOut,
   getBuyerAccount,
@@ -166,7 +167,7 @@ export const registerSellerTickets = functions
 // types again from the shards.
 export const releaseSellerStock = functions
   .region(REGION)
-  .runWith({ failurePolicy: true, secrets: STOCK_GATE_SECRETS })
+  .runWith({ failurePolicy: true, secrets: NO_SECRETS })
   .firestore.document('sellerRegistrations/{registrationId}')
   .onDelete(async (snap, context) => {
     const registration = snap.data() || {}
@@ -249,7 +250,7 @@ export function takeFromAllocation(allocation, count) {
 // admin saw, so two admins editing at once cannot undo each other.
 export const updateSellerRegistrationQuantity = functions
   .region(REGION)
-  .runWith({ secrets: STOCK_GATE_SECRETS })
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
     const { registrationId, quantity, expectedQuantity } = sanitizeQuantityChange(data)

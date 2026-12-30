@@ -2,9 +2,10 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
 import { ALREADY_EXISTS, db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { REGION, ROLE_RANK } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
-import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
+import { FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { getTaiwanDateKey } from './time.js'
 
 // 報帳 (/admin/reimburse). An admin or super admin claims back what they
@@ -106,7 +107,7 @@ const trashInvoices = (invoices) => trashFiles(invoices, 'reimbursements')
 
 export const submitReimbursement = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS, memory: '512MB', timeoutSeconds: 120 })
+  .runWith({ secrets: NO_SECRETS, memory: '512MB', timeoutSeconds: 120 })
   .https.onCall(async (data, context) => {
     if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
     const uid = context.auth.uid
@@ -171,7 +172,7 @@ export const submitReimbursement = functions
 // A withdrawn or deleted claim's invoices go to the Drive's trash
 export const trashReimbursementInvoices = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS })
+  .runWith({ secrets: NO_SECRETS })
   .firestore.document('reimbursements/{claimId}')
   .onDelete(async (snapshot) => {
     const invoices = snapshot.data()?.invoices

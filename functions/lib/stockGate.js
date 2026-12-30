@@ -32,7 +32,6 @@ import { ADMIT, GIVE_BACK, HOLD_TTL_S, gateKey, genKey, holdKey } from './gateSc
 
 export const UPSTASH_URL_SECRET = 'UPSTASH_REDIS_REST_URL'
 export const UPSTASH_TOKEN_SECRET = 'UPSTASH_REDIS_REST_TOKEN'
-export const STOCK_GATE_SECRETS = [UPSTASH_URL_SECRET, UPSTASH_TOKEN_SECRET]
 
 export { accountKey, gateKey, genKey, holdKey } from './gateScripts.js'
 
@@ -82,7 +81,7 @@ function settings({ evenWhenOff = false } = {}) {
   if (!evenWhenOff && !stockGateOn()) return null
   const url = process.env[UPSTASH_URL_SECRET]
   const token = process.env[UPSTASH_TOKEN_SECRET]
-  // the deploy needs the secrets even while the gate is off; placeholders
+  // the deploy asks for both even while the gate is off; placeholders
   // that are not a URL leave it off (plain http only to this machine, for
   // the tests' stand-in)
   if (!/^(https:\/\/|http:\/\/127\.0\.0\.1:)/.test(url || '') || !token) return null

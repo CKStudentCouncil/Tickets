@@ -2,6 +2,7 @@ import * as functions from 'firebase-functions/v1'
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { db, HttpsError, assertRole } from './common.js'
 import { REGION, SCHOOL_CODES, STREET_SCHOOL } from './constants.js'
+import { NO_SECRETS } from './credentials.js'
 import { SENDER_EMAIL } from './mailSender.js'
 import { enqueueNotificationBatch, MAX_BCC_PER_BATCH } from './mailQueue.js'
 import { notificationProgress } from './mailQueueCore.js'
@@ -268,7 +269,7 @@ export const prepareOrderNotification = functions.region(REGION).https.onCall(as
 // Retry this callable with the same jobId after an enqueue interruption.
 // Existing accepted, failed, or uncertain batches are never reset or resent.
 // No SES call occurs here; all mail shares one leased and paced worker.
-export const sendOrderNotification = functions.region(REGION).runWith({ timeoutSeconds: 120 })
+export const sendOrderNotification = functions.region(REGION).runWith({ secrets: NO_SECRETS, timeoutSeconds: 120 })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'manager')
     const ref = notificationRef(data)

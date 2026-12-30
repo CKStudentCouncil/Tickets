@@ -17,7 +17,7 @@ function mac(kind, body, key) {
   return createHmac('sha256', key).update(`${kind}.${body}`).digest()
 }
 
-// The secret from Secret Manager; refuses one too short to be safe
+// The key from functions/.env.cksc-ticket; refuses one too short to be safe
 export function signingKey(value = process.env[SIGNING_SECRET]) {
   const key = String(value || '')
   if (key.length < 32) throw new Error(`${SIGNING_SECRET} is not set or shorter than 32 characters`)

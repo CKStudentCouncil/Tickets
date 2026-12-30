@@ -22,13 +22,13 @@ export const SES_RECIPIENTS_PER_SECOND = defineInt('SES_RECIPIENTS_PER_SECOND', 
 
 // Require a Cloudflare Turnstile token on createOrder, submitSurvey and
 // submitPartySurvey. Turn on only after TURNSTILE_SITE_KEY is filled in
-// src/config/app.js, the site is deployed and the TURNSTILE_SECRET secret is
-// set, otherwise every order and survey answer is rejected.
+// src/config/app.js, the site is deployed and TURNSTILE_SECRET is set
+// (credentials.js), otherwise every order and survey answer is rejected.
 export const ENFORCE_TURNSTILE = defineBoolean('ENFORCE_TURNSTILE', { default: false })
 
 // Let createOrder turn buyers away by a count of tickets left kept in Redis
 // (Upstash) before it reads the stock in Firestore (see lib/stockGate.js).
-// Needs the UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN secrets; off,
+// Needs the UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN credentials; off,
 // or when Redis cannot be reached, checkouts work as without it.
 export const STOCK_GATE = defineBoolean('STOCK_GATE', { default: false })
 
@@ -41,7 +41,7 @@ export const TURNSTILE_HOSTNAMES = defineString('TURNSTILE_HOSTNAMES', { default
 // Worker takes the tickets from the counts in Redis and signs a short-lived
 // pass (HS256 JWT, lib/gatePass.js); createOrder checks the pass instead of
 // calling Redis itself. Needs the Worker deployed, GATE_WORKER_URL filled in
-// src/config/app.js, and the same GATE_PASS_SECRET secret in the Worker and
+// src/config/app.js, and the same GATE_PASS_SECRET in the Worker and
 // here; otherwise every order is rejected. Off, createOrder works as before.
 export const GATE_PASS = defineBoolean('GATE_PASS', { default: false })
 
@@ -51,9 +51,7 @@ export const LOGIN_CODES_PER_HOUR = defineInt('LOGIN_CODES_PER_HOUR', { default:
 
 // MCP 唯讀連線 (lib/mcp): the service account the mcp function runs as,
 // given only viewer roles so it cannot write (README.md, MCP). Its full
-// email: the CLI does complete a "name@" shorthand for the function, but
-// not when it grants the account access to the function's secrets, which
-// then fails the deploy. The account must exist before the functions are
+// email. The account must exist before the functions are
 // deployed.
 export const MCP_SERVICE_ACCOUNT = defineString('MCP_SERVICE_ACCOUNT', {
   default: 'mcp-readonly@cksc-ticket.iam.gserviceaccount.com'

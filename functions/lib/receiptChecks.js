@@ -3,9 +3,10 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 
 import { ALREADY_EXISTS, db, HttpsError, assertRole } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { PARTY_YEAR, REGION } from './constants.js'
 import { buyerAddressOf } from './buyerMessages.js'
-import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
+import { FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { enqueueReceiptCheck } from './mailQueue.js'
 import { matchesRecipientFilters, readRecipientFilters } from './notifications.js'
 import { staffName } from './orderActions.js'
@@ -386,7 +387,7 @@ export const receiptPhotoName = (orderId, photo, index, dateKey) =>
 const folderRef = (year) => db.doc(`receiptCheckFolders/${year}`)
 
 export const submitReceiptCheck = functions.region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS, memory: '512MB', timeoutSeconds: 120 })
+  .runWith({ secrets: NO_SECRETS, memory: '512MB', timeoutSeconds: 120 })
   .https.onCall(async (data) => {
     const { orderId, order, check, checkRef } = await openLink(data?.key)
     const input = readReceiptAnswer(data, order)

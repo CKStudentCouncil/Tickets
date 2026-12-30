@@ -2,9 +2,10 @@ import * as functions from 'firebase-functions/v1'
 import { FieldValue } from 'firebase-admin/firestore'
 
 import { ALREADY_EXISTS, db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { PARTY_YEAR, REGION } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
-import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
+import { FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { SERIAL_PATTERN } from './ticketSerials.js'
 import { getTaiwanDateKey } from './time.js'
 
@@ -196,7 +197,7 @@ const folderRef = (year) => db.doc(`scalperTipFolders/${year}`)
 
 export const submitScalperTip = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS, memory: '512MB', timeoutSeconds: 120 })
+  .runWith({ secrets: NO_SECRETS, memory: '512MB', timeoutSeconds: 120 })
   .https.onCall(async (data, context) => {
     if (!context.auth?.uid) throw new HttpsError('unauthenticated', '請先登入')
     const uid = context.auth.uid
@@ -267,7 +268,7 @@ export const submitScalperTip = functions
 // A withdrawn or deleted tip's screenshots go to the Drive's trash
 export const trashScalperTipPhotos = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS })
+  .runWith({ secrets: NO_SECRETS })
   .firestore.document('scalperTips/{tipId}')
   .onDelete(async (snapshot) => {
     const photos = snapshot.data()?.photos

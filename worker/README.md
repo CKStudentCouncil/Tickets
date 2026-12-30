@@ -45,13 +45,13 @@ yarn install
 npx wrangler login
 npx wrangler secret put UPSTASH_REDIS_REST_URL     # the same database as the functions
 npx wrangler secret put UPSTASH_REDIS_REST_TOKEN
-npx wrangler secret put GATE_PASS_SECRET           # the same value as the functions' secret, 32+ characters
+npx wrangler secret put GATE_PASS_SECRET           # the same value as the functions', 32+ characters
 yarn deploy
 ```
 
 Then in this order:
 
-1. `firebase functions:secrets:set GATE_PASS_SECRET` with the same value, `GATE_PASS=true` in `functions/.env`, and deploy the functions. From now on `createOrder` refuses checkouts without a pass.
+1. `GATE_PASS_SECRET` with the same value in `functions/.env.cksc-ticket`, `GATE_PASS=true` in `functions/.env`, and deploy the functions. From now on `createOrder` refuses checkouts without a pass.
 2. Put the Worker's URL in `GATE_WORKER_URL` in `src/config/app.js` and deploy the site.
 
 Turn it off in the reverse order. Between the two steps checkouts fail, so do it when no sale is open.

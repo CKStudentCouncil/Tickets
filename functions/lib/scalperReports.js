@@ -1,9 +1,10 @@
 import * as functions from 'firebase-functions/v1'
 
 import { assertRole, db, HttpsError } from './common.js'
+import { NO_SECRETS } from './credentials.js'
 import { PARTY_YEAR, REGION } from './constants.js'
 import { isValidRequestId } from './orderValidation.js'
-import { DRIVE_SECRETS, FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
+import { FILE_TYPES, fileSafe, savedFolder, trashFiles, uploadSharedFiles } from './drive.js'
 import { getTaiwanDateKey } from './time.js'
 
 // 黃牛紀錄 (/super_admin/scalpers): the screenshots kept with a record.
@@ -112,7 +113,7 @@ const folderRef = (year) => db.doc(`scalperReportFolders/${year}`)
 // Returns { photos }: all of the record's screenshots, these added
 export const addScalperReportPhotos = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS, memory: '512MB', timeoutSeconds: 120 })
+  .runWith({ secrets: NO_SECRETS, memory: '512MB', timeoutSeconds: 120 })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'super_admin')
     const input = sanitizeReportPhotosInput(data)
@@ -182,7 +183,7 @@ export const addScalperReportPhotos = functions
 // Drive's trash
 export const trashScalperReportPhotos = functions
   .region(REGION)
-  .runWith({ secrets: DRIVE_SECRETS })
+  .runWith({ secrets: NO_SECRETS })
   .firestore.document('scalperReports/{reportId}')
   .onWrite(async (change) => {
     const removed = removedPhotos(change.before.data(), change.after.exists ? change.after.data() : null)

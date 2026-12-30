@@ -18,14 +18,15 @@ import { getStorage } from 'firebase-admin/storage'
 
 import { HttpsError, assertRole, db, getRoleRank } from '../common.js'
 import { REGION, ROLE_RANK, SITE_URL } from '../constants.js'
-import { DRIVE_SECRETS, downloadFile, fileMetadata, listFiles } from '../drive.js'
+import { NO_SECRETS } from '../credentials.js'
+import { downloadFile, fileMetadata, listFiles } from '../drive.js'
 import { MCP_PUBLIC_URL, MCP_SERVICE_ACCOUNT } from '../params.js'
 import {
   MCP_PATH, approveRequest, authorizationServerMetadata, denyRequest, describeRequest, exchangeToken,
   protectedResourceMetadata, readAccessToken, readRequest, registerClient, startAuthorization
 } from './oauth.js'
 import { handleBody } from './rpc.js'
-import { SIGNING_SECRET, signingKey } from './tokens.js'
+import { signingKey } from './tokens.js'
 
 /* ---------- who may read ---------- */
 
@@ -186,7 +187,7 @@ export async function handle(req, res) {
 export const mcp = onRequest({
   region: REGION,
   serviceAccount: MCP_SERVICE_ACCOUNT,
-  secrets: [SIGNING_SECRET, ...DRIVE_SECRETS],
+  secrets: NO_SECRETS,
   invoker: 'public',
   memory: '1GiB',
   timeoutSeconds: 300,
@@ -197,7 +198,7 @@ export const mcp = onRequest({
 /* ---------- the site's approval page ---------- */
 
 export const mcpAuthorization = functions.region(REGION)
-  .runWith({ secrets: [SIGNING_SECRET] })
+  .runWith({ secrets: NO_SECRETS })
   .https.onCall(async (data, context) => {
     await assertRole(context, 'super_admin')
     const key = signingKey()
