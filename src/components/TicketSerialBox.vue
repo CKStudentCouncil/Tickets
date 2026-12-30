@@ -11,7 +11,7 @@
         <span v-if="row.count > 1" class="serial-count">{{ row.count }} 張</span>
       </p>
 
-      <!-- typing: the first number; the rest follow it unless 不連號 -->
+      <!-- typing: one input per ticket; nothing is numbered on by itself -->
       <form v-if="formOpen(row) && drafts[row.stack]" class="serial-form" novalidate @submit.prevent="submit(row)">
         <!-- the camera first: the number read off the ticket; typing below
              when it cannot be read -->
@@ -26,7 +26,7 @@
           <TicketSerialScanner
             compact
             :active="!busy && !choices[row.stack]"
-            :hint="row.count > 1 ? '把要交付的第一張票的紅色號碼對準相機' : '把要交付的票的紅色號碼對準相機'"
+            :hint="row.count > 1 ? '把要交付的票一張一張對準相機，讀紅色號碼' : '把要交付的票的紅色號碼對準相機'"
             @read="onScanRead(row, $event)"
             @photo-failed="scanNotes[row.stack] = '照片讀不到號碼，請重拍或直接輸入'"
           />
@@ -66,7 +66,11 @@
               autocapitalize="characters"
               spellcheck="false"
               :maxlength="SERIAL_MAX + 4"
+              :placeholder="`第 ${index} 張的號碼`"
+              :aria-label="`${row.name}第 ${index} 張的票號`"
               :disabled="busy"
+              @focus="begin(row)"
+              @blur="blurred(row, $event)"
               @keydown.esc.stop.prevent="cancel(row)"
             >
           </label>
@@ -80,7 +84,6 @@
           <div class="serial-actions">
             <button type="submit" class="serial-save" :disabled="busy || !canSubmit(row)">{{ saved ? '儲存' : '確定' }}</button>
             <button v-if="row.serials.length" type="button" class="serial-plain" :disabled="busy" @click="cancel(row)">取消</button>
-            <button v-if="row.count > 1 && !drafts[row.stack].each" type="button" class="serial-plain" :disabled="busy" @click="splitDraft(row)">不連號</button>
             <button type="button" class="serial-plain" :disabled="busy" :aria-pressed="letters" title="票號有英文字母時按這個" @click="toggleLetters(row)">ABC</button>
             <button v-if="scan && scannerFor !== row.stack" type="button" class="serial-plain" :disabled="busy" @click="openScanner(row)">
               <Camera :size="14" aria-hidden="true" />掃描
@@ -131,7 +134,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Camera, Pencil, Ticket, TriangleAlert } from 'lucide-vue-next'
 import TicketSerialScanner from 'src/components/TicketSerialScanner.vue'
 import { chooseSerial } from 'src/utils/ticketSerialOcr'
-import { SERIAL_MAX, cleanSerial, serialRun, serialsText } from 'src/utils/ticketSerials'
+import { SERIAL_MAX, cleanSerial, serialsText } from 'src/utils/ticketSerials'
 
 // 紙本票號: the numbers of the paper tickets to hand over, one row per
 // stack (src/utils/ticketSerials.js). A row shows its number large, since
@@ -151,9 +154,8 @@ const props = defineProps({
   // a number that is on another order too
   warning: { type: String, default: '' },
   // under a row that has no number yet
-  emptyHint: { type: String, default: '選填：記下後，下一位會自動接著排' },
-  // every ticket needs its number (領票): no 這筆不記 or 清除票號, and a
-  // 不連號 row is sent with all of them
+  emptyHint: { type: String, default: '選填：輸入或掃描票號' },
+  // every ticket needs its number (領票): no 這筆不記 or 清除票號
   required: { type: Boolean, default: false },
   // smaller, for a line of settings
   compact: { type: Boolean, default: false },
@@ -170,8 +172,8 @@ const props = defineProps({
 // station holds its automatic collect)
 const emit = defineEmits(['change', 'editing'])
 
-// the row being typed in, and what is typed in each row: values[0] alone,
-// the others following it, until 不連號 gives each ticket its own input
+// the row being typed in, and what is typed in each row: one value per
+// ticket, each typed or scanned (no 連號: a run is never filled in)
 const editing = ref('')
 const drafts = reactive({})
 // a keyboard with letters, for numbers printed with a prefix
@@ -183,7 +185,7 @@ function setInput(stack, element) {
   else inputs.delete(stack)
 }
 
-const blankDraft = () => ({ values: [''], each: false })
+const blankDraft = (row) => ({ values: Array.from({ length: row?.count || 1 }, () => ''), each: (row?.count || 1) > 1 })
 
 // a row with no number is its own input; editing one opens it too
 const formOpen = (row) => editing.value === row.stack || (props.editable && !row.serials.length)
@@ -236,20 +238,26 @@ function onScanRead(row, read) {
   else if (candidates.length) choices[row.stack] = candidates.slice(0, 3)
 }
 
-// Into the row: the first of a run (the rest follow it), or the next blank
-// of 不連號. Saved straight away, except a change to numbers already
-// recorded, which waits for 儲存
+// Into the row's next blank, one ticket at a time. Saved once every ticket
+// has its number, except a change to numbers already recorded, which waits
+// for 儲存
 function takeSerial(row, serial) {
   delete choices[row.stack]
   delete scanNotes[row.stack]
-  const draft = drafts[row.stack] || (drafts[row.stack] = blankDraft())
+  const draft = drafts[row.stack] || (drafts[row.stack] = blankDraft(row))
   editing.value = row.stack
   if (draft.each) {
+    if (draft.values.map(cleanSerial).includes(serial)) {
+      scanNotes[row.stack] = `No. ${serial} 已經讀過了，請換下一張`
+      return
+    }
     const blank = draft.values.findIndex((value) => !String(value || '').trim())
     if (blank >= 0) draft.values[blank] = serial
-    return
-  }
-  draft.values[0] = serial
+    if (draft.values.some((value) => !String(value || '').trim())) {
+      scanNotes[row.stack] = `已讀到 No. ${serial}，請掃下一張`
+      return
+    }
+  } else draft.values[0] = serial
   if (props.saved && row.serials.length) return
   if (openedScan.value === row.stack) openedScan.value = ''
   submit(row)
@@ -261,7 +269,7 @@ function takeSerial(row, serial) {
 // starts from, when it replaces a number shown
 function begin(row, values = null) {
   if (values) {
-    const each = values.length > 1 && serialRun(values[0], values.length).join() !== values.join()
+    const each = row.count > 1
     drafts[row.stack] = {
       each,
       values: each ? Array.from({ length: row.count }, (_, index) => values[index] || '') : [values[0] || '']
@@ -285,17 +293,12 @@ async function edit(row, text = null) {
   if (text === null) input.select()
 }
 
-function splitDraft(row) {
-  const run = draftSerials(row)
-  drafts[row.stack] = { each: true, values: Array.from({ length: row.count }, (_, index) => run[index] || '') }
-}
-
 // the numbers the draft stands for; blanks left out
 function draftSerials(row) {
   const draft = drafts[row.stack]
   if (!draft) return []
   if (draft.each) return draft.values.map(cleanSerial).filter(Boolean)
-  return serialRun(draft.values[0], row.count)
+  return [cleanSerial(draft.values[0])].filter(Boolean)
 }
 
 function draftError(row) {
@@ -305,7 +308,6 @@ function draftError(row) {
   if (typed.some((value) => !cleanSerial(value))) return `票號是票上印的號碼，最多 ${SERIAL_MAX} 個英數字`
   const serials = draftSerials(row)
   if (new Set(serials).size !== serials.length) return '同一疊的票號不能重複'
-  if (!draft.each && row.count > 1 && serials.length < row.count) return '這個號碼沒辦法往下數，請按「不連號」逐張輸入'
   if (props.required && serials.length < row.count) return '每一張票都要輸入票號'
   return ''
 }
@@ -316,12 +318,12 @@ const canSubmit = (row) => !draftError(row) && draftSerials(row).length > 0
 function reset() {
   editing.value = ''
   for (const stack of Object.keys(drafts)) delete drafts[stack]
-  for (const row of props.rows) drafts[row.stack] = blankDraft()
+  for (const row of props.rows) drafts[row.stack] = blankDraft(row)
 }
 
 function leave(row) {
   inputs.get(row.stack)?.blur()
-  drafts[row.stack] = blankDraft()
+  drafts[row.stack] = blankDraft(row)
   if (editing.value === row.stack) editing.value = ''
 }
 
